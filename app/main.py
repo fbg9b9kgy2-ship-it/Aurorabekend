@@ -638,3 +638,11 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
 from app.community import install as install_community
 install_community(app, get_user, lambda:db, lambda:cache, lock_user,
                   lambda uid,webp:send_sticker_to_chat(uid,webp))
+
+
+@app.get("/api/creator/status")
+async def creator_status(uid=Depends(get_user)):
+    # Market is not yet enabled; never simulate sales or grant paid access.
+    return {"active": False, "sales": 0, "earned_xtr": 0, "market_enabled": False,
+            "pass_price_xtr": 99, "pass_days": 7, "publication_limit": 10,
+            "shares_percent": {"platform": 60, "author": 25, "referral": 5, "reserve": 10}}
