@@ -1,13 +1,490 @@
-import uvicorn
-from fastapi import FastAPI
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+from contextlib import asynccontextmanager
+from decimal import Decimal
+from uuid import UUID
+import asyncpg
+import httpx
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from redis.asyncio import Redis
+from app.config import settings
+from app.images import PRESETS, generate_image
+from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
-app = FastAPI()
+log = logging.getLogger("aura")
+db = None
+cache = None
+DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd"}
+# Avoid HTTP client logs containing the Telegram bot token.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global db, cache
+    if not settings.database_url or not settings.redis_url:
+        raise RuntimeError("DATABASE_URL and REDIS_URL are required")
+    if settings.payments_enabled and (not settings.bot_token or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
+        raise RuntimeError("Production payment secrets not configured")
+    if settings.payments_enabled and not (settings.image_generation_enabled and settings.openai_api_key and settings.image_model):
+        raise RuntimeError("Do not enable payments until image generation is configured")
+    db = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5, statement_cache_size=0)
+    cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
+    try:
+        async with db.acquire() as conn:
+            row = await conn.fetchrow("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")
+            if row["rolsuper"] or row["rolbypassrls"]:
+                raise RuntimeError("Use dedicated unprivileged database role")
+            await conn.fetchval("SELECT count(*) FROM products")
+            if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
+                raise RuntimeError("Aura schema needs migration")
+        await cache.ping()
+        yield
+    finally:
+        await cache.aclose()
+        await db.close()
+
+app = FastAPI(title="Aura TMA Backend", version="2.6.1-staging", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
+                   allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
+
+@app.middleware("http")
+async def headers(request, call_next):
+    res = await call_next(request)
+    res.headers["X-Content-Type-Options"] = "nosniff"
+    res.headers["Referrer-Policy"] = "no-referrer"
+    res.headers["Cache-Control"] = "no-store"
+    return res
+
+async def lock_user(conn, uid):
+    await conn.execute("SELECT pg_advisory_xact_lock($1::bigint)", uid)
+
+async def reset_quota(conn, uid):
+    await conn.execute("""UPDATE users SET free_quota_left=1, quota_date=(now() AT TIME ZONE 'UTC')::date
+        WHERE telegram_id=$1 AND quota_date < (now() AT TIME ZONE 'UTC')::date""", uid)
+
+async def profile(conn, uid):
+    await reset_quota(conn, uid)
+    row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
+    if not row:
+        raise HTTPException(401, "Session user no longer exists")
+    return dict(row)
+
+def token_key(token):
+    return "session:" + hashlib.sha256(token.encode()).hexdigest()
+
+async def get_user(authorization: str = Header(default="")):
+    if not authorization.startswith("Bearer ") or len(authorization) > 256:
+        raise HTTPException(401, "Open Aura in Telegram")
+    uid = await cache.get(token_key(authorization[7:]))
+    if not uid:
+        raise HTTPException(401, "Session expired; reopen Aura")
+    return int(uid)
+
+class SessionRequest(BaseModel):
+    init_data: str = Field(min_length=1,max_length=16384)
 
 @app.get("/")
-def read_root():
-    return {"status": "ok"}
+async def root():
+    return {"status":"ok", "version":app.version}
 
+@app.get("/health")
+async def health():
+    try:
+        async with asyncio.timeout(4):
+            async with db.acquire() as conn:
+                await conn.fetchval("SELECT 1")
+            await cache.ping()
+    except Exception:
+        raise HTTPException(503, "Dependencies unavailable")
+    return {"status":"ok", "version":app.version}
 
-if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+@app.post("/api/auth/session")
+async def create_session(body: SessionRequest):
+    auth = verify_init_data(body.init_data, settings.bot_token, settings.init_data_max_age_seconds)
+    tg = auth["user"]
+    uid = tg["id"]
+    replay_key = "init:" + auth["hash"]
+    if not await cache.set(replay_key, "1", nx=True, ex=settings.init_data_max_age_seconds+30):
+        raise HTTPException(409, "Telegram initData already redeemed; reopen Aura")
+    try:
+        async with db.acquire() as conn:
+            async with conn.transaction():
+                # Referral binding only on initial registration; serialize graph edits.
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('aura_ref_graph'))")
+                ref = None
+                match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or "")
+                if match and int(match[1]) != uid:
+                    ref = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1", int(match[1]))
+                await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id)
+                    VALUES($1,$2,$3) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
+                    uid, str(tg.get("username") or "")[:64], ref)
+                user = await profile(conn, uid)
+        token = secrets.token_urlsafe(32)
+        await cache.set(token_key(token), str(uid), ex=settings.session_ttl_seconds)
+    except Exception:
+        await cache.delete(replay_key)
+        raise
+    return {"access_token":token,"expires_in":settings.session_ttl_seconds,"user":user,
+            "features":features()}
+
+def features():
+    return {"generation":bool(settings.image_generation_enabled and settings.openai_api_key and settings.image_model),
+            "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled}
+
+@app.get("/api/me")
+async def me(uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        return {"user":await profile(conn,uid),"features":features()}
+
+def asset_data(row):
+    aid = str(row["asset_id"])
+    return {"asset_id":aid,"preset_code":row["preset_code"],"prompt":row["prompt"],
+            "is_watermarked":row["is_watermarked"],"preview_url":"/api/assets/"+aid+"/image"}
+
+@app.get("/api/assets")
+async def assets(uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        rows = await conn.fetch("""SELECT asset_id,preset_code,prompt,is_watermarked FROM assets
+            WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100""",uid)
+        return {"assets":[asset_data(r) for r in rows]}
+
+@app.get("/api/assets/{asset_id}/image")
+async def asset_image(asset_id: UUID, uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        row = await conn.fetchrow("""SELECT CASE WHEN a.is_watermarked OR u.is_frozen
+           THEN a.preview_png ELSE a.clean_png END AS image
+           FROM assets a JOIN users u ON u.telegram_id=a.owner_id
+           WHERE a.asset_id=$1 AND a.owner_id=$2""",asset_id,uid)
+    if not row:
+        raise HTTPException(404,"Asset not found")
+    return Response(bytes(row["image"]),media_type="image/png")
+
+class GenerateRequest(BaseModel):
+    preset_code: str = "cyber_cat"
+    prompt: str = Field(min_length=1,max_length=300)
+
+@app.post("/api/studio/generate")
+async def generate(body:GenerateRequest, uid=Depends(get_user)):
+    if not features()["generation"]:
+        raise HTTPException(503,"Image generation is not enabled")
+    if body.preset_code not in PRESETS or not body.prompt.strip():
+        raise HTTPException(400,"Invalid preset or prompt")
+    await enforce_sliding_window(cache,uid,3,60,"gen")
+    # Separate installation-wide rolling limit protects API spend. No external request
+    # on exhausted quota. Failure restores the reserved quota for the same UTC day.
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await lock_user(conn,uid)
+            await reset_quota(conn,uid)
+            day = await conn.fetchval("""UPDATE users SET free_quota_left=free_quota_left-1
+               WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
+            if day is None:
+                raise HTTPException(403,"Free quota exhausted or account frozen")
+    try:
+        await enforce_sliding_window(cache,0,settings.image_daily_global_limit,86400,"global-images")
+        clean,preview = await generate_image(body.preset_code, body.prompt.strip())
+        async with db.acquire() as conn:
+            row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
+                VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
+                uid,body.preset_code,body.prompt.strip(),preview,clean)
+    except BaseException as exc:
+        async with db.acquire() as conn:
+            await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
+        if isinstance(exc, HTTPException):
+            raise
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        log.warning("Image generation failed")
+        raise HTTPException(502,"Generation failed; quota restored") from None
+    return {"asset":asset_data(row)}
+
+@app.post("/api/assets/{asset_id}/unlock")
+async def unlock_asset(asset_id:UUID,uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await lock_user(conn,uid)
+            asset = await conn.fetchrow("SELECT is_watermarked FROM assets WHERE asset_id=$1 AND owner_id=$2 FOR UPDATE",asset_id,uid)
+            if not asset:
+                raise HTTPException(404,"Asset not found")
+            if not asset["is_watermarked"]:
+                return {"unlocked":True}
+            if await conn.fetchval("SELECT 1 FROM orders WHERE asset_id=$1 AND status IN ('pending','checkout')",asset_id):
+                raise HTTPException(409,"Payment already pending")
+            if not await conn.fetchval("""UPDATE users SET clean_credits=clean_credits-1 WHERE telegram_id=$1
+                AND clean_credits>0 AND NOT is_frozen RETURNING 1""",uid):
+                raise HTTPException(402,"No available HD credits")
+            await conn.execute("UPDATE assets SET is_watermarked=false,unlocked_by_credit=true WHERE asset_id=$1",asset_id)
+            await conn.execute("""INSERT INTO wallet_ledger(user_id,amount,tx_type,reference_id,idempotency_key)
+                VALUES($1,-1,'gen_capture',$2,$3)""",uid,str(asset_id),"unlock:"+str(asset_id))
+    return {"unlocked":True}
+
+async def tg_call(method,payload,timeout=5):
+    if not settings.bot_token:
+        raise HTTPException(503,"Bot not configured")
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.post("https://api.telegram.org/bot"+settings.bot_token+"/"+method,json=payload)
+            result = res.json()
+            if not res.is_success or not result.get("ok"):
+                raise ValueError("Telegram API error")
+            return result["result"]
+    except Exception:
+        # Never log the URL or propagate an exception holding the token.
+        raise HTTPException(502,"Telegram API unavailable") from None
+
+class InvoiceRequest(BaseModel):
+    product_code: str
+    asset_id: UUID|None = None
+
+@app.post("/api/billing/create-invoice")
+async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
+    if not settings.payments_enabled or not features()["generation"]:
+        raise HTTPException(503,"Payments not enabled")
+    if body.product_code not in DELIVERABLE:
+        raise HTTPException(400,"Product not available")
+    if (body.product_code=="remove_watermark_35") != (body.asset_id is not None):
+        raise HTTPException(400,"An asset is required only for watermark removal")
+    await enforce_sliding_window(cache,uid,5,60,"invoice")
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await lock_user(conn,uid)
+            if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+                raise HTTPException(403,"Account frozen")
+            product = await conn.fetchrow("SELECT * FROM products WHERE product_code=$1 AND is_active",body.product_code)
+            if not product:
+                raise HTTPException(400,"Product inactive")
+            if body.asset_id:
+                a = await conn.fetchrow("SELECT is_watermarked FROM assets WHERE asset_id=$1 AND owner_id=$2",body.asset_id,uid)
+                if not a or not a["is_watermarked"]:
+                    raise HTTPException(400,"No eligible asset")
+                await conn.execute("UPDATE orders SET status='expired' WHERE asset_id=$1 AND status='pending' AND created_at<now()-interval '15 minutes'",body.asset_id)
+                previous = await conn.fetchrow("SELECT order_id,invoice_url,expected_xtr,status FROM orders WHERE asset_id=$1 AND status IN ('pending','checkout','paid')",body.asset_id)
+                if previous:
+                    if previous["status"]=="pending" and previous["invoice_url"]:
+                        return {"order_id":str(previous["order_id"]),"invoice_url":previous["invoice_url"],"amount_xtr":previous["expected_xtr"]}
+                    raise HTTPException(409,"Payment already pending; check order status")
+            order = await conn.fetchrow("""INSERT INTO orders(user_id,product_code,asset_id,expected_xtr,credits_granted)
+               VALUES($1,$2,$3,$4,$5) RETURNING order_id,expected_xtr""",uid,body.product_code,
+               body.asset_id,product["price_xtr"],product["credits"])
+    try:
+        url = await tg_call("createInvoiceLink",{"title":product["title"],"description":"Aura: "+product["title"],
+            "payload":str(order["order_id"]),"currency":"XTR","provider_token":"",
+            "prices":[{"label":product["title"],"amount":order["expected_xtr"]}]},10)
+        if not isinstance(url,str) or not url.startswith("https://t.me/"):
+            raise HTTPException(502,"Invalid Telegram invoice link")
+        async with db.acquire() as conn:
+            await conn.execute("UPDATE orders SET invoice_url=$1 WHERE order_id=$2",url,order["order_id"])
+    except Exception:
+        async with db.acquire() as conn:
+            await conn.execute("UPDATE orders SET status='expired' WHERE order_id=$1 AND status='pending'",order["order_id"])
+        raise
+    return {"order_id":str(order["order_id"]),"invoice_url":url,"amount_xtr":order["expected_xtr"]}
+
+@app.get("/api/orders/{order_id}")
+async def get_order(order_id:UUID,uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        await conn.execute("UPDATE orders SET status='expired' WHERE order_id=$1 AND user_id=$2 AND status='pending' AND created_at<now()-interval '15 minutes'",order_id,uid)
+        row=await conn.fetchrow("SELECT order_id,status,expected_xtr,asset_id,product_code,paid_at FROM orders WHERE order_id=$1 AND user_id=$2",order_id,uid)
+    if not row:
+        raise HTTPException(404,"Order not found")
+    return dict(row)|{"amount_xtr":row["expected_xtr"]}
+
+@app.post("/api/orders/{order_id}/cancel")
+async def cancel_order(order_id:UUID,uid=Depends(get_user)):
+    # Only unpaid, pre-checkout orders can be cancelled by clients.
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await lock_user(conn,uid)
+            await conn.execute("UPDATE orders SET status='expired' WHERE order_id=$1 AND user_id=$2 AND status='pending'",order_id,uid)
+            status=await conn.fetchval("SELECT status FROM orders WHERE order_id=$1 AND user_id=$2",order_id,uid)
+            if status is None:
+                raise HTTPException(404,"Order not found")
+    return {"status":status}
+
+async def pre_checkout(q):
+    ok=False
+    try:
+        oid=UUID(q["invoice_payload"])
+        payer=int(q["from"]["id"])
+        if settings.payments_enabled and features()["generation"] and q["currency"]=="XTR":
+            async with asyncio.timeout(3):
+                async with db.acquire() as conn:
+                    async with conn.transaction():
+                        await lock_user(conn,payer)
+                        row=await conn.fetchrow("""SELECT o.*,u.is_frozen FROM orders o JOIN users u ON u.telegram_id=o.user_id
+                            WHERE o.order_id=$1 AND o.user_id=$2 FOR UPDATE OF o""",oid,payer)
+                        if row and not row["is_frozen"] and row["expected_xtr"]==int(q["total_amount"]) and row["product_code"] in DELIVERABLE:
+                            if row["status"]=="checkout" and row["checkout_query_id"]==q["id"]:
+                                ok=True
+                            elif row["status"]=="pending" and await conn.fetchval("SELECT created_at>now()-interval '15 minutes' FROM orders WHERE order_id=$1",oid):
+                                await conn.execute("UPDATE orders SET status='checkout',checkout_query_id=$2 WHERE order_id=$1",oid,q["id"])
+                                ok=True
+    except (KeyError,ValueError,TypeError,TimeoutError):
+        ok=False
+    payload={"pre_checkout_query_id":q["id"],"ok":ok}
+    if not ok:
+        payload["error_message"]="Заказ недоступен. Вернитесь в Aura."
+    await tg_call("answerPreCheckoutQuery",payload,5)
+
+async def dedup(conn, update_id, event):
+    return await conn.fetchval("""INSERT INTO webhook_events(update_id,event_type) VALUES($1,$2)
+        ON CONFLICT DO NOTHING RETURNING 1""",update_id,event)
+
+async def successful_payment(update_id,msg):
+    sp=msg["successful_payment"]
+    oid=UUID(sp["invoice_payload"])
+    payer=int(msg["from"]["id"])
+    charge=sp["telegram_payment_charge_id"]
+    amount=int(sp["total_amount"])
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            await lock_user(conn,payer)
+            if not await dedup(conn,update_id,"successful_payment"):
+                return
+            if await conn.fetchval("SELECT 1 FROM orders WHERE telegram_payment_charge_id=$1",charge):
+                return
+            row=await conn.fetchrow("SELECT * FROM orders WHERE order_id=$1 FOR UPDATE",oid)
+            if not row or row["user_id"]!=payer or row["expected_xtr"]!=amount or sp["currency"]!="XTR" or row["status"]!="checkout" or row["product_code"] not in DELIVERABLE:
+                # Don't silently count an unmatched payment as fulfilled. Persist a
+                # reconciliation record; an operator must investigate/refund separately.
+                await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason)
+                     VALUES($1,$2,$3,$4,'unmatched_successful_payment') ON CONFLICT DO NOTHING""",charge,oid,payer,amount)
+                log.error("Unmatched successful_payment; reconciliation required")
+                return
+            if row["asset_id"]:
+                await conn.execute("UPDATE assets SET is_watermarked=false WHERE asset_id=$1 AND owner_id=$2",row["asset_id"],payer)
+            credits=row["credits_granted"]
+            if credits:
+                await conn.execute("""UPDATE users SET clean_credits=clean_credits+$1 WHERE telegram_id=$2""",credits,payer)
+                await conn.execute("""INSERT INTO wallet_ledger(user_id,amount,tx_type,reference_id,idempotency_key)
+                   VALUES($1,$2,'purchase',$3,$4)""",payer,credits,str(oid),"pay:"+charge)
+            await conn.execute("UPDATE orders SET status='paid',telegram_payment_charge_id=$2,paid_at=now() WHERE order_id=$1",oid,charge)
+            # Ledger only: no promised payout or pseudo-Stars balance.
+            refs=await conn.fetchrow("""SELECT u.referrer_id l1,r.referrer_id l2 FROM users u
+                  LEFT JOIN users r ON r.telegram_id=u.referrer_id WHERE u.telegram_id=$1""",payer)
+            seen={payer}
+            for level,key,rate in [(1,"l1",Decimal("0.10")),(2,"l2",Decimal("0.03"))]:
+                ref=refs[key] if refs else None
+                if ref and ref not in seen and await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",ref):
+                    seen.add(ref)
+                    await conn.execute("""INSERT INTO referral_ledger(beneficiary_id,source_order_id,level,base_stars,reward_xtr)
+                      VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING""",ref,oid,level,Decimal(amount),Decimal(amount)*rate)
+
+async def refunded_payment(update_id,msg):
+    rp=msg["refunded_payment"]
+    charge=rp["telegram_payment_charge_id"]
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            payer=await conn.fetchval("SELECT user_id FROM orders WHERE telegram_payment_charge_id=$1",charge)
+            if payer is None:
+                # A refund may arrive before a successful_payment retry. Do not mark it
+                # processed until original payment is reconciled.
+                if await conn.fetchval("SELECT 1 FROM payment_exceptions WHERE charge_id=$1",charge):
+                    await dedup(conn,update_id,"refunded_exception")
+                    return
+                raise HTTPException(503,"Original payment not reconciled")
+            await lock_user(conn,payer)
+            if not await dedup(conn,update_id,"refunded_payment"):
+                return
+            order=await conn.fetchrow("SELECT * FROM orders WHERE telegram_payment_charge_id=$1 FOR UPDATE",charge)
+            if order["status"]=="refunded":
+                return
+            if rp.get("currency")!="XTR" or int(rp.get("total_amount",0))!=order["expected_xtr"] or rp.get("invoice_payload")!=str(order["order_id"]):
+                raise HTTPException(400,"Refund mismatch")
+            await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",order["order_id"])
+            await conn.execute("UPDATE referral_ledger SET status='cancelled_refund' WHERE source_order_id=$1",order["order_id"])
+            if order["asset_id"]:
+                await conn.execute("UPDATE assets SET is_watermarked=true WHERE asset_id=$1",order["asset_id"])
+            credits=order["credits_granted"]
+            if credits:
+                await conn.execute("""UPDATE users SET debt_credits=debt_credits+greatest(0,$1-clean_credits),
+                   is_frozen=is_frozen OR clean_credits<$1,clean_credits=greatest(0,clean_credits-$1)
+                   WHERE telegram_id=$2""",credits,payer)
+                await conn.execute("""INSERT INTO wallet_ledger(user_id,amount,tx_type,reference_id,idempotency_key)
+                   VALUES($1,$2,'refund',$3,$4) ON CONFLICT DO NOTHING""",payer,-credits,str(order["order_id"]),"refund:"+charge)
+
+@app.post("/api/tg/webhook")
+async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=Header(default="")):
+    if not settings.telegram_webhook_secret or not hmac.compare_digest(x_telegram_bot_api_secret_token,settings.telegram_webhook_secret):
+        raise HTTPException(403,"Invalid webhook secret")
+    update=await request.json()
+    if "pre_checkout_query" in update:
+        await pre_checkout(update["pre_checkout_query"])
+    else:
+        msg=update.get("message") or {}
+        if "successful_payment" in msg:
+            await successful_payment(int(update["update_id"]),msg)
+        elif "refunded_payment" in msg:
+            await refunded_payment(int(update["update_id"]),msg)
+        elif msg.get("text","").split(" ")[0] in ("/paysupport","/support"):
+            await tg_call("sendMessage",{"chat_id":msg["chat"]["id"],
+                "text":"Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли."})
+    return {"ok":True}
+
+@app.post("/api/studio/rewarded-start")
+async def rewarded_start(uid=Depends(get_user)):
+    if not settings.rewarded_enabled or not settings.ads_s2s_secret:
+        raise HTTPException(503,"Rewarded ads are not connected")
+    await enforce_sliding_window(cache,uid,3,60,"reward")
+    async with db.acquire() as conn:
+        nonce=await conn.fetchval("INSERT INTO reward_sessions(user_id) VALUES($1) RETURNING nonce",uid)
+    return {"nonce":nonce}
+
+@app.post("/api/ads/s2s-callback")
+async def ads_callback(request:Request,x_ads_signature:str=Header(default="")):
+    raw=await request.body()
+    if not settings.rewarded_enabled or not verify_ads_s2s_signature(raw,x_ads_signature,settings.ads_s2s_secret):
+        raise HTTPException(403,"Invalid S2S signature")
+    try:
+        nonce=UUID(json.loads(raw)["nonce"])
+    except (KeyError,TypeError,ValueError):
+        raise HTTPException(400,"Invalid nonce")
+    async with db.acquire() as conn:
+        async with conn.transaction():
+            sess=await conn.fetchrow("SELECT * FROM reward_sessions WHERE nonce=$1 AND created_at>now()-interval '15 minutes' FOR UPDATE",nonce)
+            if not sess:
+                raise HTTPException(404,"Session expired")
+            uid=sess["user_id"]
+            await lock_user(conn,uid)
+            if sess["status"]!="completed":
+                await reset_quota(conn,uid)
+                inserted=await conn.fetchval("""INSERT INTO rewarded_unlocks(user_id,unlock_date,nonce)
+                   VALUES($1,(now() AT TIME ZONE 'UTC')::date,$2) ON CONFLICT DO NOTHING RETURNING 1""",uid,nonce)
+                if inserted:
+                    await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND NOT is_frozen",uid)
+                await conn.execute("UPDATE reward_sessions SET status='completed' WHERE nonce=$1",nonce)
+    return {"ok":True}
+
+class RewardCheck(BaseModel):
+    nonce:UUID
+
+@app.post("/api/studio/rewarded-unlock")
+async def rewarded_unlock(body:RewardCheck,uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        row=await conn.fetchrow("SELECT status FROM reward_sessions WHERE nonce=$1 AND user_id=$2",body.nonce,uid)
+        if not row or row["status"]!="completed":
+            raise HTTPException(403,"Reward not confirmed")
+        return {"unlocked":True,"free_quota_left":(await profile(conn,uid))["free_quota_left"]}
+
+class SupportRequest(BaseModel):
+    question:str=Field(min_length=1,max_length=600)
+    escalate:bool=False
+
+@app.post("/api/support/ask")
+async def support(body:SupportRequest,uid=Depends(get_user)):
+    await enforce_sliding_window(cache,uid,8,60,"sup")
+    from app.support_kb import answer_from_kb
+    answer,suggest=answer_from_kb(body.question)
+    escalated=body.escalate or suggest
+    async with db.acquire() as conn:
+        ticket=await conn.fetchval("""INSERT INTO support_tickets(user_id,question,ai_answer,escalated,status)
+           VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,body.question,answer,escalated,"escalated" if escalated else "open")
+    return {"ticket_id":ticket,"answer":answer,"escalated":escalated,
+            "status":"escalated" if escalated else "open"}

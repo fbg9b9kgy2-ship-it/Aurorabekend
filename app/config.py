@@ -1,0 +1,22 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    bot_token: str = ""
+    telegram_webhook_secret: str = ""
+    ads_s2s_secret: str = ""
+    database_url: str = ""
+    admin_database_url: str = ""
+    redis_url: str = ""
+    frontend_origin: str = "https://fbg9b9kgy2-ship-it.github.io"
+    public_base_url: str = ""
+    init_data_max_age_seconds: int = 300
+    session_ttl_seconds: int = 3600
+    openai_api_key: str = ""
+    image_model: str = ""
+    image_generation_enabled: bool = False
+    image_daily_global_limit: int = 20
+    payments_enabled: bool = False
+    rewarded_enabled: bool = False
+
+settings = Settings()

@@ -1,0 +1,40 @@
+name: Aura backend tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: aura_test
+          POSTGRES_USER: aura_admin
+          POSTGRES_PASSWORD: test_admin_only
+        options: >-
+          --health-cmd "pg_isready -U aura_admin -d aura_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports: ["5432:5432"]
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://aura_app:test_runtime_only@localhost:5432/aura_test
+      ADMIN_DATABASE_URL: postgresql://aura_admin:test_admin_only@localhost:5432/aura_test
+      REDIS_URL: redis://localhost:6379/0
+      AURA_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m app.migrate
+      - run: python -m pytest -q
+      - run: docker build -t aura-test .

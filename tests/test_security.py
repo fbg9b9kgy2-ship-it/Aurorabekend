@@ -1,0 +1,54 @@
+import hashlib
+import hmac
+import json
+import time
+from urllib.parse import urlencode
+import pytest
+from fastapi import HTTPException
+from app.security import verify_init_data,verify_ads_s2s_signature
+from app.images import prepare_sticker
+from PIL import Image
+from io import BytesIO
+
+TOKEN="test-bot-token"
+def signed_init(uid=123,stamp=None,extra=None):
+    fields={"auth_date":str(stamp if stamp is not None else int(time.time())),
+            "user":json.dumps({"id":uid,"username":"tester"},separators=(",",":"))}
+    fields.update(extra or {})
+    data="\n".join(f"{k}={v}" for k,v in sorted(fields.items()))
+    key=hmac.new(b"WebAppData",TOKEN.encode(),hashlib.sha256).digest()
+    fields["hash"]=hmac.new(key,data.encode(),hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+def test_valid_init():
+    assert verify_init_data(signed_init(),TOKEN)["user"]["id"]==123
+
+@pytest.mark.parametrize("raw",[
+    signed_init(stamp=int(time.time())-500),
+    signed_init(stamp=int(time.time())+100),
+    signed_init()+"&user=bad",
+    signed_init().replace("tester","tampered"),
+    signed_init(uid="123"),
+    "hash=x&auth_date=0",
+])
+def test_reject_bad_init(raw):
+    with pytest.raises(HTTPException) as ex:
+        verify_init_data(raw,TOKEN)
+    assert ex.value.status_code==401
+
+def test_ads_signature():
+    raw=b'{"nonce":"abc"}'
+    sig=hmac.new(b"secret",raw,hashlib.sha256).hexdigest()
+    assert verify_ads_s2s_signature(raw,sig,"secret")
+    assert not verify_ads_s2s_signature(raw+b"!",sig,"secret")
+    assert not verify_ads_s2s_signature(raw,sig,"")
+
+def test_watermark_is_baked_into_png():
+    b=BytesIO()
+    Image.new("RGBA",(100,100),(0,255,0,255)).save(b,format="PNG")
+    clean,preview=prepare_sticker(b.getvalue())
+    c=Image.open(BytesIO(clean))
+    p=Image.open(BytesIO(preview))
+    assert c.size==p.size==(512,512)
+    assert c.getpixel((40,110))!=p.getpixel((40,110))
+    assert clean!=preview
