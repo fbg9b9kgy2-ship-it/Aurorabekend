@@ -286,7 +286,16 @@ const $ = id => document.getElementById(id);
 const presets = [
   ['cyber_cat','😼','Кибер-кот','Неоновый кот в худи с наушниками'],
   ['anime_boss','🔥','Аниме-босс','Герой в стиле кибер-аниме'],
-  ['crypto_gift','💎','Подарок','Светящийся кристалл удачи для чата']
+  ['crypto_gift','💎','Подарок','Светящийся кристалл удачи для чата'],
+  ["cute_pet","🐶","Милые животные","Милый щенок с сердечком"],
+  ["meme","😂","Мемы","Смешная реакция удивления"],
+  ["chibi","🌸","Чиби","Маленький герой с огромными глазами"],
+  ["pixel","👾","Пиксель-арт","Пиксельный космический герой"],
+  ["fantasy","🐉","Фэнтези","Маленький магический дракон"],
+  ["emoji","😍","Эмоции","Радостная эмоциональная реакция"],
+  ["retro","🕹️","Ретро","Ретро робот в ярких цветах"],
+  ["comic","💥","Комикс","Супергерой в динамичной позе"],
+  ["minimal","✨","Минимализм","Лаконичная сияющая звезда"]
 ];
 const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
   prompt:presets[0][3],busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null,community:null,communityLoading:false,communityBusy:false,communityError:"",dropUrls:new Map()};
