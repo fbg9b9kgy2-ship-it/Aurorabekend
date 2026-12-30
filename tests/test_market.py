@@ -82,7 +82,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==404
         assert c.get(f"/api/market/{sid}/image",headers=admin).status_code==200
         assert c.get("/api/moderation",headers=buyer).status_code==403
-        assert get("/api/market",buyer)["items"]==[]
+        assert get("/api/market?category=animals",buyer)["items"]==[]
         assert post(f"/api/moderation/{sid}/review",author,{"approve":True}).status_code==403
         # Identical pixels of another user's PNG cannot enter moderation.
         copied=upload(buyer,art()).json()["asset"]["asset_id"]
@@ -118,7 +118,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         monkeypatch.setattr(main.settings,"cloudflare_api_token","test")
         assert post("/api/billing/create-invoice",author,{"product_code":"creator_pass_7d"}).status_code==503
         monkeypatch.setattr(main.settings,"market_payments_enabled",True)
-        assert get("/api/market",buyer)["items"]==[]
+        assert get("/api/market?category=animals",buyer)["items"]==[]
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
         def pay(h,uid,code,amount,charge,base,listing_id=None):
             payload={"product_code":code}
@@ -144,7 +144,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
                 await conn.execute("UPDATE orders SET paid_at=now()-interval '8 days' WHERE order_id=$1",UUID(pp["invoice_payload"]))
         c.portal.call(expire)
         assert not get("/api/creator/status",author)["active"]
-        assert get("/api/market",buyer)["items"][0]["submission_id"]==sid
+        assert get("/api/market?category=animals",buyer)["items"][0]["submission_id"]==sid
         sp=pay(buyer,9202,"market_sticker_49",49,"creator-test-sale",92011,sid)
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).content==normalize_drawing(art())[0]
         assert c.get(f"/api/market/{sid}/purchased",headers=ref).status_code==404
@@ -158,5 +158,5 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert d["sales"]==0 and d["earned_cents"]==0 and d["ledger"][0]["status"]=="refunded"
         assert get("/api/creator/status",ref)["referral_cents"]==0
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":False,"reason":"Policy violation"}).status_code==200
-        assert get("/api/market",buyer)["items"]==[]
+        assert get("/api/market?category=animals",buyer)["items"]==[]
         assert get("/api/contests",buyer)["items"]==[]

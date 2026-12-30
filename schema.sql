@@ -223,3 +223,48 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pending_creator_pass ON orders(user_id)
 WHERE product_code='creator_pass_7d' AND status IN ('pending','checkout');
+
+-- v2.9: moderation restrictions are independent of billing/refund freezes.
+CREATE TABLE IF NOT EXISTS account_restrictions (
+  user_id bigint PRIMARY KEY REFERENCES users(telegram_id),
+  mode text NOT NULL CHECK(mode IN ('partial','full','none')),
+  reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 500),
+  expires_at timestamptz,
+  changed_by bigint NOT NULL REFERENCES users(telegram_id),
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE VIEW active_account_restrictions AS
+SELECT user_id,mode,reason,expires_at,changed_at
+FROM account_restrictions WHERE mode IN ('partial','full') AND (expires_at IS NULL OR expires_at>now());
+CREATE TABLE IF NOT EXISTS abuse_reports (
+  report_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  reporter_id bigint NOT NULL REFERENCES users(telegram_id),
+  target_user_id bigint REFERENCES users(telegram_id),
+  submission_id uuid REFERENCES creator_submissions(submission_id),
+  kind text NOT NULL CHECK(kind IN ('artwork','abuse','appeal','other')),
+  message text NOT NULL CHECK(char_length(message) BETWEEN 5 AND 600),
+  status text NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','resolved','dismissed')),
+  resolution text NOT NULL DEFAULT '',
+  reviewed_by bigint REFERENCES users(telegram_id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_queue ON abuse_reports(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter ON abuse_reports(reporter_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS admin_restriction_audit (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  target_id bigint NOT NULL REFERENCES users(telegram_id),
+  admin_id bigint NOT NULL REFERENCES users(telegram_id),
+  previous_mode text NOT NULL CHECK(previous_mode IN ('none','partial','full')),
+  new_mode text NOT NULL CHECK(new_mode IN ('none','partial','full')),
+  reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 500),
+  expires_at timestamptz,
+  report_id uuid REFERENCES abuse_reports(report_id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_restriction_audit_target ON admin_restriction_audit(target_id,created_at DESC);
+
+-- Expand the old category constraint idempotently, without changing existing listings.
+ALTER TABLE creator_submissions DROP CONSTRAINT IF EXISTS creator_submissions_category_check;
+ALTER TABLE creator_submissions ADD CONSTRAINT creator_submissions_category_check
+CHECK(category IN ('animals','memes','anime','fantasy','emotions','gaming','holidays','romance','food','sports','space','nature','retro','pixel','comic','kawaii','typography','abstract','music','work','travel','other'));

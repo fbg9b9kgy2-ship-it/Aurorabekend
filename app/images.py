@@ -18,6 +18,22 @@ PRESETS = {
     "retro": "retro cartoon sticker",
     "comic": "comic book pop art sticker",
     "minimal": "minimal flat vector sticker",
+    "watercolor": "hand painted watercolor sticker, soft textured edges",
+    "clay": "playful clay sculpture sticker",
+    "graffiti": "vivid original street art graffiti sticker",
+    "space": "original cosmic science fiction sticker",
+    "food": "cute expressive food sticker",
+    "sports": "dynamic sports themed sticker",
+    "holiday": "festive celebration sticker",
+    "romance": "romantic heart and emotion sticker",
+    "nature": "nature inspired botanical sticker",
+    "typography": "bold short original lettering sticker",
+    "gaming": "original video game inspired icon sticker",
+    "abstract": "abstract geometric colorful sticker",
+    "music": "original musical expression sticker with generic notes",
+    "work": "office and study reaction sticker",
+    "travel": "travel and adventure sticker",
+
 }
 
 def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:

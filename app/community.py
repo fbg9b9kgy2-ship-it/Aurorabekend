@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from PIL import Image, ImageDraw
 from app.images import telegram_sticker
 from app.security import enforce_sliding_window
+from app.admin import ensure_action
 
 GOAL = 3
 MAX_MEMBERS = 50
@@ -61,6 +62,7 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
 
     async def active_user(conn, uid):
         await lock_user(conn, uid)
+        await ensure_action(conn,uid,"POST","/api/guilds/create")
         if not await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",uid):
             raise HTTPException(403, "Account frozen or missing")
 

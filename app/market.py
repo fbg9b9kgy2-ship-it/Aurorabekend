@@ -11,10 +11,11 @@ from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps, ImageStat
 from app.config import settings
+from app.admin import is_admin, ensure_action
 from app.images import watermark_png
 from app.security import enforce_sliding_window
 
-CATEGORIES = "^(animals|memes|anime|fantasy|emotions|other)$"
+CATEGORIES = "^(animals|memes|anime|fantasy|emotions|gaming|holidays|romance|food|sports|space|nature|retro|pixel|comic|kawaii|typography|abstract|music|work|travel|other)$"
 FIELDS = """submission_id,asset_id,title,category,similarity_flag,status,reason,published_at,created_at"""
 THEMES = ["Эмоции без слов", "Космические коты", "Зимняя сказка", "Мем дня", "Маленькие герои", "Фантастические питомцы"]
 QUIZ = [
@@ -26,7 +27,7 @@ QUIZ = [
 ]
 
 def moderator(uid):
-    return str(uid) in {v.strip() for v in settings.market_moderator_ids.split(",") if v.strip().isdigit()}
+    return is_admin(uid) or str(uid) in {v.strip() for v in settings.market_moderator_ids.split(",") if v.strip().isdigit()}
 
 def payments_open():
     return bool(settings.payments_enabled and settings.market_payments_enabled)
@@ -110,7 +111,8 @@ class QuizAnswer(BaseModel):
     answer: int=Field(ge=0,le=2)
 
 def install(app, get_user, get_db, get_cache, lock_user):
-    async def unfrozen(conn, uid):
+    async def unfrozen(conn, uid, private=False):
+        await ensure_action(conn,uid,"POST","/api/studio/drawing" if private else "/api/creator/draft")
         if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
             raise HTTPException(403,"Account frozen")
     async def utc_day(conn):
@@ -138,7 +140,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             raise HTTPException(400,"Drawing must be a nonempty 512×512 PNG") from None
         async with get_db().acquire() as conn, conn.transaction():
             await lock_user(conn,uid)
-            await unfrozen(conn,uid)
+            await unfrozen(conn,uid,private=True)
             cols="asset_id,preset_code,prompt,is_watermarked"
             row=await conn.fetchrow("SELECT "+cols+" FROM assets WHERE owner_id=$1 AND drawing_hash=$2",uid,digest)
             if row:
@@ -269,20 +271,22 @@ def install(app, get_user, get_db, get_cache, lock_user):
             raise HTTPException(400,"Invalid search")
         async with get_db().acquire() as conn:
             rows=await conn.fetch("""SELECT s.submission_id,s.title,s.category,s.published_at,
+                (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AS sale_eligible,
                 (s.owner_id=$1) AS mine, EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid') AS purchased
                 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
-                WHERE s.status='approved' AND ((NOT u.is_frozen AND (s.published_at IS NOT NULL OR NOT $4))
+                WHERE s.status='approved' AND (s.owner_id=$1 OR (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4))
                 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                 AND ($2='' OR strpos(lower(s.title),lower($2))>0) AND ($3='' OR s.category=$3)
                 ORDER BY s.created_at DESC LIMIT 24""",uid,q.strip(),category,payments_open())
-        return {"items":[dict(r)|{"price_xtr":49} for r in rows],"payments_enabled":payments_open()}
+            price=await conn.fetchval("SELECT price_xtr FROM products WHERE product_code='market_sticker_49' AND is_active")
+        return {"items":[dict(r)|{"price_xtr":price} for r in rows],"payments_enabled":payments_open() and price is not None}
 
     @app.get("/api/market/{sid}/image")
     async def preview(sid:UUID,uid=Depends(get_user)):
         async with get_db().acquire() as conn:
             png=await conn.fetchval("""SELECT a.preview_png FROM creator_submissions s JOIN assets a USING(asset_id)
                 JOIN users u ON u.telegram_id=s.owner_id WHERE s.submission_id=$1
-                AND (s.owner_id=$2 OR $3 OR (s.status='approved' AND (NOT u.is_frozen OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid))
+                AND (s.owner_id=$2 OR $3 OR (s.status='approved' AND ((NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid))
         if not png:
             raise HTTPException(404,"Artwork not found")
         return Response(bytes(png),media_type="image/png")
@@ -304,12 +308,12 @@ def install(app, get_user, get_db, get_cache, lock_user):
             rows=await conn.fetch("""SELECT e.entry_id,e.submission_id,s.title,(e.owner_id=$2) mine,
                 (SELECT count(*) FROM contest_votes WHERE entry_id=e.entry_id) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
-                WHERE e.week_start=$1 AND s.status='approved' AND NOT u.is_frozen ORDER BY votes DESC,e.created_at LIMIT 30""",w,uid)
+                WHERE e.week_start=$1 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 30""",w,uid)
             voted=await conn.fetchval("SELECT entry_id FROM contest_votes WHERE week_start=$1 AND voter_id=$2",w,uid)
             joined=await conn.fetchval("SELECT 1 FROM contest_entries WHERE week_start=$1 AND owner_id=$2",w,uid)
             leaders=await conn.fetch("""SELECT s.title,(SELECT count(*) FROM contest_votes WHERE entry_id=e.entry_id) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
-                WHERE e.week_start=$1::date-7 AND s.status='approved' AND NOT u.is_frozen ORDER BY votes DESC,e.created_at LIMIT 3""",w)
+                WHERE e.week_start=$1::date-7 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 3""",w)
         return {"week":w,"theme":THEMES[((w-date(2026,1,5)).days//7)%len(THEMES)],"ends":w+timedelta(days=7),
                 "items":[dict(r) for r in rows],"voted":voted,"joined":bool(joined),"previous":[dict(r) for r in leaders]}
 
@@ -338,7 +342,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             w=await week(conn)
             if not await conn.fetchval("""SELECT 1 FROM contest_entries e JOIN creator_submissions s USING(submission_id)
                 JOIN users u ON u.telegram_id=e.owner_id WHERE e.entry_id=$1 AND e.week_start=$2 AND e.owner_id<>$3
-                AND s.status='approved' AND NOT u.is_frozen""",body.entry_id,w,uid):
+                AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id)""",body.entry_id,w,uid):
                 raise HTTPException(400,"Cannot vote for this entry")
             if not await conn.fetchval("""INSERT INTO contest_votes(week_start,voter_id,entry_id) VALUES($1,$2,$3)
                 ON CONFLICT DO NOTHING RETURNING 1""",w,uid,body.entry_id):

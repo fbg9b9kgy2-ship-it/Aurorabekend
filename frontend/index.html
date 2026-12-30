@@ -280,7 +280,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 button,input,select,textarea{font-size:16px} .btn{min-height:44px} .muted{line-height:1.5} #drawCanvas{user-select:none;-webkit-user-select:none;touch-action:none} .card{border-radius:16px} .brand-sub{font-size:12px}
 nav button{min-width:0;flex:1;font-size:11px} nav .nav-ico{font-size:19px} .stat{overflow-wrap:anywhere} input,select,textarea{max-width:100%}
 .field{width:100%;border:1px solid var(--border);background:#171b2a;color:var(--text);border-radius:12px;padding:12px;font:inherit;font-size:16px;min-width:0}.market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.market-tile{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:8px}.market-img{width:100%;aspect-ratio:1;object-fit:contain;background:#202238;border-radius:12px}.market-line{display:flex;flex-direction:column;gap:8px}.form-stack{display:flex;flex-direction:column;gap:8px}.btn{white-space:normal}.sheet{max-height:88dvh;overscroll-behavior:contain}.toast{z-index:80}.thumb{overflow:hidden}.thumb-art img{width:100%;height:100%;object-fit:contain}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.8.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+.admin-card{display:flex;flex-direction:column;gap:9px;overflow-wrap:anywhere}.restriction-box{border-color:#ef4444;background:#301b25}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tool-button{padding:9px 4px;font-size:13px;min-height:44px;border:1px solid var(--border)}.tool-button.selected{background:#6d28d9;border-color:#c4b5fd}.draw-control{display:grid;grid-template-columns:90px minmax(0,1fr) 42px;gap:8px;align-items:center;font-size:13px}.draw-control input{width:100%}.swatches{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.swatches button{width:100%;aspect-ratio:1;min-width:0;padding:0;border-radius:10px;min-height:32px}.editor-sheet{max-height:94dvh}.field-note{font-size:12px;color:var(--muted)}.preset-search{margin-bottom:8px}.presets{max-height:340px;overflow-y:auto}.admin-badge{color:#a7f3d0}.form-stack select{width:100%}
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.9 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -300,7 +301,22 @@ const presets = [
   ["emoji","😍","Эмоции","Радостная эмоциональная реакция"],
   ["retro","🕹️","Ретро","Ретро робот в ярких цветах"],
   ["comic","💥","Комикс","Супергерой в динамичной позе"],
-  ["minimal","✨","Минимализм","Лаконичная сияющая звезда"]
+  ["minimal","✨","Минимализм","Лаконичная сияющая звезда"],
+  ["watercolor", "🎨", "Акварель", "Мягкий акварельный букет цветов"],
+  ["clay", "🧸", "Пластилин", "Забавный пластилиновый персонаж"],
+  ["graffiti", "🎧", "Граффити", "Яркий уличный граффити-стикер"],
+  ["space", "🪐", "Космос", "Маленький астронавт среди звёзд"],
+  ["food", "🍩", "Еда", "Смешной пончик с улыбкой"],
+  ["sports", "⚽", "Спорт", "Футбольный мяч в динамике"],
+  ["holiday", "🎉", "Праздники", "Яркий праздничный подарок"],
+  ["romance", "💌", "Романтика", "Сердце с милой эмоцией"],
+  ["nature", "🌿", "Природа", "Лесной лист с капелькой росы"],
+  ["typography", "🔤", "Надписи", "Яркая короткая надпись с объёмной тенью"],
+  ["gaming", "🎮", "Гейминг", "Оригинальный игровой контроллер"],
+  ["abstract", "🌀", "Абстракция", "Динамичная абстрактная фигура"],
+  ["music", "🎵", "Музыка", "Наушники с нотами и цветными волнами"],
+  ["work", "💼", "Работа", "Уставший офисный персонаж"],
+  ["travel", "🌍", "Путешествия", "Чемодан с наклейками и улыбкой"]
 ];
 const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
   prompt:presets[0][3],busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null,community:null,communityLoading:false,communityBusy:false,communityError:"",dropUrls:new Map()};
@@ -333,7 +349,7 @@ async function api(path, data, binary=false){
     state.dropUrls.clear();sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(orderKey);state.market=null;closeModal();render();
     throw new Error('Сессия истекла. Откройте Aura заново.');
   }
-  if(!res.ok){let d={};try{d=await res.json()}catch{}const ru={
+  if(!res.ok){let d={};try{d=await res.json()}catch{}if(['Account fully restricted','Account partially restricted'].includes(d.detail)&&!state.checkingRestriction&&path!=='/api/me'){state.checkingRestriction=true;refresh().catch(()=>{}).finally(()=>state.checkingRestriction=false);}const ru={
     'Staging generation budget exhausted':'Лимит тестовой генерации исчерпан. Стикеры в галерее доступны.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
@@ -341,6 +357,18 @@ async function api(path, data, binary=false){
     'Beta registration capacity reached':'Достигнут лимит участников бета-теста.',
     'Beta support capacity reached':'Поддержка временно перегружена.',
      'Invalid request':'Проверьте введённые данные.',
+    'Account fully restricted':'Аккаунт полностью заблокирован. Обжалование доступно в профиле.',
+    'Account partially restricted':'Публичные действия ограничены. Личная студия доступна.',
+    'Administrator access required':'Требуются права администратора.',
+    'Administrator account is protected':'Аккаунт администратора защищён.',
+    'Invalid report':'Укажите причину жалобы (не менее 5 символов).',
+    'Report already open':'Такая жалоба уже рассматривается.',
+    'Appeal already open':'Обжалование уже отправлено.',
+    'Use appeal for a restricted account':'При полном бане используйте обжалование.',
+    'Report limit reached':'Лимит жалоб исчерпан. Попробуйте завтра.',
+    'Resolution required':'Укажите решение по жалобе.',
+    'Restriction reason required':'Укажите причину ограничения.',
+    'No active restriction':'У аккаунта нет действующего ограничения.',
     'Drawing must be a nonempty 512×512 PNG':'Нарисуйте что-нибудь на холсте.',
     'Drawing save limit reached':'Лимит сохранения рисунков достигнут (5 новых в сутки, 20 на аккаунт).',
     'Drawing storage full':'Хранилище теста заполнено. PNG можно скачать.',
@@ -372,7 +400,7 @@ async function api(path, data, binary=false){
 }
 async function refresh(){
   const p=await api('/api/me');if(accountScope!=='guest'&&String(p.user.telegram_id)!==accountScope){sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(orderKey);state.token='';throw new Error('Аккаунт изменился. Откройте Aura заново.');}state.user=p.user;state.features=p.features;
-  const data=await api('/api/assets');state.assets=data.assets;
+  if(p.user.restriction?.mode==='full'){state.tab='profile';state.assets=[];state.active=null;}else{const data=await api('/api/assets');state.assets=data.assets;}
   if(!state.assets.some(a=>a.asset_id===state.active))state.active=state.assets[0]?.asset_id??null;
   imageEpoch++;for(const url of state.urls.values())URL.revokeObjectURL(url);
   state.urls.clear();
@@ -431,51 +459,98 @@ async function pollOrder(attempts=15){
 }
 
 function openEditor(){
-  modal('<div class="row-between"><div class="title-md">🎨 Свой стикер</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="muted">Рисуйте пальцем. AI-квота не расходуется. PNG 512×512 с прозрачным фоном.</div><canvas id="drawCanvas" width="512" height="512" style="width:100%;max-width:440px;aspect-ratio:1;display:block;margin:auto;touch-action:none;border-radius:12px;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px"></canvas><div class="row-gap"><label>Цвет <input id="drawColor" type="hidden" value="#8b5cf6"><span id="drawSwatch" style="display:inline-block;width:24px;height:24px;border-radius:50%;background:#8b5cf6"></span></label><label>Толщина <input id="drawSize" type="range" min="2" max="64" value="12" style="width:100px"></label></div><div id="drawPalette" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"></div><div class="row-gap" style="flex-wrap:wrap"><button id="drawBrush" class="btn btn-ghost">Кисть</button><button id="drawErase" class="btn btn-ghost">Ластик</button><button id="drawUndo" class="btn btn-ghost">↶</button><button id="drawRedo" class="btn btn-ghost">↷</button><button id="drawClear" class="btn btn-ghost">Очистить</button></div><div class="row-gap"><input id="drawText" maxlength="60" placeholder="Текст или эмодзи" style="min-width:0;flex:1"><button id="drawAddText" class="btn btn-ghost">Добавить</button></div><div class="row-gap"><button id="drawCircle" class="btn btn-ghost">○ Круг</button><button id="drawSquare" class="btn btn-ghost">□ Квадрат</button></div><button id="drawLocal" class="btn btn-ghost">Сохранить черновик на устройстве</button><input id="drawImport" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="drawImportBtn" class="btn btn-ghost">Добавить фото с телефона</button><input id="drawingName" class="field" maxlength="80" placeholder="Название рисунка (необязательно)"><button id="drawGallery" class="btn btn-primary">Сохранить в мою галерею</button><button id="drawSave" class="btn btn-ghost">Скачать PNG</button><div class="muted">До 5 новых рисунков в сутки и 20 на аккаунт. Без AI и Stars. Загружайте только изображения, на которые у вас есть права.</div>');
-  const c=$('drawCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});
-  const galleryBtn=$('drawGallery');
+  if(state.user?.restriction?.mode==='full')return notice('Аккаунт полностью заблокирован');
+  modal('<div class="row-between"><div><div class="title-md">🎨 Редактор стикера</div><div class="muted">512 × 512 · прозрачный PNG</div></div><button id="closeModal" class="btn btn-ghost">✕</button></div>'+
+    '<canvas id="drawCanvas" width="512" height="512" style="width:100%;max-width:440px;aspect-ratio:1;display:block;margin:auto;touch-action:none;border-radius:12px;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px"></canvas>'+
+    '<div id="toolHint" class="field-note">Рисуйте пальцем на холсте.</div>'+
+    '<div class="tools">'+[['brush','🖌 Кисть'],['erase','Ластик'],['line','╱ Линия'],['rect','□ Прямоуг.'],['ellipse','○ Эллипс'],['fill','🪣 Заливка'],['text','Aa Текст'],['sample','Пипетка']].map(([id,label])=>'<button class="btn btn-ghost tool-button '+(id==='brush'?'selected':'')+'" data-drawtool="'+id+'">'+label+'</button>').join('')+'<button id="drawBg" class="btn btn-ghost tool-button">Фон превью</button></div>'+
+    '<div class="row-gap"><button id="drawUndo" class="btn btn-ghost flex1">↶ Назад</button><button id="drawRedo" class="btn btn-ghost flex1">↷ Повтор</button><button id="drawClear" class="btn btn-ghost">Очистить</button></div>'+
+    '<div class="card form-stack" style="padding:10px"><div class="row-between"><strong>Цвет</strong><input id="drawColor" type="color" value="#8b5cf6" aria-label="Свой цвет" style="width:52px;height:42px;border:0;background:none"></div><div id="drawPalette" class="swatches"></div>'+
+    '<label class="draw-control"><span>Толщина</span><input id="drawSize" type="range" min="2" max="64" value="12"><span id="drawSizeVal">12</span></label>'+
+    '<label class="draw-control"><span>Непрозр.</span><input id="drawOpacity" type="range" min="10" max="100" value="100"><span id="drawOpacityVal">100%</span></label>'+
+    '<label><input id="shapeFill" type="checkbox"> Заливать фигуры цветом</label></div>'+
+    '<div class="row-gap"><input id="drawText" class="field" maxlength="60" placeholder="Текст или эмодзи" style="flex:1"><button id="drawAddText" class="btn btn-ghost">Разместить</button></div>'+
+    '<div class="tools"><button id="drawOutline" class="btn btn-ghost tool-button">Белый контур</button><button id="drawFlip" class="btn btn-ghost tool-button">Отразить ↔</button><button id="drawRotate" class="btn btn-ghost tool-button">Поворот ↻</button></div>'+
+    '<input id="drawImport" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="drawImportBtn" class="btn btn-ghost">Добавить фото с телефона</button>'+
+    '<input id="drawingName" class="field" maxlength="80" placeholder="Название рисунка (необязательно)"><button id="drawGallery" class="btn btn-primary">Сохранить в галерею</button><div class="row-gap"><button id="drawLocal" class="btn btn-ghost flex1">Черновик</button><button id="drawSave" class="btn btn-ghost flex1">Скачать PNG</button></div><div class="muted">До 5 новых рисунков в сутки, 20 на аккаунт. AI и Stars не расходуются.</div>');
+  $('modal').querySelector('.sheet')?.classList.add('editor-sheet');
+  const c=$('drawCanvas'),ctx=c.getContext('2d',{willReadFrequently:true}),galleryBtn=$('drawGallery');
+  if(!ctx){notice('Холст не поддерживается этим браузером');return;}
   if(!state.token){galleryBtn.disabled=true;galleryBtn.textContent='Для галереи откройте через Telegram';}
   try{tg?.disableVerticalSwipes?.();}catch{}
-  editorCleanup=()=>{try{tg?.enableVerticalSwipes?.();}catch{}};
-
   const draftKey='aura-drawing-v1:'+String(state.user?.telegram_id||'guest');
-  for(const color of ['#ffffff','#111827','#8b5cf6','#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#2563eb','#ec4899','#92400e','#94a3b8']){
-    const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',color);b.style.cssText='width:36px;height:36px;border-radius:50%;border:2px solid #64748b;background:'+color;
-    b.onclick=()=>{$('drawColor').value=color;$('drawSwatch').style.background=color;erase=false;};$('drawPalette').appendChild(b);
-  }
-  try{const saved=localStorage.getItem(draftKey);if(saved&&saved.startsWith('data:image/png;base64,')&&saved.length<2000000){const img=new Image();img.onload=()=>{if(c.isConnected&&undo.length===0&&active===null)ctx.drawImage(img,0,0,512,512);};img.src=saved;}}catch{}
-  let erase=false,active=null,last=null,undo=[],redo=[],saving=false;
+  let mode='brush',active=null,start=null,last=null,before=null,undo=[],redo=[],saving=false,dirty=false,bg=0,restoring=true;
+  const hints={brush:'Рисуйте пальцем.',erase:'Стирайте до прозрачности.',line:'Проведите от начала до конца линии.',rect:'Потяните от одного угла к другому.',ellipse:'Потяните по диагонали для размера эллипса.',fill:'Коснитесь области одного цвета.',text:'Введите текст и коснитесь места на холсте.',sample:'Коснитесь цвета, чтобы выбрать его.'};
   const snap=()=>ctx.getImageData(0,0,512,512);
-  function checkpoint(){undo.push(snap());if(undo.length>12)undo.shift();redo=[];}
-  function point(e){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*512/r.width,(e.clientY-r.top)*512/r.height];}
-  function stroke(a,b){ctx.globalCompositeOperation=erase?'destination-out':'source-over';ctx.strokeStyle=$('drawColor').value;ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Number($('drawSize').value);ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.beginPath();ctx.arc(b[0],b[1],ctx.lineWidth/2,0,Math.PI*2);ctx.fill();ctx.globalCompositeOperation='source-over';}
-  c.addEventListener('pointerdown',e=>{if(active!==null||saving)return;e.preventDefault();checkpoint();active=e.pointerId;c.setPointerCapture(active);last=point(e);stroke(last,last);});
-  c.addEventListener('pointermove',e=>{if(e.pointerId!==active)return;e.preventDefault();const p=point(e);stroke(last,p);last=p;});
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,e=>{if(e.pointerId===active){active=null;last=null;}});
-  button('drawBrush',()=>{erase=false;notice('Кисть');});button('drawErase',()=>{erase=true;notice('Ластик');});
-  button('drawUndo',()=>{if(active===null&&undo.length){redo.push(snap());ctx.putImageData(undo.pop(),0,0);}});
-  button('drawRedo',()=>{if(active===null&&redo.length){undo.push(snap());ctx.putImageData(redo.pop(),0,0);}});
-  button('drawClear',()=>{if(active===null&&confirm('Очистить рисунок?')){checkpoint();ctx.clearRect(0,0,512,512);}});
-  button('drawAddText',()=>{const t=$('drawText').value.trim();if(!t||active!==null)return;checkpoint();ctx.fillStyle=$('drawColor').value;ctx.font='bold '+Math.max(24,Number($('drawSize').value)*2)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,256,256,480);});
-  button('drawLocal',()=>{try{const data=c.toDataURL('image/png');if(data.length>2000000)return notice('Черновик слишком большой');localStorage.setItem(draftKey,data);notice('Черновик сохранён на устройстве');}catch{notice('Хранилище недоступно');}});
-  for(const [id,circle] of [['drawCircle',true],['drawSquare',false]])button(id,()=>{if(active!==null)return;checkpoint();ctx.strokeStyle=$('drawColor').value;ctx.lineWidth=Number($('drawSize').value);ctx.beginPath();if(circle)ctx.arc(256,256,100,0,Math.PI*2);else ctx.rect(156,156,200,200);ctx.stroke();});
-  button('drawImportBtn',()=>$('drawImport').click());
-  $('drawImport').onchange=async function(){const f=this.files?.[0];this.value='';if(!f||saving)return;
-    if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8*1024*1024)return notice('Выберите PNG, JPEG или WebP до 8 МБ');
-    const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();if(!c.isConnected)return;
-      if(im.width*im.height>20000000)throw new Error('Изображение слишком большое');
-      if(active!==null||saving)return;checkpoint();const scale=Math.min(512/im.width,512/im.height);ctx.drawImage(im,(512-im.width*scale)/2,(512-im.height*scale)/2,im.width*scale,im.height*scale);
-    }catch(e){notice(e.message||'Не удалось открыть фото');}finally{URL.revokeObjectURL(url);}
+  function saveDraft(quiet=false){
+    try{const data=c.toDataURL('image/png');if(data.length>2000000)throw Error('Черновик слишком большой');localStorage.setItem(draftKey,data);if(!quiet)notice('Черновик сохранён на устройстве');return true;}
+    catch(e){if(!quiet)notice(e.message||'Хранилище недоступно');return false;}
+  }
+  editorCleanup=()=>{if(dirty)saveDraft(true);try{tg?.enableVerticalSwipes?.();}catch{}};
+  function choose(tool){mode=tool;document.querySelectorAll('[data-drawtool]').forEach(b=>b.classList.toggle('selected',b.dataset.drawtool===tool));$('toolHint').textContent=hints[tool];}
+  document.querySelectorAll('[data-drawtool]').forEach(b=>b.onclick=()=>{if(active===null&&!saving)choose(b.dataset.drawtool);});
+  for(const color of ['#ffffff','#111827','#8b5cf6','#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#2563eb','#ec4899','#92400e','#94a3b8','#f9a8d4','#4ade80','#fb7185','#67e8f9','#ffedd5','#7e22ce','#0f766e','#a3e635','#f472b6']){
+    const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',color);b.style.background=color;b.style.border='1px solid #64748b';
+    b.onclick=()=>{if(active===null){$('drawColor').value=color;if(mode==='erase'||mode==='sample')choose('brush');}};$('drawPalette').appendChild(b);
+  }
+  $('drawSize').oninput=()=>$('drawSizeVal').textContent=$('drawSize').value;
+  $('drawOpacity').oninput=()=>$('drawOpacityVal').textContent=$('drawOpacity').value+'%';
+  function checkpoint(image=snap()){undo.push(image);if(undo.length>12)undo.shift();redo=[];dirty=true;restoring=false;return image;}
+  function idle(){return active===null&&!saving;}
+  function point(e){const r=c.getBoundingClientRect();return [Math.max(0,Math.min(511.999,(e.clientX-r.left)*512/r.width)),Math.max(0,Math.min(511.999,(e.clientY-r.top)*512/r.height))];}
+  function pen(){
+    ctx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';ctx.globalAlpha=Number($('drawOpacity').value)/100;
+    ctx.strokeStyle=$('drawColor').value;ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Number($('drawSize').value);ctx.lineCap='round';ctx.lineJoin='round';
+  }
+  function stroke(a,b){ctx.save();pen();ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();if(a[0]===b[0]&&a[1]===b[1]){ctx.beginPath();ctx.arc(b[0],b[1],ctx.lineWidth/2,0,Math.PI*2);ctx.fill();}ctx.restore();}
+  function shape(a,b){ctx.putImageData(before,0,0);ctx.save();pen();ctx.beginPath();
+    if(mode==='line'){ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();}
+    else if(mode==='rect'){ctx.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);if($('shapeFill').checked)ctx.fill();else ctx.stroke();}
+    else{ctx.ellipse((a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(.1,Math.abs(a[0]-b[0])/2),Math.max(.1,Math.abs(a[1]-b[1])/2),0,0,Math.PI*2);if($('shapeFill').checked)ctx.fill();else ctx.stroke();}ctx.restore();}
+  // Iterative flood fill: bounded to 512² pixels, with a modest color tolerance.
+  function fillAt(x,y){
+    const image=snap(),data=image.data,idx=(Math.floor(y)*512+Math.floor(x))*4,target=Array.from(data.subarray(idx,idx+4));
+    const hex=$('drawColor').value.slice(1),replacement=[parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16),Math.round(255*Number($('drawOpacity').value)/100)];
+    if(target.every((v,i)=>v===replacement[i]))return;
+    checkpoint(image);const out=snap(),p=out.data,seen=new Uint8Array(512*512),queue=new Int32Array(512*512);let head=0,tail=0;
+    const enqueue=i=>{if(i>=0&&i<seen.length&&!seen[i]){seen[i]=1;queue[tail++]=i;}};
+    enqueue(idx/4);
+    while(head<tail){const i=queue[head++],j=i*4;if(Math.abs(data[j+3]-target[3])>24|| (target[3]>24&&[0,1,2].some(k=>Math.abs(data[j+k]-target[k])>24)))continue;
+      for(let k=0;k<4;k++)p[j+k]=replacement[k];if(i%512>0)enqueue(i-1);if(i%512<511)enqueue(i+1);enqueue(i-512);enqueue(i+512);
+    }ctx.putImageData(out,0,0);
+  }
+  c.addEventListener('pointerdown',e=>{
+    if(!idle())return;e.preventDefault();restoring=false;const p=point(e);
+    if(mode==='sample'){const rgb=ctx.getImageData(Math.floor(p[0]),Math.floor(p[1]),1,1).data;if(rgb[3]===0)return notice('В этой точке нет цвета');$('drawColor').value='#'+[rgb[0],rgb[1],rgb[2]].map(v=>v.toString(16).padStart(2,'0')).join('');choose('brush');return;}
+    if(mode==='fill'){fillAt(...p);return;}
+    if(mode==='text'){const t=$('drawText').value.trim();if(!t)return notice('Сначала введите текст');checkpoint();ctx.save();pen();ctx.font='bold '+Math.max(18,Number($('drawSize').value)*2)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,p[0],p[1],490);ctx.restore();return;}
+    before=checkpoint();active=e.pointerId;c.setPointerCapture(active);start=last=p;
+    if(mode==='brush'||mode==='erase')stroke(p,p);
+  });
+  c.addEventListener('pointermove',e=>{if(e.pointerId!==active)return;e.preventDefault();const p=point(e);if(mode==='brush'||mode==='erase')stroke(last,p);else shape(start,p);last=p;});
+  c.addEventListener('pointerup',e=>{if(e.pointerId!==active)return;const p=point(e);if(mode!=='brush'&&mode!=='erase')shape(start,p);else if(p[0]!==last[0]||p[1]!==last[1])stroke(last,p);active=null;before=null;start=last=null;});
+  for(const event of ['pointercancel','lostpointercapture'])c.addEventListener(event,e=>{if(e.pointerId===active){active=null;before=null;start=last=null;}});
+  button('drawUndo',()=>{if(idle()&&undo.length){redo.push(snap());ctx.putImageData(undo.pop(),0,0);dirty=true;}});
+  button('drawRedo',()=>{if(idle()&&redo.length){undo.push(snap());ctx.putImageData(redo.pop(),0,0);dirty=true;}});
+  button('drawClear',()=>{if(idle()&&confirm('Очистить рисунок?')){checkpoint();ctx.clearRect(0,0,512,512);}});
+  button('drawAddText',()=>{if(idle()){$('drawText').blur();choose('text');}});
+  button('drawBg',()=>{bg=(bg+1)%3;c.style.background=['repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px','#111827','#fff'][bg];});
+  function canvasCopy(){const copy=document.createElement('canvas');copy.width=copy.height=512;copy.getContext('2d').drawImage(c,0,0);return copy;}
+  function transform(rotate){if(!idle())return;const copy=canvasCopy();checkpoint();ctx.clearRect(0,0,512,512);ctx.save();ctx.translate(256,256);if(rotate)ctx.rotate(Math.PI/2);else ctx.scale(-1,1);ctx.drawImage(copy,-256,-256);ctx.restore();}
+  button('drawFlip',()=>transform(false));button('drawRotate',()=>transform(true));
+  button('drawOutline',()=>{if(!idle())return;const copy=canvasCopy(),mask=canvasCopy(),mc=mask.getContext('2d');checkpoint();mc.globalCompositeOperation='source-in';mc.fillStyle='#fff';mc.fillRect(0,0,512,512);ctx.clearRect(0,0,512,512);const radius=Math.max(2,Math.min(12,Math.round(Number($('drawSize').value)/4)));for(let i=0;i<16;i++){const a=i*Math.PI/8;ctx.drawImage(mask,Math.round(Math.cos(a)*radius),Math.round(Math.sin(a)*radius));}ctx.drawImage(copy,0,0);});
+  button('drawLocal',()=>saveDraft());
+  try{const saved=localStorage.getItem(draftKey);if(saved&&saved.startsWith('data:image/png;base64,')&&saved.length<2000000){const im=new Image();im.onload=()=>{if(c.isConnected&&restoring)ctx.drawImage(im,0,0,512,512);restoring=false;};im.src=saved;}else restoring=false;}catch{restoring=false;}
+  button('drawImportBtn',()=>{if(idle())$('drawImport').click();});
+  $('drawImport').onchange=async function(){const f=this.files?.[0];this.value='';if(!f||!idle())return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8*1024*1024)return notice('Выберите PNG, JPEG или WebP до 8 МБ');
+    const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();if(!c.isConnected||!idle())return;if(im.width*im.height>20000000)throw Error('Изображение слишком большое');checkpoint();const scale=Math.min(512/im.width,512/im.height);ctx.drawImage(im,(512-im.width*scale)/2,(512-im.height*scale)/2,im.width*scale,im.height*scale);}catch(e){notice(e.message||'Не удалось открыть фото');}finally{URL.revokeObjectURL(url);}
   };
-  button('drawGallery',async()=>{
-    if(saving||active!==null)return;saving=true;galleryBtn.disabled=true;
-    try{assertReady();const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw new Error('Не удалось подготовить рисунок');
-      try{if(state.user)localStorage.setItem(draftKey,c.toDataURL('image/png'));}catch{}
-      const result=await api('/api/studio/drawing?'+new URLSearchParams({title:$('drawingName').value.trim()||'Рисунок от руки'}),blob);state.active=result.asset.asset_id;state.tab='studio';closeModal();await refresh();notice(result.existing?'Рисунок уже в галерее':'Рисунок сохранён в галерее ✓');
-      try{localStorage.removeItem(draftKey);}catch{}
+  button('drawGallery',async()=>{if(!idle())return;saving=true;galleryBtn.disabled=true;
+    try{assertReady();const title=$('drawingName').value.trim()||'Рисунок от руки';const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error('Не удалось подготовить PNG');saveDraft(true);
+      const result=await api('/api/studio/drawing?'+new URLSearchParams({title}),blob);state.active=result.asset.asset_id;state.tab='studio';dirty=false;closeModal();try{localStorage.removeItem(draftKey);}catch{}await refresh();notice(result.existing?'Рисунок уже в галерее':'Рисунок сохранён в галерее ✓');
     }catch(e){notice(e.message);}finally{saving=false;if(galleryBtn.isConnected)galleryBtn.disabled=false;}
   });
-  button('drawSave',()=>{c.toBlob(blob=>{if(!blob)return notice('Не удалось сохранить');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aura-sticker.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('PNG подготовлен');},'image/png');});
+  button('drawSave',()=>{if(!idle())return;c.toBlob(blob=>{if(!blob)return notice('Не удалось сохранить');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aura-sticker.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('PNG подготовлен');},'image/png');});
 }
 
 async function creativeChallenge(){
@@ -485,8 +560,8 @@ async function creativeChallenge(){
   try{assertReady();const [d,creator]=await Promise.all([api('/api/contests'),api('/api/creator/status')]);if(!panel.isConnected)return;
     const eligible=creator.submissions.filter(x=>x.status==='approved');
     panel.innerHTML='<div class="card form-stack"><span class="title-xs">Тема недели</span><div class="title-md">'+h(d.theme)+'</div><div class="muted">До '+h(d.ends)+' (UTC). Один голос и одна работа на аккаунт. Только одобренные работы. Никаких взносов или денежных призов.</div>'+
-      (d.joined?'<span class="owned">Вы участвуете ✓</span>':eligible.length?'<select id="contestAsset" class="field">'+eligible.map(x=>'<option value="'+h(x.submission_id)+'">'+h(x.title)+'</option>').join('')+'</select><button id="contestEnter" class="btn btn-primary">Участвовать</button>':'<button id="contestApply" class="btn btn-ghost">Отправить работу на модерацию</button>')+'</div>'+
-      '<div class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+x.votes+' голосов</span><button class="btn btn-ghost" data-vote="'+h(x.entry_id)+'" '+(x.mine||d.voted?'disabled':'')+'>'+(d.voted===x.entry_id?'Голос принят':x.mine?'Ваша работа':'Голосовать')+'</button></div>').join('')+'</div>'+
+      (state.user?.restriction?'<span class="muted">Участие временно ограничено</span>':d.joined?'<span class="owned">Вы участвуете ✓</span>':eligible.length?'<select id="contestAsset" class="field">'+eligible.map(x=>'<option value="'+h(x.submission_id)+'">'+h(x.title)+'</option>').join('')+'</select><button id="contestEnter" class="btn btn-primary">Участвовать</button>':'<button id="contestApply" class="btn btn-ghost">Отправить работу на модерацию</button>')+'</div>'+
+      '<div class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+x.votes+' голосов</span><button class="btn btn-ghost" data-vote="'+h(x.entry_id)+'" '+(x.mine||d.voted||state.user?.restriction?'disabled':'')+'>'+(d.voted===x.entry_id?'Голос принят':x.mine?'Ваша работа':'Голосовать')+'</button></div>').join('')+'</div>'+
       (!d.items.length?'<p class="muted">Конкурс ждёт первых одобренных работ.</p>':'')+
       (d.previous.length?'<div class="card"><div class="title-xs">Лидеры прошлой недели</div>'+d.previous.map((x,i)=>'<p>'+String(i+1)+'. '+h(x.title)+' · '+x.votes+'</p>').join('')+'</div>':'');
     button('contestApply',creatorMarket);button('contestEnter',async()=>{try{await api('/api/contests/enter',{submission_id:$('contestAsset').value});notice('Заявка принята');creativeChallenge();}catch(e){notice(e.message);}});
@@ -503,6 +578,7 @@ async function dailyQuiz(){
   }catch(e){if(box.isConnected)box.textContent=e.message;}
 }
 function studio(){
+  if(state.user?.restriction?.mode==='full')return restrictedCard();
   const a=state.assets.find(x=>x.asset_id===state.active);
   const marked=a&&(a.is_watermarked||state.user?.is_frozen);
   const available=state.features.generation&&state.features.generation_available!==false;
@@ -514,13 +590,13 @@ function studio(){
   (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold" style="width:100%">'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'')+
   '<div class="muted">Стикер 512×512 придёт в личный чат с ботом. HD означает снятие знака AURA, а не увеличение разрешения.</div>':'')+'</div>'+
   '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
-  '<div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
+  '<input id="styleSearch" class="field preset-search" placeholder="Найти стиль или жанр" maxlength="50"><div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
   '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
   '<button id="generate" class="btn btn-primary" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+
   '<div class="card"><div class="row-between"><strong>Ваши стикеры</strong><span class="muted">'+state.assets.length+'</span></div><input id="gallerySearch" class="field" maxlength="80" placeholder="Поиск по вашим стикерам"><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'"><div class="thumb-art g-violet" data-thumb-img="'+h(x.asset_id)+'">✨</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></div>'+
   '<div class="row-gap"><button id="bundle5" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>5 HD · 149 ★</button><button id="bundle15" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>15 HD · 399 ★</button></div>';
 }
-const categoryLabels={animals:'Животные',memes:'Мемы',anime:'Аниме',fantasy:'Фэнтези',emotions:'Эмоции',other:'Другое'};
+const categoryLabels={animals:'Животные',memes:'Мемы',anime:'Аниме',fantasy:'Фэнтези',emotions:'Эмоции',gaming:'Игры',holidays:'Праздники',romance:'Романтика',food:'Еда и напитки',sports:'Спорт',space:'Космос и sci-fi',nature:'Природа',retro:'Ретро',pixel:'Пиксель-арт',comic:'Комиксы',kawaii:'Кавай и чиби',typography:'Надписи',abstract:'Абстракция',music:'Музыка',work:'Работа и учёба',travel:'Путешествия',other:'Другое'};
 function categories(all=false){return (all?'<option value="">Все категории</option>':'')+Object.entries(categoryLabels).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('');}
 const cents=v=>(Number(v||0)/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ★';
 const statuses={pending:'На проверке',approved:'Одобрено',rejected:'Отклонено',hold:'Холд',matured:'Холд завершён',refunded:'Возврат'};
@@ -546,6 +622,7 @@ async function creatorMarket(){
       (state.assets.length?'<select id="creatorAsset" class="field">'+state.assets.map(x=>'<option value="'+h(x.asset_id)+'">'+h(x.prompt.slice(0,65))+'</option>').join('')+'</select><input id="creatorTitle" class="field" maxlength="60" placeholder="Название товара"><select id="creatorCategory" class="field">'+categories()+'</select><label><input type="checkbox" id="creatorRights"> Подтверждаю права на работу</label><button class="btn btn-primary" id="creatorSaveDraft">Отправить на проверку</button>':'<button id="creatorDraw" class="btn btn-primary">Нарисовать работу</button>')+'</div>'+
       '<div class="card form-stack"><div class="title-xs">Мои заявки</div>'+ (d.submissions.length?d.submissions.map(x=>'<div class="rank market-line"><strong>'+h(x.title)+'</strong><span class="muted">'+h(statuses[x.status])+(x.published_at?' · В магазине':'')+(x.reason?' · '+h(x.reason):'')+'</span>'+(x.status==='approved'&&!x.published_at&&d.active&&d.market_enabled?'<button class="btn btn-ghost" data-publish="'+h(x.submission_id)+'">Опубликовать · 49 ★</button>':'')+'</div>').join(''):'<div class="muted">Нет заявок.</div>')+'</div>'+
       (d.is_moderator?'<button id="moderationQueue" class="btn btn-primary">Очередь модерации</button>':'')+'<button id="creatorGames" class="btn btn-ghost">Конкурсы и игры</button>';
+    if(state.user?.restriction){for(const id of ['creatorSaveDraft','creatorDraw','buyPass','creatorGames']){const b=$(id);if(b)b.disabled=true;}panel.querySelectorAll('[data-publish]').forEach(b=>b.disabled=true);}
     if(legacy&&$('creatorAsset')){ $('creatorAsset').value=legacy.asset_id;$('creatorTitle').value=legacy.title;$('creatorCategory').value=legacy.category;}
     button('creatorDraw',openEditor);button('creatorGames',creativeChallenge);button('moderationQueue',moderationQueue);button('buyPass',()=>offer('creator_pass_7d','Creator Pass · 7 дней',99));
     button('creatorSaveDraft',async()=>{const b=$('creatorSaveDraft');b.disabled=true;try{await api('/api/creator/draft',{asset_id:$('creatorAsset').value,title:$('creatorTitle').value,category:$('creatorCategory').value,rights_confirmed:$('creatorRights').checked});notice('Работа отправлена на проверку');creatorMarket();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
@@ -569,12 +646,24 @@ function marketScreen(){
   return '<div class="card form-stack"><div class="row-between"><div class="title-md">Aura Market</div><button id="creatorMarket" class="btn btn-ghost">Автор</button></div><input id="marketSearch" class="field" placeholder="Найти стикер по названию" maxlength="80" value="'+h(state.marketQuery)+'"><div class="row-gap"><select id="marketCategory" class="field">'+categories(true)+'</select><button id="marketFind" class="btn btn-primary" style="width:auto">Найти</button></div><button id="creativeChallenge" class="btn btn-ghost">🏆 Конкурсы и игры</button><div class="muted">'+(d?.payments_enabled?'Оригинальные товары после модерации.':'Витрина одобренных работ. Покупки пока закрыты.')+'</div></div>'+
     (state.marketError?'<div class="card">'+h(state.marketError)+'</div>':!d?'<div class="muted">Загрузка каталога…</div>':!d.items.length?'<div class="card">Нет подходящих работ. Попробуйте другую категорию или предложите свою работу.</div>':
       '<div id="marketGrid" class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+h(categoryLabels[x.category])+'</span>'+
-      (x.purchased?'<button class="btn btn-sky" data-purchased="'+h(x.submission_id)+'">Скачать PNG</button>':d.payments_enabled&&!x.mine?'<button class="btn btn-gold" data-market-buy="'+h(x.submission_id)+'">Купить · '+x.price_xtr+' ★</button>':x.mine?'<span class="owned">Ваша работа</span>':'')+'</div>').join('')+'</div>');
+      '<div style="font-size:16px;font-weight:800;color:#fbbf24">'+(x.price_xtr==null?'Цена недоступна':h(x.price_xtr)+' ★')+'</div>'+
+      (x.purchased?'<button class="btn btn-sky" data-purchased="'+h(x.submission_id)+'">Скачать PNG</button>':x.mine?'<span class="owned">Ваша работа</span><span class="muted">'+(x.published_at?'Опубликовано':'Одобрено, ещё не опубликовано')+'</span><button class="btn btn-ghost" data-market-buy="'+h(x.submission_id)+'">Как выглядит покупка</button>':'<button class="btn btn-gold" data-market-buy="'+h(x.submission_id)+'">Купить · '+h(x.price_xtr??'—')+' ★</button>'+(!d.payments_enabled?'<span class="muted">Тестовый просмотр</span>':'') )+(!x.mine?'<button class="btn btn-ghost" data-report-art="'+h(x.submission_id)+'">Пожаловаться</button>':'')+'</div>').join('')+'</div>');
 }
 async function loadMarket(){
   if(!state.token)return;
   const seq=++marketRequest;
   try{const data=await api('/api/market?'+new URLSearchParams({q:state.marketQuery,category:state.marketCategory}));if(seq!==marketRequest)return;state.market=data;state.marketError='';}catch(e){if(seq!==marketRequest)return;state.marketError=e.message;}if(state.tab==='market')render();
+}
+function marketCheckout(x){
+  const live=!!(state.market?.payments_enabled&&state.features.payments&&x.sale_eligible&&!x.mine&&!x.purchased&&x.price_xtr>0);
+  modal('<div class="row-between"><div class="title-md">Покупка стикера</div><button id="closeModal" class="btn btn-ghost">✕</button></div>'+
+    '<div class="card form-stack"><img class="market-img" style="max-height:220px;align-self:center" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><div class="title-md">'+h(x.title)+'</div><div class="muted">'+h(categoryLabels[x.category])+' · PNG 512×512 · без знака AURA после покупки</div></div>'+
+    '<div class="card form-stack"><div class="row-between"><span>Стикер</span><strong>'+h(x.price_xtr??'—')+' ★</strong></div><div class="row-between"><strong>Итого</strong><strong style="color:#fbbf24;font-size:20px">'+h(x.price_xtr??'—')+' ★</strong></div><div class="muted">Оплата исключительно через Telegram Stars.</div></div>'+
+    (live?'<button class="btn btn-gold" id="shopPay">Оплатить '+h(x.price_xtr)+' ★</button>':'<div class="card"><strong>Предпросмотр оплаты</strong><div class="muted">'+(x.mine?'Это ваша работа — самопокупка запрещена. ':'')+'Реальные платежи пока выключены. Счёт не создаётся, Stars не списываются.</div></div><button class="btn btn-gold" disabled>Оплатить '+h(x.price_xtr??'—')+' ★</button>')+
+    '<button class="btn btn-ghost" id="closeCheckout">Назад в магазин</button>');
+  loadMarketImages($('modal'),true);
+  button('closeCheckout',closeModal);
+  if(live)button('shopPay',()=>offer('market_sticker_49',x.title,x.price_xtr,null,x.submission_id));
 }
 function bindMarket(){
   if($('marketCategory'))$('marketCategory').value=state.marketCategory;
@@ -582,11 +671,84 @@ function bindMarket(){
   if($('marketCategory'))$('marketCategory').onchange=()=>{state.marketCategory=$('marketCategory').value;state.marketQuery=$('marketSearch').value;loadMarket();};
   button('marketFind',()=>{state.marketQuery=$('marketSearch').value;state.marketCategory=$('marketCategory').value;loadMarket();});
   if($('marketGrid'))loadMarketImages($('marketGrid'),false);
-  document.querySelectorAll('[data-market-buy]').forEach(b=>b.onclick=()=>{const x=state.market.items.find(i=>i.submission_id===b.dataset.marketBuy);if(x)offer('market_sticker_49',x.title,x.price_xtr,null,x.submission_id);});
+  document.querySelectorAll('[data-own-listing]').forEach(b=>b.onclick=creatorMarket);
+  document.querySelectorAll('[data-report-art]').forEach(b=>b.onclick=()=>reportForm(b.dataset.reportArt));
+  document.querySelectorAll('[data-market-buy]').forEach(b=>b.onclick=()=>{const x=state.market.items.find(i=>i.submission_id===b.dataset.marketBuy);if(x)marketCheckout(x);});
   document.querySelectorAll('[data-purchased]').forEach(b=>b.onclick=async()=>{try{const blob=await api('/api/market/'+b.dataset.purchased+'/purchased',undefined,true);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aura-sticker.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){notice(e.message);}});
 }
+
+const reportKinds={artwork:'Жалоба на работу',abuse:'Нарушение правил',appeal:'Обжалование бана',other:'Другое'};
+const reportStates={open:'Новая',reviewing:'На рассмотрении',resolved:'Решена',dismissed:'Отклонена'};
+const restrictLabels={none:'Без ограничений',partial:'Частичный бан',full:'Полный бан'};
+function dateLabel(value){return value?new Date(value).toLocaleString('ru-RU'):'Без срока';}
+function restrictedCard(){
+  const r=state.user?.restriction;if(!r)return '';
+  return '<div class="card restriction-box form-stack"><div class="title-md">'+h(restrictLabels[r.mode])+'</div><div>'+h(r.reason)+'</div><div class="muted">До: '+h(dateLabel(r.expires_at))+'</div><div class="muted">'+(r.mode==='full'?'Доступно обжалование, поддержка и финансовый реестр.':'Личная студия доступна. Публикации, покупки, голосования и отправка заблокированы.')+'</div><button id="appealBan" class="btn btn-ghost">Обжаловать</button></div>';
+}
+async function reportCenter(){
+  modal('<div class="row-between"><div class="title-md">Жалобы и обращения</div><button id="closeModal" class="btn btn-ghost">✕</button></div><button id="newReport" class="btn btn-primary">'+(state.user?.restriction?'Обжаловать ограничение':'Новая жалоба')+'</button><div id="myReports">Загрузка…</div>');
+  button('newReport',()=>reportForm(null,state.user?.restriction?'appeal':'abuse'));
+  const panel=$('myReports');try{const d=await api('/api/reports');if(!panel.isConnected)return;
+    panel.innerHTML=d.items.length?d.items.map(r=>'<div class="card admin-card"><div class="row-between"><strong>'+h(reportKinds[r.kind])+'</strong><span class="muted">'+h(reportStates[r.status])+'</span></div><div>'+h(r.message)+'</div><div class="muted">'+h(dateLabel(r.created_at))+'</div>'+(r.resolution?'<div>Решение: '+h(r.resolution)+'</div>':'')+'</div>').join(''):'<div class="muted">Обращений пока нет.</div>';
+  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
+function reportForm(sid=null,kind='abuse'){
+  const isFull=state.user?.restriction?.mode==='full';
+  if(isFull){sid=null;kind='appeal';}
+  modal('<div class="row-between"><div class="title-md">'+(sid?'Пожаловаться на стикер':'Новое обращение')+'</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="card form-stack">'+
+    (sid?'<div>Жалоба на эту работу</div>':'<select id="reportKind" class="field">'+(isFull?'<option value="appeal">Обжалование бана</option>':'<option value="abuse">Нарушение правил / пользователь</option><option value="other">Другое</option>'+(state.user?.restriction?'<option value="appeal">Обжалование бана</option>':''))+'</select>')+
+    '<textarea id="reportMessage" class="field" maxlength="600" rows="5" placeholder="Что произошло? Укажите детали или username участника."></textarea><div class="muted">Жалоба не видна другим пользователям. Не отправляйте пароли, токены или платёжные данные.</div><button id="sendReport" class="btn btn-primary">Отправить администратору</button></div><button id="reportBack" class="btn btn-ghost">Мои обращения</button>');
+  if($('reportKind'))$('reportKind').value=kind;
+  button('reportBack',reportCenter);
+  button('sendReport',async()=>{const b=$('sendReport');b.disabled=true;try{await api('/api/reports',{kind:sid?'artwork':$('reportKind').value,message:$('reportMessage').value.trim(),...(sid?{submission_id:sid}:{})});notice('Жалоба зарегистрирована');reportCenter();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
+}
+async function adminPanel(view='reports',q='',status='open',offset=0){
+  if(!state.user?.is_admin)return notice('Требуются права администратора');
+  modal('<div class="row-between"><div><div class="title-md">Управление Aura</div><div class="muted">Только для администратора</div></div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="row-gap"><button id="adminReports" class="btn '+(view==='reports'?'btn-primary':'btn-ghost')+' flex1">Жалобы</button><button id="adminUsers" class="btn '+(view==='users'?'btn-primary':'btn-ghost')+' flex1">Пользователи</button></div><button id="adminProducts" class="btn btn-ghost">Модерация товаров</button><div id="adminPanel">Загрузка…</div>');
+  button('adminReports',()=>adminPanel('reports'));button('adminUsers',()=>adminPanel('users'));button('adminProducts',()=>moderationQueue(false));
+  const panel=$('adminPanel');
+  try{
+    if(view==='users'){
+      const d=await api('/api/admin/users?'+new URLSearchParams({q}));if(!panel.isConnected)return;
+      panel.innerHTML='<div class="card form-stack"><input id="adminUserSearch" class="field" placeholder="Telegram ID или username" maxlength="64" value="'+h(q)+'"><button id="adminFind" class="btn btn-primary">Найти пользователя</button></div>'+
+        (d.items.length?d.items.map(x=>'<div class="card admin-card"><div class="row-between"><strong>'+h(x.username?'@'+x.username:'Пользователь')+'</strong><span class="muted">'+h(restrictLabels[x.mode||'none'])+'</span></div><div class="muted">ID: '+h(x.telegram_id)+' · Жалоб: '+x.open_reports+(x.is_frozen?' · Финансовая заморозка':'')+'</div>'+
+          (x.mode?'<div>'+h(x.reason)+'</div><div class="muted">До: '+h(dateLabel(x.expires_at))+'</div>':'')+
+          (x.protected?'<span class="admin-badge">Защищённый администратор</span>':'<button class="btn btn-ghost" data-restrict="'+h(x.telegram_id)+'">Управлять ограничением</button>')+
+          '<button class="btn btn-ghost" data-audit="'+h(x.telegram_id)+'">История ограничений</button></div>').join(''):'<div class="muted">Пользователи не найдены.</div>');
+      button('adminFind',()=>adminPanel('users',$('adminUserSearch').value));$('adminUserSearch').onkeydown=e=>{if(e.key==='Enter')$('adminFind').click();};
+      panel.querySelectorAll('[data-restrict]').forEach(b=>b.onclick=()=>adminRestrict(b.dataset.restrict));
+      panel.querySelectorAll('[data-audit]').forEach(b=>b.onclick=()=>adminAudit(b.dataset.audit));
+      return;
+    }
+    const d=await api('/api/admin/reports?'+new URLSearchParams({status,offset:String(offset)}));if(!panel.isConnected)return;
+    panel.innerHTML='<div class="card form-stack"><select class="field" id="reportFilter">'+Object.entries(reportStates).map(([k,v])=>'<option value="'+k+'">'+v+' · '+(d.counts[k]||0)+'</option>').join('')+'</select></div>'+
+      (d.items.length?d.items.map(r=>'<div class="card admin-card"><div class="row-between"><strong>'+h(reportKinds[r.kind])+'</strong><span class="muted">'+h(reportStates[r.status])+'</span></div><div class="muted">От: '+h(r.reporter_username?'@'+r.reporter_username:r.reporter_id)+' · '+h(dateLabel(r.created_at))+'</div><div>'+h(r.message)+'</div>'+
+        (r.submission_id?'<div class="muted">Товар: '+h(r.submission_title)+'</div><img class="market-img" data-market-img="'+h(r.submission_id)+'" alt="Превью работы">':'')+
+        (r.target_user_id?'<button class="btn btn-ghost" data-report-user="'+h(r.target_user_id)+'" data-report-id="'+h(r.report_id)+'">Ограничения аккаунта · '+h(r.target_username?'@'+r.target_username:r.target_user_id)+'</button>':'')+
+        (r.resolution?'<div>Решение: '+h(r.resolution)+'</div>':'')+
+        (['open','reviewing'].includes(r.status)?'<textarea class="field" maxlength="500" placeholder="Решение для пользователя"></textarea><div class="row-gap"><button class="btn btn-ghost flex1" data-decision="reviewing" data-id="'+h(r.report_id)+'">В работу</button><button class="btn btn-green flex1" data-decision="resolved" data-id="'+h(r.report_id)+'">Решено</button><button class="btn btn-ghost flex1" data-decision="dismissed" data-id="'+h(r.report_id)+'">Отклонить</button></div>':'')+'</div>').join(''):'<div class="card">Нет жалоб в этой категории.</div>')+
+      '<div class="row-gap">'+(offset>0?'<button id="reportsPrev" class="btn btn-ghost flex1">Назад</button>':'')+(d.items.length===25?'<button id="reportsNext" class="btn btn-ghost flex1">Следующие</button>':'')+'</div>';
+    $('reportFilter').value=status;$('reportFilter').onchange=()=>adminPanel('reports','',$('reportFilter').value,0);
+    button('reportsPrev',()=>adminPanel('reports','',status,Math.max(0,offset-25)));button('reportsNext',()=>adminPanel('reports','',status,offset+25));
+    panel.querySelectorAll('[data-report-user]').forEach(b=>b.onclick=()=>adminRestrict(b.dataset.reportUser,b.dataset.reportId));
+    panel.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/admin/reports/'+b.dataset.id+'/decision',{status:b.dataset.decision,resolution:b.closest('.card').querySelector('textarea').value.trim()});notice('Решение сохранено');adminPanel('reports','',status,offset);}catch(e){notice(e.message);b.disabled=false;}});
+    loadMarketImages(panel,true);
+  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
+async function adminRestrict(target,reportId=null){
+  modal('<div class="row-between"><div class="title-md">Ограничение аккаунта</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="card form-stack"><strong>Telegram ID: '+h(target)+'</strong><div id="restrictionCurrent" class="muted">Загрузка…</div><label>Действие</label><select class="field" id="banMode"><option value="partial">Частичный бан</option><option value="full">Полный бан</option><option value="none">Снять ограничение</option></select><label>Срок</label><select class="field" id="banHours"><option value="24">24 часа</option><option value="168">7 дней</option><option value="720">30 дней</option><option value="0">Бессрочно</option></select><textarea class="field" id="banReason" maxlength="500" rows="3" placeholder="Причина (видна пользователю)"></textarea><div class="muted">Частичный — личная студия остаётся. Полный — только профиль, обжалование, поддержка и финансовый реестр. Деньги и рисунки не удаляются.</div><button id="banApply" class="btn btn-gold">Применить</button></div><button id="adminBack" class="btn btn-ghost">Назад к пользователям</button>');
+  button('adminBack',()=>adminPanel('users',String(target)));
+  const current=$('restrictionCurrent');try{const d=await api('/api/admin/users?'+new URLSearchParams({q:String(target)}));if(!current.isConnected)return;const u=d.items.find(x=>String(x.telegram_id)===String(target));if(!u)throw new Error('Пользователь не найден');current.textContent=(u.username?'@'+u.username+' · ':'')+restrictLabels[u.mode||'none'];if(u.protected)$('banApply').disabled=true;}catch(e){if(current.isConnected){current.textContent=e.message;$('banApply').disabled=true;}}
+  if(!$('banApply'))return;
+  button('banApply',async()=>{const b=$('banApply'),mode=$('banMode').value,reason=$('banReason').value.trim();if(reason.length<3)return notice('Укажите причину');if(!confirm(restrictLabels[mode]+' для ID '+target+'?'))return;b.disabled=true;try{await api('/api/admin/users/'+encodeURIComponent(target)+'/restriction',{mode,duration_hours:mode==='none'?0:Number($('banHours').value),reason,...(reportId?{report_id:reportId}:{})});notice('Ограничение обновлено');adminPanel(reportId?'reports':'users',String(target));}catch(e){notice(e.message);b.disabled=false;}});
+}
+async function adminAudit(target){
+  modal('<div class="row-between"><div class="title-md">История ограничений</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div id="auditPanel">Загрузка…</div><button id="auditBack" class="btn btn-ghost">Назад</button>');button('auditBack',()=>adminPanel('users',String(target)));const panel=$('auditPanel');
+  try{const d=await api('/api/admin/users/'+encodeURIComponent(target)+'/audit');if(!panel.isConnected)return;panel.innerHTML=d.items.length?d.items.map(x=>'<div class="card admin-card"><strong>'+h(restrictLabels[x.previous_mode])+' → '+h(restrictLabels[x.new_mode])+'</strong><div>'+h(x.reason)+'</div><div class="muted">'+h(dateLabel(x.created_at))+' · До: '+h(dateLabel(x.expires_at))+'</div></div>').join(''):'<div class="muted">Ограничений не было.</div>';}catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
 function profile(){
-  return '<div class="card"><div class="title-md">'+h(state.user?.username?'@'+state.user.username:'Профиль Aura')+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен. Обратитесь в поддержку.':state.user?'Выполнен вход через Telegram':'Откройте Aura в Telegram')+'</div>'+(state.user?'<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0"><div><div class="muted">Telegram ID</div><code id="profileTelegramId" style="user-select:all;-webkit-user-select:all;font-size:16px">'+h(state.user.telegram_id)+'</code></div><button id="copyTelegramId" class="btn btn-ghost">Копировать ID</button></div>':'')+'<div class="grid2" style="margin-top:10px"><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD-кредиты</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">Квота сегодня</div></div></div></div><div class="card"><div class="title-md">Моя творческая студия</div><div class="stat"><div class="stat-val">'+state.assets.length+'</div><div class="stat-lbl">Стикеры в галерее</div></div><button id="creatorMarket" class="btn btn-ghost">Кабинет автора</button><button id="openEditor" class="btn btn-ghost">Мой рисунок</button><div class="muted">Подписки и реферальные выплаты пока недоступны.</div></div><button id="support" class="btn btn-ghost">Поддержка</button>';
+  if(state.user?.restriction?.mode==='full')return restrictedCard()+'<button id="myReportsBtn" class="btn btn-ghost">Мои обращения</button><button id="creatorMarket" class="btn btn-ghost">Финансовый реестр</button><button id="support" class="btn btn-ghost">Поддержка</button><button id="restrictionRefresh" class="btn btn-ghost">Проверить статус</button>';
+  return restrictedCard()+'<div class="card"><div class="title-md">'+h(state.user?.username?'@'+state.user.username:'Профиль Aura')+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен. Обратитесь в поддержку.':state.user?'Выполнен вход через Telegram':'Откройте Aura в Telegram')+'</div>'+(state.user?'<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0"><div><div class="muted">Telegram ID</div><code id="profileTelegramId" style="user-select:all;-webkit-user-select:all;font-size:16px">'+h(state.user.telegram_id)+'</code></div><button id="copyTelegramId" class="btn btn-ghost">Копировать ID</button></div>':'')+'<div class="grid2" style="margin-top:10px"><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD-кредиты</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">Квота сегодня</div></div></div></div><div class="card"><div class="title-md">Моя творческая студия</div><div class="stat"><div class="stat-val">'+state.assets.length+'</div><div class="stat-lbl">Стикеры в галерее</div></div><button id="creatorMarket" class="btn btn-ghost">Кабинет автора</button><button id="openEditor" class="btn btn-ghost">Мой рисунок</button><div class="muted">Подписки и реферальные выплаты пока недоступны.</div></div><button id="myReportsBtn" class="btn btn-ghost">Жалобы и обращения</button>'+ (state.user?.is_admin?'<button id="adminOpen" class="btn btn-primary">⚙ Управление администратором</button>':'')+'<button id="support" class="btn btn-ghost">Поддержка</button>';
 }
 function communityScreen(){
   if(!state.token)return '<div class="card">Откройте Aura через меню тестового бота @AuraIA261bot.</div>';
@@ -662,9 +824,12 @@ function render(){
   thumbObserver?.disconnect();thumbObserver=null;
   for(const url of marketImages)URL.revokeObjectURL(url);marketImages=[];
   $('creditCount').textContent=state.user?state.user.clean_credits+' HD':'— HD';
+  if(state.user?.restriction?.mode==='full')state.tab='profile';
   $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='profile'?profile():state.tab==='market'?marketScreen():communityScreen();
   $('orderStatus').hidden=!state.order;
-  document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===state.tab));
+  document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.toggle('active',x.dataset.tab===state.tab);x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
+  button('adminOpen',()=>adminPanel());button('myReportsBtn',reportCenter);button('appealBan',()=>reportForm(null,'appeal'));button('restrictionRefresh',()=>refresh().catch(e=>notice(e.message)));
+  if($('styleSearch'))$('styleSearch').oninput=function(){const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-preset]').forEach(b=>{b.hidden=!!q&&!b.textContent.toLowerCase().includes(q);});};
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{state.preset=x.dataset.preset;state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
   document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();});
   const prompt=$('prompt');if(prompt)prompt.oninput=()=>state.prompt=prompt.value;

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     payments_enabled: bool = False
     rewarded_enabled: bool = False
     market_moderator_ids: str = ""
+    aura_admin_ids: str = ""
     market_payments_enabled: bool = False
 
 settings = Settings()

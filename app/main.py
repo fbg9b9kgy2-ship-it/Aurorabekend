@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
+from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, generate_image, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
@@ -51,6 +52,8 @@ async def lifespan(_: FastAPI):
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
             await conn.fetchval("SELECT count(*) FROM creator_submissions")
+            await conn.fetchval("SELECT count(*) FROM abuse_reports")
+            await conn.fetchval("SELECT count(*) FROM active_account_restrictions")
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
                 raise RuntimeError("Aura schema needs migration")
         await cache.ping()
@@ -60,7 +63,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.8.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.9.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -129,18 +132,20 @@ async def profile(conn, uid):
     row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
     if not row:
         raise HTTPException(401, "Session user no longer exists")
-    return dict(row)
+    return dict(row)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid)}
 
 def token_key(token):
     return "session:" + hashlib.sha256(token.encode()).hexdigest()
 
-async def get_user(authorization: str = Header(default="")):
+async def get_user(request:Request,authorization: str = Header(default="")):
     if not authorization.startswith("Bearer ") or len(authorization) > 256:
         raise HTTPException(401, "Open Aura in Telegram")
     uid = await cache.get(token_key(authorization[7:]))
     if not uid:
         raise HTTPException(401, "Session expired; reopen Aura")
     await enforce_sliding_window(cache, int(uid), 120, 60, "authenticated-api")
+    async with db.acquire() as conn:
+        await ensure_action(conn,int(uid),request.method,request.url.path)
     return int(uid)
 
 class SessionRequest(BaseModel):
@@ -223,7 +228,12 @@ async def me(uid=Depends(get_user)):
     async with db.acquire() as conn:
         f = features()
         f["generation_available"] = f["generation"] and await generation_budget(conn)
-        return {"user":await profile(conn,uid),"features":f}
+        user=await profile(conn,uid)
+        if user["restriction"]:
+            f.update({"payments":False,"rewarded":False,"send_sticker":False})
+            if user["restriction"]["mode"]=="full":
+                f.update({"generation":False,"generation_available":False})
+        return {"user":user,"features":f}
 
 def asset_data(row):
     aid = str(row["asset_id"])
@@ -298,6 +308,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
+            await ensure_action(conn,uid,"POST","/api/studio/generate")
             await reset_quota(conn,uid)
             day = await conn.fetchval("""UPDATE users SET free_quota_left=free_quota_left-1
                WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
@@ -339,6 +350,7 @@ async def unlock_asset(asset_id:UUID,uid=Depends(get_user)):
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
+            await ensure_action(conn,uid,"POST",f"/api/assets/{asset_id}/unlock")
             asset = await conn.fetchrow("SELECT is_watermarked FROM assets WHERE asset_id=$1 AND owner_id=$2 FOR UPDATE",asset_id,uid)
             if not asset:
                 raise HTTPException(404,"Asset not found")
@@ -391,6 +403,7 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
+            await ensure_action(conn,uid,"POST","/api/billing/create-invoice")
             if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
                 raise HTTPException(403,"Account frozen")
             product = await conn.fetchrow("SELECT * FROM products WHERE product_code=$1 AND is_active",body.product_code)
@@ -415,7 +428,7 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     raise HTTPException(409,"Payment already pending; check order status")
             if body.listing_id:
                 if not await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
-                    WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen""",body.listing_id,uid):
+                    WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid):
                     raise HTTPException(404,"Listing unavailable")
                 await conn.execute("""UPDATE orders SET status='expired' WHERE listing_id=$1 AND user_id=$2 AND status='pending'
                     AND created_at<now()-interval '15 minutes'""",body.listing_id,uid)
@@ -479,8 +492,10 @@ async def pre_checkout(q):
                                     allowed = not await current_pass(conn,payer)
                                 else:
                                     allowed = bool(await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
-                                        WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen""",
+                                        WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",
                                         row["listing_id"],payer))
+                        if allowed and await conn.fetchval("SELECT 1 FROM active_account_restrictions WHERE user_id=$1",payer):
+                            allowed=False
                         if allowed and row and not row["is_frozen"] and row["expected_xtr"]==int(q["total_amount"]) and row["product_code"] in DELIVERABLE:
                             if row["status"]=="checkout" and row["checkout_query_id"]==q["id"]:
                                 ok=True
@@ -683,3 +698,5 @@ install_community(app, get_user, lambda:db, lambda:cache, lock_user,
 
 from app.market import install as install_market, current_pass, record_sale
 install_market(app, get_user, lambda:db, lambda:cache, lock_user)
+
+install_admin(app,get_user,lambda:db,lambda:cache,lock_user)
