@@ -646,3 +646,36 @@ async def creator_status(uid=Depends(get_user)):
     return {"active": False, "sales": 0, "earned_xtr": 0, "market_enabled": False,
             "pass_price_xtr": 99, "pass_days": 7, "publication_limit": 10,
             "shares_percent": {"platform": 60, "author": 25, "referral": 5, "reserve": 10}}
+
+
+class CreatorDraft(BaseModel):
+    asset_id: UUID
+    title: str = Field(min_length=3,max_length=60)
+    category: str = Field(pattern="^(animals|memes|anime|fantasy|emotions|other)$")
+    rights_confirmed: bool
+
+@app.post("/api/creator/draft")
+async def creator_draft(body: CreatorDraft, uid=Depends(get_user)):
+    # Private preliminary review queue; no publication or payment entitlement.
+    if not body.rights_confirmed or len(body.title.strip()) < 3:
+        raise HTTPException(400,"Confirm rights and enter a title")
+    await enforce_sliding_window(cache,uid,3,86400,"creator-draft")
+    await enforce_sliding_window(cache,0,100,86400,"creator-draft-global")
+    async with db.acquire() as conn:
+        if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Account frozen")
+        asset=await conn.fetchrow("SELECT asset_id,clean_png FROM assets WHERE asset_id=$1 AND owner_id=$2",body.asset_id,uid)
+        if not asset or not asset["clean_png"]:
+            raise HTTPException(404,"Asset not found")
+        digest=hashlib.sha256(asset["clean_png"]).hexdigest()
+    key="creator:review:"+str(uid)
+    draft={"asset_id":str(body.asset_id),"title":body.title.strip(),"category":body.category,
+           "digest":digest,"status":"draft","rights_confirmed":True}
+    # Temporary private drafts, bounded to one per account, no extra image storage.
+    await cache.set(key,json.dumps(draft,ensure_ascii=False),ex=604800)
+    return {"status":"draft","expires_in_days":7}
+
+@app.get("/api/creator/draft")
+async def creator_get_draft(uid=Depends(get_user)):
+    raw=await cache.get("creator:review:"+str(uid))
+    return {"draft":json.loads(raw) if raw else None}
