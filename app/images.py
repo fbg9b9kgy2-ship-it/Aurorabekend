@@ -24,12 +24,16 @@ def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
     canvas.save(clean, format="PNG")
     # Bake the mark into the actual preview instead of a client-side overlay.
     preview = canvas.copy()
-    draw = ImageDraw.Draw(preview)
-    font = ImageFont.load_default(size=28)
-    for y in (106, 240, 382):
-        draw.rectangle((12, y, 500, y+38), fill=(0, 0, 0, 180))
-        for x in (25, 195, 365):
-            draw.text((x, y+2), "AURA", font=font, fill=(255,255,255,255))
+    overlay = Image.new("RGBA", preview.size)
+    draw = ImageDraw.Draw(overlay)
+    font = ImageFont.load_default(size=22)
+    label = "AURA"
+    box = draw.textbbox((0, 0), label, font=font, stroke_width=1)
+    x = 512 - 14 - box[2]
+    y = 512 - 14 - box[3]
+    draw.text((x, y), label, font=font, fill=(255,255,255,155),
+              stroke_width=1, stroke_fill=(0,0,0,125))
+    preview = Image.alpha_composite(preview, overlay)
     marked = io.BytesIO()
     preview.save(marked, format="PNG")
     return clean.getvalue(), marked.getvalue()
