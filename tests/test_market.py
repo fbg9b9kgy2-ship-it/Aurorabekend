@@ -83,6 +83,13 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert c.get(f"/api/market/{sid}/image",headers=admin).status_code==200
         assert c.get("/api/moderation",headers=buyer).status_code==403
         assert get("/api/market?category=animals",buyer)["items"]==[]
+        item=next(x for x in get("/api/moderation",admin)["items"] if x["submission_id"]==sid)
+        assert item["can_approve"] and item["can_reject"] and not item["mine"]
+        monkeypatch.setattr(main.settings,"market_moderator_ids","9203,9201")
+        own=next(x for x in get("/api/moderation",author)["items"] if x["submission_id"]==sid)
+        assert own["mine"] and not own["can_approve"] and not own["can_reject"]
+        assert post(f"/api/moderation/{sid}/review",author,{"approve":True}).status_code==409
+        monkeypatch.setattr(main.settings,"market_moderator_ids","9203")
         assert post(f"/api/moderation/{sid}/review",author,{"approve":True}).status_code==403
         # Identical pixels of another user's PNG cannot enter moderation.
         copied=upload(buyer,art()).json()["asset"]["asset_id"]
@@ -90,6 +97,11 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
         assert get("/api/market?q=КОТ&category=animals",buyer)["items"][0]["submission_id"]==sid
         assert get("/api/market?q=dog",buyer)["items"]==[]
+        assert get("/api/market?scope=mine",buyer)["items"]==[]
+        assert get("/api/market?scope=mine",author)["items"][0]["submission_id"]==sid
+        assert get("/api/market?scope=purchased",buyer)["items"]==[]
+        assert not get("/api/market?offset=24",buyer)["has_more"]
+        assert c.get("/api/market?scope=invalid",headers=buyer).status_code==400
         assert c.get(f"/api/market/{sid}/image",headers=buyer).content==normalize_drawing(art())[1]
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
         assert post(f"/api/creator/{sid}/publish",author).status_code==503
@@ -119,6 +131,8 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert post("/api/billing/create-invoice",author,{"product_code":"creator_pass_7d"}).status_code==503
         monkeypatch.setattr(main.settings,"market_payments_enabled",True)
         assert get("/api/market?category=animals",buyer)["items"]==[]
+        assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==404
+        assert c.get(f"/api/contests/{eid}/image",headers=buyer).status_code==200
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
         def pay(h,uid,code,amount,charge,base,listing_id=None):
             payload={"product_code":code}

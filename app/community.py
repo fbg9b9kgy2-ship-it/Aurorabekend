@@ -85,8 +85,14 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
                     count = await conn.fetchval("SELECT count(*) FROM guild_raid_contributions WHERE guild_id=$1 AND raid_date=$2",gid,today)
                     used = bool(await conn.fetchval("SELECT 1 FROM guild_raid_contributions WHERE user_id=$1 AND raid_date=$2",uid,today))
                     wins = await conn.fetchval("SELECT count(*) FROM guild_raid_wins WHERE guild_id=$1",gid)
+                    roster=await conn.fetch("""SELECT coalesce(nullif(u.username,''),'Участник') AS name,
+                        (m.user_id=$1) AS mine,(m.user_id=$3) AS is_owner,
+                        EXISTS(SELECT 1 FROM guild_raid_contributions c WHERE c.guild_id=$2 AND c.user_id=m.user_id AND c.raid_date=(now() AT TIME ZONE 'UTC')::date) AS contributed
+                        FROM guild_members m JOIN users u ON u.telegram_id=m.user_id WHERE m.guild_id=$2
+                        ORDER BY (m.user_id=$3) DESC,m.user_id LIMIT 50""",uid,gid,g["owner_id"])
+
                     guild = {"name":g["name"],"xp":g["xp"],"invite_code":g["invite_code"],"is_owner":g["is_owner"],
-                             "member_count":members,"max_members":MAX_MEMBERS,"wins":wins,
+                             "member_count":members,"max_members":MAX_MEMBERS,"wins":wins,"members":[dict(r) for r in roster],
                              "raid":{"date":str(today),"count":count,"goal":GOAL,"contributed_today":used,"completed":count>=GOAL}}
                 leaders = await conn.fetch("""SELECT g.name,g.xp,
                     (SELECT count(*) FROM guild_members m WHERE m.guild_id=g.guild_id) AS members
@@ -104,7 +110,7 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
     async def create(body:GuildName, uid=Depends(get_user)):
         await rate(uid)
         name = unicodedata.normalize("NFKC",body.name).strip()
-        if not (3<=len(name)<=24) or not all(c.isalnum() or c in " _-" for c in name):
+        if not (3<=len(name)<=24) or not any(c.isalnum() for c in name) or not all(c.isalnum() or c in " _-" for c in name):
             raise HTTPException(400,"Guild name must be 3–24 letters, digits, spaces, _ or -")
         async with get_db().acquire() as conn:
             async with conn.transaction():
@@ -139,6 +145,18 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
                     raise HTTPException(409,"Guild is full")
                 await conn.execute("INSERT INTO guild_members(user_id,guild_id) VALUES($1,$2)",uid,gid)
         return {"joined":True}
+
+    @app.post("/api/guilds/invite/rotate")
+    async def rotate_invite(uid=Depends(get_user)):
+        await rate(uid,"invite-rotate",3)
+        async with get_db().acquire() as conn,conn.transaction():
+            await active_user(conn,uid)
+            g=await membership(conn,uid)
+            if not g or not g["is_owner"]:
+                raise HTTPException(403,"Only the guild owner may rotate invites")
+            code=secrets.token_hex(6)
+            await conn.execute("UPDATE guilds SET invite_code=$2 WHERE guild_id=$1",g["guild_id"],code)
+        return {"invite_code":code}
 
     @app.post("/api/guilds/leave")
     async def leave(uid=Depends(get_user)):

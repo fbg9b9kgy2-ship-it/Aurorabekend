@@ -282,7 +282,7 @@ nav button{min-width:0;flex:1;font-size:11px} nav .nav-ico{font-size:19px} .stat
 .field{width:100%;border:1px solid var(--border);background:#171b2a;color:var(--text);border-radius:12px;padding:12px;font:inherit;font-size:16px;min-width:0}.market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.market-tile{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:8px}.market-img{width:100%;aspect-ratio:1;object-fit:contain;background:#202238;border-radius:12px}.market-line{display:flex;flex-direction:column;gap:8px}.form-stack{display:flex;flex-direction:column;gap:8px}.btn{white-space:normal}.sheet{max-height:88dvh;overscroll-behavior:contain}.toast{z-index:80}.thumb{overflow:hidden}.thumb-art img{width:100%;height:100%;object-fit:contain}
 .admin-card{display:flex;flex-direction:column;gap:9px;overflow-wrap:anywhere}.restriction-box{border-color:#ef4444;background:#301b25}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tool-button{padding:9px 4px;font-size:13px;min-height:44px;border:1px solid var(--border)}.tool-button.selected{background:#6d28d9;border-color:#c4b5fd}.draw-control{display:grid;grid-template-columns:90px minmax(0,1fr) 42px;gap:8px;align-items:center;font-size:13px}.draw-control input{width:100%}.swatches{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.swatches button{width:100%;aspect-ratio:1;min-width:0;padding:0;border-radius:10px;min-height:32px}.editor-sheet{max-height:94dvh}.field-note{font-size:12px;color:var(--muted)}.preset-search{margin-bottom:8px}.presets{max-height:340px;overflow-y:auto}.admin-badge{color:#a7f3d0}.form-stack select{width:100%}
 [hidden]{display:none!important}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.9.2 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.9.3 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -358,6 +358,9 @@ async function api(path, data, binary=false){
     'Photo quota exhausted or account frozen':'Дневная квота обработки фото исчерпана или аккаунт ограничен.',
     'Free quota exhausted or account frozen':'Дневная квота генерации исчерпана или аккаунт ограничен.',
     'Staging image storage full':'Хранилище тестового приложения заполнено.',
+    'Empty question':'Введите вопрос.',
+    'Image job expired; refresh quota':'Обработка не завершилась вовремя. Обновите квоты; исходник сохранён в черновике редактора.',
+    'Payment already pending; check order status':'Уже есть ожидающий заказ. Проверьте его статус.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
      'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.',
@@ -369,6 +372,8 @@ async function api(path, data, binary=false){
     'Administrator access required':'Требуются права администратора.',
     'Administrator account is protected':'Аккаунт администратора защищён.',
     'Invalid report':'Укажите причину жалобы (не менее 5 символов).',
+    'Cannot report yourself':'Нельзя пожаловаться на себя.',
+    'User not found':'Пользователь Aura не найден.',
     'Report already open':'Такая жалоба уже рассматривается.',
     'Appeal already open':'Обжалование уже отправлено.',
     'Use appeal for a restricted account':'При полном бане используйте обжалование.',
@@ -397,6 +402,7 @@ async function api(path, data, binary=false){
     'Guild name must be 3–24 letters, digits, spaces, _ or -':'Название: 3–24 буквы, цифры, пробел, _ или -.',
     'Invite not found':'Приглашение не найдено.',
     'Guild is full':'Гильдия заполнена.',
+    'Only the guild owner may rotate invites':'Только владелец гильдии может обновить код.',
     'Already contributed today':'Вы уже внесли вклад сегодня.',
     'Complete a raid first':'Сначала завершите рейд.',
     'Drop sold out':'Тираж исчерпан.',
@@ -580,7 +586,7 @@ function openEditor(){
   const aiHints={enhance:'Улучшает свет, цвет и детали. AI может немного изменить изображение.',sticker:'Создаёт стикер по фото с узнаваемыми чертами.',cartoon:'Перерисовывает фото в мультяшном стиле.',background:'Упрощает фон, сохраняя главный объект. Не гарантирует прозрачность.',custom:'Опишите изменения своими словами.'};
   const aiRun=$('drawAiRun'),aiStatus=$('drawAiStatus'),aiPanel=$('drawAiPanel');
   function aiAvailability(){
-    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?(state.features.ai_budget_status==='total'?'Общий бюджет теста исчерпан.':'Общий лимит AI за 24 часа исчерпан.'):state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?'Дневная квота фото исчерпана. Обновится в 00:00 UTC.':'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
+    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?aiBudgetMessage():state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Дневная квота фото исчерпана. Обновится в 00:00 UTC.'):'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
   }
   function updateAiButton(){
     if(!aiRun.isConnected)return;
@@ -635,7 +641,7 @@ async function creativeChallenge(){
     const eligible=creator.submissions.filter(x=>x.status==='approved');
     panel.innerHTML='<div class="card form-stack"><span class="title-xs">Тема недели</span><div class="title-md">'+h(d.theme)+'</div><div class="muted">До '+h(d.ends)+' (UTC). Один голос и одна работа на аккаунт. Только одобренные работы. Никаких взносов или денежных призов.</div>'+
       (state.user?.restriction?'<span class="muted">Участие временно ограничено</span>':d.joined?'<span class="owned">Вы участвуете ✓</span>':eligible.length?'<select id="contestAsset" class="field">'+eligible.map(x=>'<option value="'+h(x.submission_id)+'">'+h(x.title)+'</option>').join('')+'</select><button id="contestEnter" class="btn btn-primary">Участвовать</button>':'<button id="contestApply" class="btn btn-ghost">Отправить работу на модерацию</button>')+'</div>'+
-      '<div class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+x.votes+' голосов</span><button class="btn btn-ghost" data-vote="'+h(x.entry_id)+'" '+(x.mine||d.voted||state.user?.restriction?'disabled':'')+'>'+(d.voted===x.entry_id?'Голос принят':x.mine?'Ваша работа':'Голосовать')+'</button></div>').join('')+'</div>'+
+      '<div class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-contest-img="'+h(x.entry_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+x.votes+' голосов</span><button class="btn btn-ghost" data-vote="'+h(x.entry_id)+'" '+(x.mine||d.voted||state.user?.restriction?'disabled':'')+'>'+(d.voted===x.entry_id?'Голос принят':x.mine?'Ваша работа':'Голосовать')+'</button></div>').join('')+'</div>'+
       (!d.items.length?'<p class="muted">Конкурс ждёт первых одобренных работ.</p>':'')+
       (d.previous.length?'<div class="card"><div class="title-xs">Лидеры прошлой недели</div>'+d.previous.map((x,i)=>'<p>'+String(i+1)+'. '+h(x.title)+' · '+x.votes+'</p>').join('')+'</div>':'');
     button('contestApply',creatorMarket);button('contestEnter',async()=>{try{await api('/api/contests/enter',{submission_id:$('contestAsset').value});notice('Заявка принята');creativeChallenge();}catch(e){notice(e.message);}});
@@ -650,6 +656,15 @@ async function dailyQuiz(){
       (q.played?'<div class="owned">'+(q.correct?'Верно!':'Сегодня ответ неверный')+'</div><div class="muted">Новая попытка завтра, 00:00 UTC.</div>':q.options.map((x,i)=>'<button class="btn btn-ghost" data-answer="'+i+'">'+h(x)+'</button>').join(''))+'</div>';
     box.querySelectorAll('[data-answer]').forEach(b=>b.onclick=async()=>{box.querySelectorAll('button').forEach(x=>x.disabled=true);try{const a=await api('/api/games/quiz',{day:q.day,answer:Number(b.dataset.answer)});notice(a.correct?'Правильно!':'Неверно. Попробуйте завтра.');dailyQuiz();}catch(e){notice(e.message);dailyQuiz();}});
   }catch(e){if(box.isConnected)box.textContent=e.message;}
+}
+function pendingAiMessage(kind){
+  const job=state.user?.pending_ai?.find(x=>x.kind===kind);
+  return job?'Обработка ещё выполняется. Если результат не появился, обновите квоту после '+dateLabel(job.retry_at)+'.':'';
+}
+function aiBudgetMessage(){
+  if(state.features.ai_budget_status==='total')return 'Общий бюджет теста исчерпан. Рисование и галерея доступны.';
+  if(state.features.ai_budget_status==='daily')return 'Общий лимит AI за 24 часа исчерпан.'+(state.features.ai_budget_retry_at?' Следующая возможная попытка: '+dateLabel(state.features.ai_budget_retry_at):'');
+  return '';
 }
 function studio(){
   if(state.user?.restriction?.mode==='full')return restrictedCard();
@@ -666,7 +681,8 @@ function studio(){
   '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · Фото: '+(state.user?.photo_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
   '<input id="styleSearch" class="field preset-search" placeholder="Найти стиль или жанр" maxlength="50"><div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
   '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
-  '<button id="generate" class="btn btn-primary" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+
+  '<button id="generate" class="btn btn-primary" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button>'+
+  '<div class="muted" role="status">'+h(!state.token?'Откройте Aura в Telegram.':state.user?.is_frozen?'Аккаунт ограничен.':aiBudgetMessage()||(!state.user?.free_quota_left?(pendingAiMessage('text')||'Личная квота обновится в 00:00 UTC. Фото имеет отдельную квоту.'):'1 бесплатная генерация и 1 обработка фото в сутки, в пределах общего бюджета.'))+'</div><button id="quotaRefresh" class="btn btn-ghost btn-sm" '+(!state.token||state.busy?'disabled':'')+'>↻ Обновить квоты</button></div>'+
   '<div class="card"><div class="row-between"><strong>Ваши стикеры</strong><span class="muted">'+state.assets.length+'</span></div><input id="gallerySearch" class="field" maxlength="80" placeholder="Поиск по вашим стикерам"><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'"><div class="thumb-art g-violet" data-thumb-img="'+h(x.asset_id)+'">✨</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></div>'+
   '<div class="row-gap"><button id="bundle5" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>5 HD · 149 ★</button><button id="bundle15" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>15 HD · 399 ★</button></div>';
 }
@@ -675,9 +691,9 @@ function categories(all=false){return (all?'<option value="">Все катего
 const cents=v=>(Number(v||0)/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ★';
 const statuses={pending:'На проверке',approved:'Одобрено',rejected:'Отклонено',hold:'Холд',matured:'Холд завершён',refunded:'Возврат'};
 async function loadMarketImages(root,isModal){
-  for(const img of root.querySelectorAll('[data-market-img]')){
+  for(const img of root.querySelectorAll('[data-market-img],[data-contest-img]')){
     if(!img.isConnected||!state.token)break;
-    try{const blob=await api('/api/market/'+encodeURIComponent(img.dataset.marketImg)+'/image',undefined,true);if(!img.isConnected)continue;
+    try{const blob=await api((img.dataset.contestImg?'/api/contests/'+encodeURIComponent(img.dataset.contestImg):'/api/market/'+encodeURIComponent(img.dataset.marketImg))+'/image',undefined,true);if(!img.isConnected)continue;
       const url=URL.createObjectURL(blob);img.src=url;
       if(isModal)modalImages.push(url);else marketImages.push(url);
     }catch(e){if(img.isConnected)img.alt='Изображение недоступно';}
@@ -690,7 +706,7 @@ async function creatorMarket(){
     const legacy=d.legacy_draft;
     panel.innerHTML='<div class="card form-stack"><div class="title-md">Creator Pass · 99 ★ / 7 дней</div><div class="muted">'+(d.active?'Действует до '+h(String(d.expires_at).slice(0,10))+' · '+d.published_this_pass+'/10 публикаций':'Не активен. Модерация бесплатна.')+'</div><div class="muted">После окончания пропуска ранее опубликованные товары остаются в продаже.</div>'+
       (d.market_enabled&&!d.active?'<button id="buyPass" class="btn btn-gold">Активировать на 7 дней</button>':'')+'</div>'+
-      '<div class="card"><div class="title-xs">Финансовый реестр</div><div class="grid2"><div class="stat"><div class="stat-val">'+d.sales+'</div><div class="stat-lbl">Продаж без возвратов</div></div><div class="stat"><div class="stat-val">'+cents(d.earned_cents)+'</div><div class="stat-lbl">Автору</div></div><div class="stat"><div class="stat-val">'+cents(d.referral_cents)+'</div><div class="stat-lbl">Реферальные</div></div><div class="stat"><div class="stat-val">'+cents(d.held_cents)+'</div><div class="stat-lbl">Холд 25 дней</div></div></div><p class="muted">60% Aura · 25% автор · 5% реферал (если нет — Aura) · 10% резерв. Это учёт начислений, не баланс Telegram. Вывод пока не подключён.</p>'+
+      '<div class="card"><div class="title-xs">Финансовый реестр</div><div class="grid2"><div class="stat"><div class="stat-val">'+d.sales+'</div><div class="stat-lbl">Продаж без возвратов</div></div><div class="stat"><div class="stat-val">'+cents(d.earned_cents)+'</div><div class="stat-lbl">Автору</div></div><div class="stat"><div class="stat-val">'+cents(d.referral_cents)+'</div><div class="stat-lbl">Реферальные</div></div><div class="stat"><div class="stat-val">'+cents(d.held_cents)+'</div><div class="stat-lbl">Холд 25 дней</div></div></div><div class="muted">Холд завершён: '+cents(d.matured_cents)+' (не выводимый баланс)</div><p class="muted">60% Aura · 25% автор · 5% реферал (если нет — Aura) · 10% резерв. Это учёт начислений, не баланс Telegram. Вывод пока не подключён.</p>'+
       (d.ledger.length?d.ledger.map(x=>'<div class="rank"><strong>'+h(x.title)+'</strong><div class="muted">'+h(statuses[x.status]||x.status)+' · '+(x.kind==='sale'?'Продажа':'Реферал')+' · '+cents(x.amount_cents)+' · '+h(String(x.created_at).slice(0,10))+'</div></div>').join(''):'<p class="muted">Подтверждённых операций пока нет.</p>')+'</div>'+
       '<div class="card form-stack"><div class="title-xs">Отправить на модерацию</div><div class="muted">Только оригинальные работы с правами. Одноцветные, пустые и точные дубликаты отсеиваются автоматически. Остальное проверяет модератор.</div>'+
       (state.assets.length?'<select id="creatorAsset" class="field">'+state.assets.map(x=>'<option value="'+h(x.asset_id)+'">'+h(x.prompt.slice(0,65))+'</option>').join('')+'</select><input id="creatorTitle" class="field" maxlength="60" placeholder="Название товара"><select id="creatorCategory" class="field">'+categories()+'</select><label><input type="checkbox" id="creatorRights"> Подтверждаю права на работу</label><button class="btn btn-primary" id="creatorSaveDraft">Отправить на проверку</button>':'<button id="creatorDraw" class="btn btn-primary">Нарисовать работу</button>')+'</div>'+
@@ -703,30 +719,40 @@ async function creatorMarket(){
     panel.querySelectorAll('[data-publish]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/creator/'+b.dataset.publish+'/publish',{});notice('Опубликовано');creatorMarket();}catch(e){notice(e.message);b.disabled=false;}});
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
-async function moderationQueue(reviewed=false){
+async function moderationQueue(reviewed=false,offset=0){
   reviewed=reviewed===true;
-  modal('<div class="row-between"><div class="title-md">Модерация</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="row-gap"><button id="modPending" class="btn btn-ghost flex1">Новые</button><button id="modApproved" class="btn btn-ghost flex1">Одобренные</button></div><div id="modPanel">Загрузка…</div><button id="modBack" class="btn btn-ghost">Кабинет автора</button>');button('modBack',creatorMarket);button('modPending',()=>moderationQueue(false));button('modApproved',()=>moderationQueue(true));
-  const panel=$('modPanel');try{const d=await api('/api/moderation?reviewed='+reviewed);if(!panel.isConnected)return;
-    panel.innerHTML=d.items.length?d.items.map(x=>'<div class="card form-stack"><img data-market-img="'+h(x.submission_id)+'" class="market-img" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><div class="muted">'+h(categoryLabels[x.category])+(x.similarity_flag?' · ⚠ возможное сходство с другой работой':'')+'</div><textarea class="field" maxlength="300" placeholder="Причина отклонения"></textarea><div class="row-gap">'+(reviewed?'':'<button class="btn btn-green flex1" data-review="yes" data-id="'+h(x.submission_id)+'">Одобрить</button>')+'<button class="btn btn-ghost flex1" data-review="no" data-id="'+h(x.submission_id)+'">Отклонить</button></div></div>').join(''):'<p class="muted">Нет заявок на проверке.</p>';
-    panel.querySelectorAll('[data-review]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/moderation/'+b.dataset.id+'/review',{approve:b.dataset.review==='yes',reason:b.closest('.card').querySelector('textarea').value});notice('Решение сохранено');moderationQueue(reviewed);}catch(e){notice(e.message);b.disabled=false;}});
+  modal('<div class="row-between"><div class="title-md">Модерация</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="row-gap"><button id="modPending" class="btn '+(!reviewed?'btn-primary':'btn-ghost')+' flex1">Новые</button><button id="modApproved" class="btn '+(reviewed?'btn-primary':'btn-ghost')+' flex1">Одобренные</button></div><div id="modPanel">Загрузка…</div><button id="modBack" class="btn btn-ghost">Назад</button>');button('modBack',()=>state.user?.is_admin?adminPanel():creatorMarket());button('modPending',()=>moderationQueue(false));button('modApproved',()=>moderationQueue(true));
+  const panel=$('modPanel');try{const d=await api('/api/moderation?'+new URLSearchParams({reviewed:String(reviewed),offset:String(offset)}));if(!panel.isConnected)return;
+    panel.innerHTML=(d.items.length?d.items.map(x=>'<div class="card form-stack"><img data-market-img="'+h(x.submission_id)+'" class="market-img" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><div class="muted">'+h(categoryLabels[x.category])+(x.similarity_flag?' · ⚠ возможное сходство с другой работой':'')+'</div>'+
+    (x.mine?'<div class="muted">Ваша работа. Нужен независимый модератор.</div>':'<textarea class="field" maxlength="300" placeholder="Обязательная причина отказа"></textarea><div class="row-gap">'+(x.can_approve?'<button class="btn btn-green flex1" data-review="yes" data-id="'+h(x.submission_id)+'">Одобрить</button>':'')+(x.can_reject?'<button class="btn btn-ghost flex1" data-review="no" data-id="'+h(x.submission_id)+'">Отклонить</button>':'')+'</div>')+'</div>').join(''):'<p class="muted">Нет заявок в этой категории.</p>')+
+    '<div class="row-gap">'+(offset?'<button id="modPrev" class="btn btn-ghost flex1">Назад</button>':'')+(d.has_more?'<button id="modNext" class="btn btn-ghost flex1">Далее</button>':'')+'</div>';
+    button('modPrev',()=>moderationQueue(reviewed,Math.max(0,offset-30)));button('modNext',()=>moderationQueue(reviewed,offset+30));
+    panel.querySelectorAll('[data-review]').forEach(b=>b.onclick=async()=>{
+      const card=b.closest('.card'),reason=card.querySelector('textarea').value.trim(),approve=b.dataset.review==='yes';
+      if(!approve&&!reason)return notice('Укажите причину отклонения');
+      if(!approve&&reviewed&&!confirm('Снять одобрение и скрыть товар?'))return;
+      const buttons=card.querySelectorAll('[data-review]');buttons.forEach(x=>x.disabled=true);
+      try{await api('/api/moderation/'+b.dataset.id+'/review',{approve,reason});notice('Решение сохранено');moderationQueue(reviewed,offset);}
+      catch(e){notice(e.message);buttons.forEach(x=>x.disabled=false);}
+    });
     loadMarketImages(panel,true);
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
 let marketImages=[],marketRequest=0;
-state.market=null;state.marketQuery='';state.marketCategory='';
+state.market=null;state.marketQuery='';state.marketCategory='';state.marketScope='all';
 function marketScreen(){
   if(!state.token)return '<div class="card">Войдите через @AuraIA261bot, чтобы просматривать магазин.</div>';
   const d=state.market;
-  return '<div class="card form-stack"><div class="row-between"><div class="title-md">Aura Market</div><button id="creatorMarket" class="btn btn-ghost">Автор</button></div><input id="marketSearch" class="field" placeholder="Найти стикер по названию" maxlength="80" value="'+h(state.marketQuery)+'"><div class="row-gap"><select id="marketCategory" class="field">'+categories(true)+'</select><button id="marketFind" class="btn btn-primary" style="width:auto">Найти</button></div><button id="creativeChallenge" class="btn btn-ghost">🏆 Конкурсы и игры</button><div class="muted">'+(d?.payments_enabled?'Оригинальные товары после модерации.':'Витрина одобренных работ. Покупки пока закрыты.')+'</div></div>'+
+  return '<div class="card form-stack"><div class="row-between"><div class="title-md">Aura Market</div><button id="creatorMarket" class="btn btn-ghost">Автор</button></div><input id="marketSearch" class="field" placeholder="Найти стикер по названию" maxlength="80" value="'+h(state.marketQuery)+'"><div class="row-gap"><select id="marketCategory" class="field">'+categories(true)+'</select><button id="marketFind" class="btn btn-primary" style="width:auto">Найти</button></div><select id="marketScope" class="field"><option value="all">Все работы</option><option value="mine">Мои работы</option><option value="purchased">Мои покупки</option></select><button id="creativeChallenge" class="btn btn-ghost">🏆 Конкурсы и игры</button><div class="muted">'+(d?.payments_enabled?'Оригинальные товары после модерации.':'Витрина одобренных работ. Покупки пока закрыты.')+'</div></div>'+
     (state.marketError?'<div class="card">'+h(state.marketError)+'</div>':!d?'<div class="muted">Загрузка каталога…</div>':!d.items.length?'<div class="card">Нет подходящих работ. Попробуйте другую категорию или предложите свою работу.</div>':
       '<div id="marketGrid" class="market-grid">'+d.items.map(x=>'<div class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+h(categoryLabels[x.category])+'</span>'+
       '<div style="font-size:16px;font-weight:800;color:#fbbf24">'+(x.price_xtr==null?'Цена недоступна':h(x.price_xtr)+' ★')+'</div>'+
-      (x.purchased?'<button class="btn btn-sky" data-purchased="'+h(x.submission_id)+'">Скачать PNG</button>':x.mine?'<span class="owned">Ваша работа</span><span class="muted">'+(x.published_at?'Опубликовано':'Одобрено, ещё не опубликовано')+'</span><button class="btn btn-ghost" data-market-buy="'+h(x.submission_id)+'">Как выглядит покупка</button>':'<button class="btn btn-gold" data-market-buy="'+h(x.submission_id)+'">Купить · '+h(x.price_xtr??'—')+' ★</button>'+(!d.payments_enabled?'<span class="muted">Тестовый просмотр</span>':'') )+(!x.mine?'<button class="btn btn-ghost" data-report-art="'+h(x.submission_id)+'">Пожаловаться</button>':'')+'</div>').join('')+'</div>');
+      (x.purchased?'<button class="btn btn-sky" data-purchased="'+h(x.submission_id)+'">Скачать PNG</button>':x.mine?'<span class="owned">Ваша работа</span><span class="muted">'+(x.published_at?'Опубликовано':'Одобрено, ещё не опубликовано')+'</span><button class="btn btn-ghost" data-market-buy="'+h(x.submission_id)+'">Как выглядит покупка</button>':'<button class="btn btn-gold" data-market-buy="'+h(x.submission_id)+'">Купить · '+h(x.price_xtr??'—')+' ★</button>'+(!d.payments_enabled?'<span class="muted">Тестовый просмотр</span>':'') )+(!x.mine?'<button class="btn btn-ghost" data-report-art="'+h(x.submission_id)+'">Пожаловаться</button>':'')+'</div>').join('')+'</div>'+'<div class="row-gap">'+(d.offset>0?'<button id="marketPrev" class="btn btn-ghost flex1">Назад</button>':'')+(d.has_more?'<button id="marketMore" class="btn btn-ghost flex1">Далее</button>':'')+'</div>');
 }
-async function loadMarket(){
+async function loadMarket(offset=0){
   if(!state.token)return;
   const seq=++marketRequest;
-  try{const data=await api('/api/market?'+new URLSearchParams({q:state.marketQuery,category:state.marketCategory}));if(seq!==marketRequest)return;state.market=data;state.marketError='';}catch(e){if(seq!==marketRequest)return;state.marketError=e.message;}if(state.tab==='market')render();
+  try{const data=await api('/api/market?'+new URLSearchParams({q:state.marketQuery,category:state.marketCategory,scope:state.marketScope,offset:String(offset)}));if(seq!==marketRequest)return;state.market=data;state.marketError='';}catch(e){if(seq!==marketRequest)return;state.marketError=e.message;}if(state.tab==='market')render();
 }
 function marketCheckout(x){
   const live=!!(state.market?.payments_enabled&&state.features.payments&&x.sale_eligible&&!x.mine&&!x.purchased&&x.price_xtr>0);
@@ -741,6 +767,9 @@ function marketCheckout(x){
 }
 function bindMarket(){
   if($('marketCategory'))$('marketCategory').value=state.marketCategory;
+  if($('marketScope')){$('marketScope').value=state.marketScope;$('marketScope').onchange=()=>{state.marketScope=$('marketScope').value;state.marketQuery=$('marketSearch').value;loadMarket();};}
+  button('marketMore',()=>{$('marketMore').disabled=true;loadMarket((state.market?.offset||0)+24);});
+  button('marketPrev',()=>{$('marketPrev').disabled=true;loadMarket(Math.max(0,(state.market?.offset||0)-24));});
   const search=$('marketSearch');if(search)search.onkeydown=e=>{if(e.key==='Enter')$('marketFind').click();};
   if($('marketCategory'))$('marketCategory').onchange=()=>{state.marketCategory=$('marketCategory').value;state.marketQuery=$('marketSearch').value;loadMarket();};
   button('marketFind',()=>{state.marketQuery=$('marketSearch').value;state.marketCategory=$('marketCategory').value;loadMarket();});
@@ -771,10 +800,10 @@ function reportForm(sid=null,kind='abuse'){
   if(isFull){sid=null;kind='appeal';}
   modal('<div class="row-between"><div class="title-md">'+(sid?'Пожаловаться на стикер':'Новое обращение')+'</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="card form-stack">'+
     (sid?'<div>Жалоба на эту работу</div>':'<select id="reportKind" class="field">'+(isFull?'<option value="appeal">Обжалование бана</option>':'<option value="abuse">Нарушение правил / пользователь</option><option value="other">Другое</option>'+(state.user?.restriction?'<option value="appeal">Обжалование бана</option>':''))+'</select>')+
-    '<textarea id="reportMessage" class="field" maxlength="600" rows="5" placeholder="Что произошло? Укажите детали или username участника."></textarea><div class="muted">Жалоба не видна другим пользователям. Не отправляйте пароли, токены или платёжные данные.</div><button id="sendReport" class="btn btn-primary">Отправить администратору</button></div><button id="reportBack" class="btn btn-ghost">Мои обращения</button>');
-  if($('reportKind'))$('reportKind').value=kind;
+    (!sid&&!isFull?'<input id="reportTarget" class="field" inputmode="numeric" maxlength="16" placeholder="Telegram ID нарушителя (необязательно)">':'')+'<textarea id="reportMessage" class="field" maxlength="600" rows="5" placeholder="Что произошло? Укажите детали или username участника."></textarea><div class="muted">Жалоба не видна другим пользователям. Не отправляйте пароли, токены или платёжные данные.</div><button id="sendReport" class="btn btn-primary">Отправить администратору</button></div><button id="reportBack" class="btn btn-ghost">Мои обращения</button>');
+  if($('reportKind')){$('reportKind').value=kind;const updateTarget=()=>{const field=$('reportTarget');if(field)field.hidden=$('reportKind').value!=='abuse';};$('reportKind').onchange=updateTarget;updateTarget();}
   button('reportBack',reportCenter);
-  button('sendReport',async()=>{const b=$('sendReport');b.disabled=true;try{await api('/api/reports',{kind:sid?'artwork':$('reportKind').value,message:$('reportMessage').value.trim(),...(sid?{submission_id:sid}:{})});notice('Жалоба зарегистрирована');reportCenter();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
+  button('sendReport',async()=>{const b=$('sendReport'),message=$('reportMessage').value.trim(),kind=sid?'artwork':$('reportKind').value,target=kind==='abuse'?($('reportTarget')?.value.trim()||''):'';if(message.length<5)return notice('Опишите проблему (не менее 5 символов)');if(target&&(!/^\d{1,16}$/.test(target)||!Number.isSafeInteger(Number(target))||Number(target)<=0))return notice('Проверьте Telegram ID');b.disabled=true;try{await api('/api/reports',{kind,message,...(sid?{submission_id:sid}:{}),...(target?{target_user_id:Number(target)}:{})});notice('Жалоба зарегистрирована');reportCenter();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
 }
 async function adminPanel(view='reports',q='',status='open',offset=0){
   if(!state.user?.is_admin)return notice('Требуются права администратора');
@@ -805,7 +834,7 @@ async function adminPanel(view='reports',q='',status='open',offset=0){
     $('reportFilter').value=status;$('reportFilter').onchange=()=>adminPanel('reports','',$('reportFilter').value,0);
     button('reportsPrev',()=>adminPanel('reports','',status,Math.max(0,offset-25)));button('reportsNext',()=>adminPanel('reports','',status,offset+25));
     panel.querySelectorAll('[data-report-user]').forEach(b=>b.onclick=()=>adminRestrict(b.dataset.reportUser,b.dataset.reportId));
-    panel.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/admin/reports/'+b.dataset.id+'/decision',{status:b.dataset.decision,resolution:b.closest('.card').querySelector('textarea').value.trim()});notice('Решение сохранено');adminPanel('reports','',status,offset);}catch(e){notice(e.message);b.disabled=false;}});
+    panel.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{const card=b.closest('.card'),resolution=card.querySelector('textarea').value.trim();if(b.dataset.decision!=='reviewing'&&resolution.length<3)return notice('Укажите решение (не менее 3 символов)');const buttons=card.querySelectorAll('[data-decision]');buttons.forEach(x=>x.disabled=true);try{await api('/api/admin/reports/'+b.dataset.id+'/decision',{status:b.dataset.decision,resolution});notice('Решение сохранено');adminPanel('reports','',status,offset);}catch(e){notice(e.message);buttons.forEach(x=>x.disabled=false);}});
     loadMarketImages(panel,true);
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
@@ -836,7 +865,7 @@ function communityScreen(){
         return '<div class="card community-card"><div class="drop-art"><img data-drop-image="'+code+'" alt="'+h(d.title)+'" hidden></div><div class="row-between"><div class="title-md">'+h(d.title)+'</div><span class="muted">'+h(d.remaining)+' / '+h(d.quantity)+'</span></div><div class="muted">'+h(d.description)+'</div><div class="bar"><div class="bar-fill" style="width:'+Math.round(100*(d.quantity-d.remaining)/d.quantity)+'%"></div></div>'+(d.serial!=null?'<div class="owned">Ваш экземпляр №'+h(d.serial)+'</div>':'')+action+'</div>';
       }).join('')+'<button class="btn btn-ghost" id="communityRefresh">Обновить коллекцию</button>';
   }
-  const roster=g?'<div class="card community-card"><div class="row-between"><div><div class="title-xs">Ваша гильдия</div><div class="title-md guild-name">'+h(g.name)+'</div></div><span class="owned">'+h(g.xp)+' XP</span></div><div class="grid2"><div class="stat"><div class="stat-val">'+h(g.member_count)+' / '+h(g.max_members)+'</div><div class="stat-lbl">Участники</div></div><div class="stat"><div class="stat-val">'+h(g.wins)+'</div><div class="stat-lbl">Победы в рейдах</div></div></div><div class="muted">Приглашайте друзей по коду</div><div class="row-between"><code class="invite-code">'+h(g.invite_code)+'</code><button class="btn btn-ghost" id="copyInvite">Копировать</button></div>'+(!g.is_owner?'<button id="leaveGuild" class="btn btn-ghost" '+disabled+'>Выйти из гильдии</button>':'')+'</div>':
+  const roster=g?'<div class="card community-card"><div class="row-between"><div><div class="title-xs">Ваша гильдия</div><div class="title-md guild-name">'+h(g.name)+'</div></div><span class="owned">'+h(g.xp)+' XP</span></div><div class="grid2"><div class="stat"><div class="stat-val">'+h(g.member_count)+' / '+h(g.max_members)+'</div><div class="stat-lbl">Участники</div></div><div class="stat"><div class="stat-val">'+h(g.wins)+'</div><div class="stat-lbl">Победы в рейдах</div></div></div><div class="muted">Приглашайте друзей по коду</div><div class="row-between"><code class="invite-code">'+h(g.invite_code)+'</code><button class="btn btn-ghost" id="copyInvite">Копировать</button></div>'+(g.is_owner?'<button id="rotateInvite" class="btn btn-ghost" '+disabled+'>Обновить код приглашения</button>':'')+'<details><summary>Состав гильдии · '+h(g.member_count)+'</summary>'+((g.members||[]).map(m=>'<div class="rank">'+h(m.name)+(m.mine?' · Вы':'')+(m.is_owner?' · Владелец':'')+(m.contributed?' · ✓ вклад':'')+'</div>').join(''))+'</details>'+(!g.is_owner?'<button id="leaveGuild" class="btn btn-ghost" '+disabled+'>Выйти из гильдии</button>':'')+'</div>':
   '<div class="card community-card"><div class="title-md">Создайте свою гильдию</div><div class="muted">Объединяйтесь с друзьями, проходите ежедневные рейды и поднимайтесь в рейтинге.</div><label class="muted" for="guildName">Название</label><input id="guildName" maxlength="24" placeholder="3–24 символа" value="'+h(state.guildName||'')+'"><button id="createGuild" class="btn btn-primary" '+disabled+'>Создать бесплатно</button><label class="muted" for="inviteCode">Есть код друга?</label><input id="inviteCode" maxlength="12" autocapitalize="none" placeholder="Код приглашения" value="'+h(state.inviteCode||'')+'"><button id="joinGuild" class="btn btn-ghost" '+disabled+'>Вступить</button></div>';
   const raid=g?'<div class="card community-card"><div class="row-between"><div><div class="title-xs">Ежедневный рейд</div><div class="title-md">'+(g.raid.completed?'Рейд завершён!':'Заряд гильдии')+'</div></div><strong>'+h(g.raid.count)+' / '+h(g.raid.goal)+'</strong></div><div class="bar"><div class="bar-fill" style="width:'+Math.min(100,Math.round(100*g.raid.count/g.raid.goal))+'%"></div></div><div class="muted">Три участника — победа. Каждый вклад +10 XP, победа +30 XP. Участники успешного рейда могут забрать Raid Guardian в дропах. Обновление в 00:00 UTC.</div><button id="raidContribute" class="btn btn-primary" '+(g.raid.contributed_today||state.communityBusy?'disabled':'')+'>'+(g.raid.contributed_today?'Вклад за сегодня внесён ✓':'Внести заряд')+'</button></div>':'';
   return roster+raid+'<div class="card community-card"><div class="row-between"><div class="title-md">Рейтинг гильдий</div><button class="btn btn-sm btn-ghost" id="communityRefresh">Обновить</button></div>'+
@@ -868,6 +897,7 @@ function bindCommunity(){
   button('joinGuild',()=>{const code=(state.inviteCode||'').trim().toLowerCase();if(!/^[a-f0-9]{12}$/.test(code)){notice('Введите код из 12 символов');return;}communityAction('/api/guilds/join',{code},'Вы в гильдии ✓');});
   button('copyInvite',async()=>{const code=state.community?.guild?.invite_code;if(!code)return;try{await navigator.clipboard.writeText(code);notice('Код скопирован');}catch{if(tg?.showAlert)tg.showAlert('Код приглашения: '+code);else notice('Код: '+code);}});
   button('leaveGuild',()=>{modal('<strong>Выйти из гильдии?</strong><button id="leaveConfirm" class="btn btn-primary">Выйти</button><button id="closeModal" class="btn btn-ghost">Отмена</button>');button('leaveConfirm',()=>{closeModal();communityAction('/api/guilds/leave',{},'Вы вышли из гильдии');});});
+  button('rotateInvite',()=>{if(confirm('Старый код станет недействительным. Создать новый?'))communityAction('/api/guilds/invite/rotate',{},'Код приглашения обновлён');});
   button('raidContribute',()=>communityAction('/api/raids/contribute',{},'Вклад в рейд принят ✓'));
   document.querySelectorAll('[data-drop-claim]').forEach(x=>x.onclick=()=>communityAction('/api/drops/'+encodeURIComponent(x.dataset.dropClaim)+'/claim',{},'Стикер получен'));
   document.querySelectorAll('[data-drop-send]').forEach(x=>x.onclick=()=>communityAction('/api/drops/'+encodeURIComponent(x.dataset.dropSend)+'/send',{},'Стикер отправлен в чат с Aura ✓'));
@@ -911,6 +941,7 @@ function render(){
   if(state.tab==='studio')bindThumbs();
   if($('gallerySearch'))$('gallerySearch').oninput=function(){const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-asset]').forEach(b=>{const a=state.assets.find(x=>x.asset_id===b.dataset.asset);b.hidden=!!q&&!(a?.prompt.toLowerCase().includes(q)||a?.preset_code.toLowerCase().includes(q));});};
   button('copyTelegramId',async()=>{if(!state.user)return;try{await navigator.clipboard.writeText(String(state.user.telegram_id));notice('Telegram ID скопирован');}catch{const el=$('profileTelegramId');if(el){const range=document.createRange();range.selectNodeContents(el);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}notice('Скопируйте выделенный Telegram ID');}});
+  button('quotaRefresh',async()=>{const b=$('quotaRefresh');b.disabled=true;try{await refresh();notice('Квоты обновлены');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
   button('openEditor',openEditor);
   button('openPhotoEditor',()=>{openEditor();$('drawAiPanel')?.removeAttribute('hidden');$('drawImport')?.click();});
   button('creatorMarket',creatorMarket);
@@ -939,8 +970,14 @@ function render(){
   if(['drops','raids'].includes(state.tab))bindCommunity();
 }
 function openSupport(){
-  modal('<div class="row-between"><strong>Поддержка Aura</strong><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="sup-list">'+state.messages.map(m=>'<div class="sup-msg '+(m.me?'sup-me':'sup-ai')+'">'+h(m.text)+'</div>').join('')+'</div><textarea id="question" maxlength="600" rows="3" placeholder="Опишите проблему"></textarea><button class="btn btn-primary" id="ask">Отправить</button><div class="muted">Справочная база и запись обращений. Операторская обработка пока не подключена.</div>');
+  modal('<div class="row-between"><strong>Поддержка Aura</strong><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="sup-list">'+state.messages.map(m=>'<div class="sup-msg '+(m.me?'sup-me':'sup-ai')+'">'+h(m.text)+'</div>').join('')+'</div><textarea id="question" maxlength="600" rows="3" placeholder="Опишите проблему"></textarea><button class="btn btn-primary" id="ask">Отправить</button><div class="muted">Справочная база и запись обращений. Операторская обработка пока не подключена.</div><button class="btn btn-ghost" id="supportHistory">История вопросов</button><button class="btn btn-ghost" id="supportReport">Жалобы и обращения</button>');
+  button('supportHistory',openSupportHistory);button('supportReport',reportCenter);
   button('ask',async()=>{const question=$('question').value.trim();if(!question)return;try{assertReady();$('ask').disabled=true;const result=await api('/api/support/ask',{question});state.messages.push({me:true,text:question},{me:false,text:result.answer+' · Тикет: '+result.ticket_id});openSupport();}catch(e){notice(e.message);if($('ask'))$('ask').disabled=false;}});
+}
+async function openSupportHistory(){
+  modal('<div class="row-between"><strong>История поддержки</strong><button id="closeModal" class="btn btn-ghost">✕</button></div><div id="supportHistoryPanel">Загрузка…</div><button id="supportHistoryBack" class="btn btn-ghost">Назад</button>');
+  button('supportHistoryBack',openSupport);const panel=$('supportHistoryPanel');
+  try{const d=await api('/api/support/history');if(!panel.isConnected)return;panel.innerHTML=d.items.length?d.items.map(x=>'<div class="card form-stack"><span class="muted">'+h(dateLabel(x.created_at))+'</span><strong>'+h(x.question)+'</strong><div>'+h(x.ai_answer)+'</div><div class="muted">Тикет: '+h(x.ticket_id)+'</div></div>').join(''):'<div class="muted">История пуста.</div>';}catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
 async function boot(){
   render();

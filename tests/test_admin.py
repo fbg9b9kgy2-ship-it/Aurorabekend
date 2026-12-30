@@ -97,6 +97,9 @@ def test_reports_bans_and_expiration(monkeypatch):
         assert post("/api/reports",author,{"kind":"appeal","message":"Please reconsider the restriction"}).status_code==200
         assert post("/api/reports",author,{"kind":"appeal","message":"Please reconsider again"}).status_code==409
         assert post("/api/support/ask",author,{"question":"Оспариваю ограничение"}).status_code==200
+        assert get("/api/support/history",author)["items"][0]["question"]=="Оспариваю ограничение"
+        assert get("/api/support/history",reporter)["items"]==[]
+        assert post("/api/support/ask",author,{"question":"   "}).status_code==400
         r=post("/api/admin/users/9603/restriction",admin,{"mode":"none","duration_hours":0,"reason":"Restriction lifted"})
         assert r.status_code==200,r.text
         profile=get("/api/me",author)["user"]
@@ -105,6 +108,12 @@ def test_reports_bans_and_expiration(monkeypatch):
         assert any(i["submission_id"]==sid for i in get("/api/market?category=space",reporter)["items"])
         assert len(get("/api/admin/users/9603/audit",admin)["items"])==3
         assert get("/api/admin/users?q=9603",admin)["items"][0]["telegram_id"]==9603
+        abuse={"kind":"abuse","message":"Reported a user directly","target_user_id":9603}
+        rr=post("/api/reports",reporter,abuse)
+        assert rr.status_code==200,rr.text
+        assert post("/api/reports",reporter,abuse).status_code==409
+        assert post("/api/reports",reporter,abuse|{"target_user_id":9604}).status_code==400
+        assert any(i["report_id"]==rr.json()["report_id"] and i["target_user_id"]==9603 for i in get("/api/admin/reports",admin)["items"])
         assert post("/api/admin/users/9603/restriction",admin,{"mode":"partial","duration_hours":24,"reason":"Expiry test"}).status_code==200
         async def expire():
             async with main.db.acquire() as conn:

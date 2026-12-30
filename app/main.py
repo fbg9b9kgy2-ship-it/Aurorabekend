@@ -49,7 +49,7 @@ async def lifespan(_: FastAPI):
             if row["rolsuper"] or row["rolbypassrls"]:
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
-            await conn.fetchval("SELECT count(*) FROM image_attempts")
+            await conn.fetchval("SELECT count(state) FROM image_attempts")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
@@ -65,7 +65,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.9.2-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.9.3-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -130,13 +130,31 @@ async def reset_quota(conn, uid):
         WHERE telegram_id=$1 AND quota_date < (now() AT TIME ZONE 'UTC')::date""", uid)
     await conn.execute("""UPDATE users SET photo_quota_left=1, photo_quota_date=(now() AT TIME ZONE 'UTC')::date
         WHERE telegram_id=$1 AND photo_quota_date < (now() AT TIME ZONE 'UTC')::date""", uid)
+    # Callers hold the per-user transactional lock. Stale jobs never return global
+    # provider budget, since the provider may already have billed the attempt.
+    stale=await conn.fetch("""UPDATE image_attempts SET state='abandoned'
+        WHERE owner_id=$1 AND state='running' AND created_at<now()-interval '3 minutes'
+        RETURNING quota_kind,quota_day""",uid)
+    for job in stale:
+        await restore_job_quota(conn,uid,job["quota_kind"],job["quota_day"])
+
+async def restore_job_quota(conn,uid,kind,day):
+    if kind=="photo":
+        await conn.execute("UPDATE users SET photo_quota_left=1 WHERE telegram_id=$1 AND photo_quota_date=$2 AND photo_quota_left=0",uid,day)
+    elif kind=="text":
+        await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
+
 
 async def profile(conn, uid):
+    await lock_user(conn,uid)
     await reset_quota(conn, uid)
     row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,photo_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
     if not row:
         raise HTTPException(401, "Session user no longer exists")
-    return dict(row)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid)}
+    pending=await conn.fetch("""SELECT quota_kind AS kind,min(created_at)+interval '3 minutes' AS retry_at
+        FROM image_attempts WHERE owner_id=$1 AND state='running' GROUP BY quota_kind""",uid)
+    return dict(row)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid),
+                      "pending_ai":[dict(r) for r in pending]}
 
 def token_key(token):
     return "session:" + hashlib.sha256(token.encode()).hexdigest()
@@ -203,6 +221,7 @@ async def create_session(body: SessionRequest, request: Request):
                 match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or "")
                 if match and int(match[1]) != uid:
                     ref = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1", int(match[1]))
+                await lock_user(conn,uid)
                 await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id)
                     VALUES($1,$2,$3) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
                     uid, str(tg.get("username") or "")[:64], ref)
@@ -233,9 +252,12 @@ async def generation_budget(conn):
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
-    async with db.acquire() as conn:
+    async with db.acquire() as conn,conn.transaction():
         f = features()
         f["ai_budget_status"] = await generation_budget(conn)
+        if f["ai_budget_status"] == "daily":
+            f["ai_budget_retry_at"] = await conn.fetchval("""SELECT min(created_at)+interval '24 hours'
+                FROM image_attempts WHERE created_at>now()-interval '24 hours'""")
         f["generation_available"] = f["generation"] and f["ai_budget_status"] == "available"
         f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
@@ -366,13 +388,19 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
             stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
             if stored >= 150 * 1024 * 1024:
                 raise HTTPException(503,"Staging image storage full")
-            await conn.execute("INSERT INTO image_attempts DEFAULT VALUES")
+            kind="photo" if path=="/api/studio/edit" else "text"
+            attempt_id=await conn.fetchval("""INSERT INTO image_attempts(owner_id,quota_kind,quota_day,state)
+                VALUES($1,$2,$3,'running') RETURNING id""",uid,kind,day)
     try:
-        clean,preview = await provider()
+        async with asyncio.timeout(120):
+            clean,preview = await provider()
         async with db.acquire() as conn:
             async with conn.transaction():
                 await lock_user(conn,uid)
                 await ensure_action(conn,uid,"POST",path)
+                if not await conn.fetchval("""UPDATE image_attempts SET state='completed'
+                    WHERE id=$1 AND state='running' AND created_at>now()-interval '3 minutes' RETURNING 1""",attempt_id):
+                    raise HTTPException(409,"Image job expired; refresh quota")
                 await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
                 stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
                 if stored + len(clean) + len(preview) > 150 * 1024 * 1024:
@@ -381,11 +409,10 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
                     VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
                     uid,preset_code,prompt,preview,clean)
     except BaseException as exc:
-        async with db.acquire() as conn:
-            if path == "/api/studio/edit":
-                await conn.execute("UPDATE users SET photo_quota_left=1 WHERE telegram_id=$1 AND photo_quota_date=$2 AND photo_quota_left=0",uid,day)
-            else:
-                await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
+        async with db.acquire() as conn,conn.transaction():
+            await lock_user(conn,uid)
+            if await conn.fetchval("UPDATE image_attempts SET state='failed' WHERE id=$1 AND state='running' RETURNING 1",attempt_id):
+                await restore_job_quota(conn,uid,kind,day)
         if isinstance(exc, HTTPException):
             raise
         if isinstance(exc, asyncio.CancelledError):
@@ -484,6 +511,16 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     AND created_at<now()-interval '15 minutes'""",body.listing_id,uid)
                 if await conn.fetchval("SELECT 1 FROM orders WHERE listing_id=$1 AND user_id=$2 AND status IN ('pending','checkout','paid')",body.listing_id,uid):
                     raise HTTPException(409,"Already purchased or payment pending")
+            if body.product_code in {"bundle_5_hd","pack_15_hd"}:
+                await conn.execute("""UPDATE orders SET status='expired' WHERE user_id=$1 AND product_code=$2
+                    AND status='pending' AND created_at<now()-interval '15 minutes'""",uid,body.product_code)
+                previous=await conn.fetchrow("""SELECT order_id,invoice_url,expected_xtr,status FROM orders
+                    WHERE user_id=$1 AND product_code=$2 AND status IN ('pending','checkout')
+                    ORDER BY created_at DESC LIMIT 1""",uid,body.product_code)
+                if previous:
+                    if previous["status"]=="pending" and previous["invoice_url"]:
+                        return {"order_id":str(previous["order_id"]),"invoice_url":previous["invoice_url"],"amount_xtr":previous["expected_xtr"]}
+                    raise HTTPException(409,"Payment already pending; check order status")
             order = await conn.fetchrow("""INSERT INTO orders(user_id,product_code,asset_id,expected_xtr,credits_granted,listing_id)
                VALUES($1,$2,$3,$4,$5,$6) RETURNING order_id,expected_xtr""",uid,body.product_code,
                body.asset_id,product["price_xtr"],product["credits"],body.listing_id)
@@ -603,7 +640,7 @@ async def successful_payment(update_id,msg):
             seen={payer}
             for level,key,rate in [(1,"l1",Decimal("0.10")),(2,"l2",Decimal("0.03"))]:
                 ref=refs[key] if refs else None
-                if ref and ref not in seen and await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",ref):
+                if ref and ref not in seen and await conn.fetchval("SELECT NOT is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=$1) FROM users WHERE telegram_id=$1",ref):
                     seen.add(ref)
                     await conn.execute("""INSERT INTO referral_ledger(beneficiary_id,source_order_id,level,base_stars,reward_xtr)
                       VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING""",ref,oid,level,Decimal(amount),Decimal(amount)*rate)
@@ -711,7 +748,7 @@ class RewardCheck(BaseModel):
 
 @app.post("/api/studio/rewarded-unlock")
 async def rewarded_unlock(body:RewardCheck,uid=Depends(get_user)):
-    async with db.acquire() as conn:
+    async with db.acquire() as conn,conn.transaction():
         row=await conn.fetchrow("SELECT status FROM reward_sessions WHERE nonce=$1 AND user_id=$2",body.nonce,uid)
         if not row or row["status"]!="completed":
             raise HTTPException(403,"Reward not confirmed")
@@ -726,8 +763,11 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
     await enforce_sliding_window(cache,uid,8,60,"sup")
     await enforce_sliding_window(cache,uid,30,86400,"sup-daily")
     await enforce_sliding_window(cache,0,300,86400,"sup-global")
+    question=body.question.strip()
+    if not question:
+        raise HTTPException(400,"Empty question")
     from app.support_kb import answer_from_kb
-    answer,suggest=answer_from_kb(body.question)
+    answer,suggest=answer_from_kb(question)
     escalated=body.escalate or suggest
     async with db.acquire() as conn:
         async with conn.transaction():
@@ -735,9 +775,17 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
             if await conn.fetchval("SELECT count(*) FROM support_tickets") >= 5000:
                 raise HTTPException(503, "Beta support capacity reached")
             ticket=await conn.fetchval("""INSERT INTO support_tickets(user_id,question,ai_answer,escalated,status)
-               VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,body.question,answer,escalated,"escalated" if escalated else "open")
+               VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,question,answer,escalated,"escalated" if escalated else "open")
     return {"ticket_id":ticket,"answer":answer,"escalated":escalated,
             "status":"escalated" if escalated else "open"}
+
+
+@app.get("/api/support/history")
+async def support_history(uid=Depends(get_user)):
+    async with db.acquire() as conn:
+        rows=await conn.fetch("""SELECT ticket_id,question,ai_answer,status,created_at FROM support_tickets
+            WHERE user_id=$1 ORDER BY created_at DESC,ticket_id DESC LIMIT 30""",uid)
+    return {"items":[dict(row) for row in rows]}
 
 
 from app.community import install as install_community

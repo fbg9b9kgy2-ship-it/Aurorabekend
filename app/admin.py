@@ -18,7 +18,7 @@ def allowed_action(mode,method,path):
     """Allow explicit private/appeal operations. All other writes fail closed."""
     if not mode:
         return True
-    if method=="GET" and (path in {"/api/me","/api/reports","/api/creator/status"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}",path)):
+    if method=="GET" and (path in {"/api/me","/api/reports","/api/creator/status","/api/support/history"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}",path)):
         return True
     if method=="POST" and (path in {"/api/reports","/api/support/ask"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}/cancel",path)):
         return True
@@ -37,6 +37,7 @@ class ReportIn(BaseModel):
     kind: Literal["artwork","abuse","appeal","other"]
     message: str=Field(min_length=5,max_length=600)
     submission_id: UUID|None=None
+    target_user_id: int|None=Field(default=None,gt=0,lt=2**63)
 
 class ReportDecision(BaseModel):
     status: Literal["reviewing","resolved","dismissed"]
@@ -56,7 +57,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
     @app.post("/api/reports")
     async def report(body:ReportIn,uid=Depends(get_user)):
         message=body.message.strip()
-        if len(message)<5 or (body.kind=="artwork")!=(body.submission_id is not None):
+        if len(message)<5 or (body.kind=="artwork")!=(body.submission_id is not None) or (body.target_user_id is not None and body.kind!="abuse"):
             raise HTTPException(400,"Invalid report")
         await enforce_sliding_window(get_cache(),uid,8,60,"report")
         async with get_db().acquire() as conn,conn.transaction():
@@ -69,11 +70,22 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 # User may report visible approved artwork only, never private drafts.
                 target=await conn.fetchval("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
-                    AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.submission_id,uid)
+                    AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)
+                    AND (s.published_at IS NOT NULL OR NOT $3 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
+                    body.submission_id,uid,settings.payments_enabled and settings.market_payments_enabled)
                 if target is None:
                     raise HTTPException(404,"Artwork unavailable")
                 if await conn.fetchval("""SELECT 1 FROM abuse_reports WHERE reporter_id=$1 AND submission_id=$2
                     AND status IN ('open','reviewing')""",uid,body.submission_id):
+                    raise HTTPException(409,"Report already open")
+            elif body.target_user_id is not None:
+                if body.target_user_id==uid:
+                    raise HTTPException(400,"Cannot report yourself")
+                target=await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1",body.target_user_id)
+                if target is None:
+                    raise HTTPException(404,"User not found")
+                if await conn.fetchval("""SELECT 1 FROM abuse_reports WHERE reporter_id=$1 AND target_user_id=$2
+                    AND kind='abuse' AND status IN ('open','reviewing')""",uid,target):
                     raise HTTPException(409,"Report already open")
             elif body.kind=="appeal":
                 target=uid
@@ -117,6 +129,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
     @app.post("/api/admin/reports/{rid}/decision")
     async def decide(rid:UUID,body:ReportDecision,uid=Depends(get_user)):
         require_admin(uid)
+        await enforce_sliding_window(get_cache(),uid,30,60,"admin-report-decision")
         if body.status in ("resolved","dismissed") and len(body.resolution.strip())<3:
             raise HTTPException(400,"Resolution required")
         async with get_db().acquire() as conn,conn.transaction():

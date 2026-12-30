@@ -37,6 +37,7 @@ def test_community_real_state(monkeypatch):
             return r.json()
         assert c.get("/api/community").status_code==401
         assert p("/api/guilds/create",a,{"name":"<script>"}).status_code==400
+        assert p("/api/guilds/create",a,{"name":"___"}).status_code==400
         assert p("/api/guilds/create",a,{"name":"Test Crew"}).status_code==200
         g=state(a)["guild"]
         assert g["member_count"]==1 and g["xp"]==0 and g["is_owner"]
@@ -47,6 +48,12 @@ def test_community_real_state(monkeypatch):
         for member in (b,d):
             assert p("/api/guilds/join",member,{"code":g["invite_code"]}).status_code==200
         assert state(b)["guild"]["member_count"]==3
+        assert len(state(b)["guild"]["members"])==3
+        assert p("/api/guilds/invite/rotate",b).status_code==403
+        old_code=g["invite_code"]
+        rotated=p("/api/guilds/invite/rotate",a)
+        assert rotated.status_code==200 and rotated.json()["invite_code"]!=old_code
+        assert state(b)["guild"]["invite_code"]==rotated.json()["invite_code"]
         assert p("/api/guilds/leave",a).status_code==409
         assert p("/api/drops/raid_guardian/claim",a).status_code==403
         assert p("/api/raids/contribute",a).status_code==200

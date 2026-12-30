@@ -83,7 +83,8 @@ async def record_sale(conn, order):
     if not listing or listing["owner_id"]==order["user_id"]:
         raise RuntimeError("Invalid reconciled marketplace order")
     ref=await conn.fetchval("""SELECT r.telegram_id FROM users u JOIN users r ON r.telegram_id=u.referrer_id
-        WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2""",order["user_id"],listing["owner_id"])
+        WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2
+        AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=r.telegram_id)""",order["user_id"],listing["owner_id"])
     shares=split_sale(order["expected_xtr"],bool(ref))
     await conn.execute("""INSERT INTO creator_sales(order_id,listing_id,author_id,referral_id,gross_xtr,
         author_cents,platform_cents,referral_cents,reserve_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -184,7 +185,9 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 "publication_limit":10,"published_this_pass":used,"market_enabled":payments_open(),"is_moderator":moderator(uid),
                 "shares_percent":{"platform":60,"author":25,"referral":5,"reserve":10},
                 "submissions":[dict(r) for r in rows],"ledger":[dict(r) for r in sales],"legacy_draft":legacy,**dict(totals),
-                "earned_xtr":int(totals["earned_cents"])/100,"payouts_enabled":False}
+                "earned_xtr":int(totals["earned_cents"])/100,
+                "matured_cents":int(totals["earned_cents"])+int(totals["referral_cents"])-int(totals["held_cents"]),
+                "payouts_enabled":False}
 
     @app.post("/api/creator/draft")
     async def submit(body:Submission,uid=Depends(get_user)):
@@ -225,11 +228,16 @@ def install(app, get_user, get_db, get_cache, lock_user):
         return {"draft":json.loads(raw) if raw else None}
 
     @app.get("/api/moderation")
-    async def queue(reviewed:bool=False,uid=Depends(get_user)):
+    async def queue(reviewed:bool=False,offset:int=0,uid=Depends(get_user)):
         require_mod(uid)
+        if not 0<=offset<=500:
+            raise HTTPException(400,"Invalid filter")
         async with get_db().acquire() as conn:
-            rows=await conn.fetch("SELECT "+FIELDS+" FROM creator_submissions WHERE status=$1 ORDER BY created_at LIMIT 30","approved" if reviewed else "pending")
-        return {"items":[dict(r) for r in rows]}
+            rows=await conn.fetch("SELECT "+FIELDS+""", (owner_id=$2) AS mine
+                FROM creator_submissions WHERE status=$1 ORDER BY created_at,submission_id LIMIT 31 OFFSET $3""",
+                "approved" if reviewed else "pending",uid,offset)
+        return {"items":[dict(r)|{"can_approve":not r["mine"] and not reviewed,
+                 "can_reject":not r["mine"]} for r in rows[:30]],"has_more":len(rows)>30}
 
     @app.post("/api/moderation/{sid}/review")
     async def review(sid:UUID,body:Review,uid=Depends(get_user)):
@@ -237,6 +245,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
         if not body.approve and not body.reason.strip():
             raise HTTPException(400,"Rejection reason required")
         async with get_db().acquire() as conn, conn.transaction():
+            await lock_user(conn,uid)
             await unfrozen(conn,uid)
             row=await conn.fetchrow("""UPDATE creator_submissions SET status=$2,reason=$3,reviewed_by=$4,reviewed_at=now()
                 WHERE submission_id=$1 AND (status='pending' OR (status='approved' AND $2='rejected')) AND owner_id<>$4 RETURNING """+FIELDS,
@@ -266,8 +275,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
         return dict(row)
 
     @app.get("/api/market")
-    async def market(q:str="",category:str="",uid=Depends(get_user)):
-        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)):
+    async def market(q:str="",category:str="",scope:str="all",offset:int=0,uid=Depends(get_user)):
+        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)) or scope not in ("all","mine","purchased") or not 0<=offset<=500:
             raise HTTPException(400,"Invalid search")
         async with get_db().acquire() as conn:
             rows=await conn.fetch("""SELECT s.submission_id,s.title,s.category,s.published_at,
@@ -277,16 +286,18 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 WHERE s.status='approved' AND (s.owner_id=$1 OR (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4))
                 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                 AND ($2='' OR strpos(lower(s.title),lower($2))>0) AND ($3='' OR s.category=$3)
-                ORDER BY s.created_at DESC LIMIT 24""",uid,q.strip(),category,payments_open())
+                AND ($5='all' OR ($5='mine' AND s.owner_id=$1) OR ($5='purchased' AND EXISTS(
+                    SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid')))
+                ORDER BY s.created_at DESC,s.submission_id DESC LIMIT 25 OFFSET $6""",uid,q.strip(),category,payments_open(),scope,offset)
             price=await conn.fetchval("SELECT price_xtr FROM products WHERE product_code='market_sticker_49' AND is_active")
-        return {"items":[dict(r)|{"price_xtr":price} for r in rows],"payments_enabled":payments_open() and price is not None}
+        return {"items":[dict(r)|{"price_xtr":price} for r in rows[:24]],"payments_enabled":payments_open() and price is not None,"has_more":len(rows)>24,"offset":offset}
 
     @app.get("/api/market/{sid}/image")
     async def preview(sid:UUID,uid=Depends(get_user)):
         async with get_db().acquire() as conn:
             png=await conn.fetchval("""SELECT a.preview_png FROM creator_submissions s JOIN assets a USING(asset_id)
                 JOIN users u ON u.telegram_id=s.owner_id WHERE s.submission_id=$1
-                AND (s.owner_id=$2 OR $3 OR (s.status='approved' AND ((NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid))
+                AND (s.owner_id=$2 OR $3 OR (s.status='approved' AND ((NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4)) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid),payments_open())
         if not png:
             raise HTTPException(404,"Artwork not found")
         return Response(bytes(png),media_type="image/png")
@@ -316,6 +327,19 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 WHERE e.week_start=$1::date-7 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 3""",w)
         return {"week":w,"theme":THEMES[((w-date(2026,1,5)).days//7)%len(THEMES)],"ends":w+timedelta(days=7),
                 "items":[dict(r) for r in rows],"voted":voted,"joined":bool(joined),"previous":[dict(r) for r in leaders]}
+
+    @app.get("/api/contests/{entry_id}/image")
+    async def contest_image(entry_id:UUID,uid=Depends(get_user)):
+        async with get_db().acquire() as conn:
+            w=await week(conn)
+            png=await conn.fetchval("""SELECT a.preview_png FROM contest_entries e
+                JOIN creator_submissions s USING(submission_id) JOIN assets a USING(asset_id)
+                JOIN users u ON u.telegram_id=e.owner_id WHERE e.entry_id=$1 AND e.week_start=$2
+                AND s.status='approved' AND NOT u.is_frozen
+                AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id)""",entry_id,w)
+        if png is None:
+            raise HTTPException(404,"Artwork not found")
+        return Response(bytes(png),media_type="image/png")
 
     @app.post("/api/contests/enter")
     async def enter(body:Entry,uid=Depends(get_user)):

@@ -114,6 +114,15 @@ CREATE TABLE IF NOT EXISTS image_attempts (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_image_attempts_created ON image_attempts(created_at);
+-- v2.9.3: recover personal quota after an interrupted provider request.
+-- Existing attempts remain completed for budget accounting; no old quota is refunded.
+ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS owner_id bigint REFERENCES users(telegram_id);
+ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS quota_kind text CHECK(quota_kind IN ('text','photo'));
+ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS quota_day date;
+ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'completed'
+    CHECK(state IN ('running','completed','failed','abandoned'));
+CREATE INDEX IF NOT EXISTS idx_image_attempts_running ON image_attempts(owner_id,created_at) WHERE state='running';
+
 
 -- Community beta. All rewards are non-cash; no Stars or AI requests.
 CREATE TABLE IF NOT EXISTS guilds (

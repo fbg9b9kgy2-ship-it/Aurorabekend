@@ -86,6 +86,8 @@ def test_payment_and_refund(monkeypatch):
         inv=c.post("/api/billing/create-invoice",json={"product_code":"bundle_5_hd"},headers=auth)
         assert inv.status_code==200,inv.text
         boid=inv.json()["order_id"]
+        again=c.post("/api/billing/create-invoice",json={"product_code":"bundle_5_hd"},headers=auth)
+        assert again.status_code==200 and again.json()["order_id"]==boid
         q={"id":"bundle","from":{"id":123},"currency":"XTR","total_amount":149,"invoice_payload":boid}
         c.post("/api/tg/webhook",json={"update_id":5,"pre_checkout_query":q},headers=wh)
         assert calls[-1][1]["ok"] is True

@@ -88,3 +88,26 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
         c.portal.call(age_photo_quota)
         assert me(a)["user"]["photo_quota_left"]==1 and me(a)["user"]["free_quota_left"]==0
         assert c.post("/api/studio/edit",content=iter([b'x'*800000,b'y'*800000]),headers=a).status_code==413
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_interrupted_job_restores_only_personal_quota_once(monkeypatch):
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    with TestClient(main.app) as c:
+        session=c.post("/api/auth/session",json={"init_data":signed_init(uid=88750)})
+        assert session.status_code==200,session.text
+        auth={"Authorization":"Bearer "+session.json()["access_token"]}
+        async def interrupted():
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET free_quota_left=0,photo_quota_left=0 WHERE telegram_id=88750")
+                await conn.execute("""INSERT INTO image_attempts(owner_id,quota_kind,quota_day,state,created_at)
+                    VALUES(88750,'photo',(now() AT TIME ZONE 'UTC')::date,'running',now()-interval '4 minutes'),
+                    (88750,'text',(now() AT TIME ZONE 'UTC')::date,'running',now()-interval '4 minutes')""")
+        c.portal.call(interrupted)
+        for _ in range(2):
+            r=c.get("/api/me",headers=auth)
+            assert r.status_code==200,r.text
+            assert r.json()["user"]["free_quota_left"]==1 and r.json()["user"]["photo_quota_left"]==1
+        async def counted():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT count(*) FROM image_attempts WHERE owner_id=88750 AND state='abandoned'")
+        assert c.portal.call(counted)==2
