@@ -119,10 +119,10 @@ async def health():
 
 @app.post("/api/auth/session")
 async def create_session(body: SessionRequest):
-    await enforce_sliding_window(cache, 0, 120, 60, "auth-global")
     auth = verify_init_data(body.init_data, settings.bot_token, settings.init_data_max_age_seconds)
     tg = auth["user"]
     uid = tg["id"]
+    await enforce_sliding_window(cache, uid, 12, 60, "auth-user")
     replay_key = "init:" + auth["hash"]
     if not await cache.set(replay_key, "1", nx=True, ex=settings.init_data_max_age_seconds+30):
         raise HTTPException(409, "Telegram initData already redeemed; reopen Aura")
