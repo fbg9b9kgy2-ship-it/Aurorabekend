@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 from app.security import verify_init_data,verify_ads_s2s_signature
 from app.images import prepare_sticker
-from PIL import Image
+from PIL import Image, ImageChops
 from io import BytesIO
 
 TOKEN="test-bot-token"
@@ -50,5 +50,7 @@ def test_watermark_is_baked_into_png():
     c=Image.open(BytesIO(clean))
     p=Image.open(BytesIO(preview))
     assert c.size==p.size==(512,512)
-    assert c.getpixel((40,110))!=p.getpixel((40,110))
+    assert c.getpixel((40,110))==p.getpixel((40,110))
+    bbox=ImageChops.difference(c.convert("RGB"),p.convert("RGB")).getbbox()
+    assert bbox and bbox[0]>400 and bbox[1]>450
     assert clean!=preview

@@ -46,6 +46,8 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(*) FROM image_attempts")
+            await conn.fetchval("SELECT count(*) FROM guilds")
+            await conn.fetchval("SELECT count(*) FROM drop_catalog")
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
                 raise RuntimeError("Aura schema needs migration")
         await cache.ping()
@@ -55,7 +57,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.6.1-staging", lifespan=lifespan)
+app = FastAPI(title="Aura TMA Backend", version="2.7.0-staging", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
 
@@ -598,3 +600,8 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
            VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,body.question,answer,escalated,"escalated" if escalated else "open")
     return {"ticket_id":ticket,"answer":answer,"escalated":escalated,
             "status":"escalated" if escalated else "open"}
+
+
+from app.community import install as install_community
+install_community(app, get_user, lambda:db, lambda:cache, lock_user,
+                  lambda uid,webp:send_sticker_to_chat(uid,webp))

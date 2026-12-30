@@ -99,3 +99,55 @@ CREATE TABLE IF NOT EXISTS image_attempts (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_image_attempts_created ON image_attempts(created_at);
+
+-- Community beta. All rewards are non-cash; no Stars or AI requests.
+CREATE TABLE IF NOT EXISTS guilds (
+  guild_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id bigint NOT NULL UNIQUE REFERENCES users(telegram_id),
+  name text NOT NULL CHECK(char_length(name) BETWEEN 3 AND 24),
+  invite_code text NOT NULL UNIQUE CHECK(invite_code ~ '^[0-9a-f]{12}$'),
+  xp integer NOT NULL DEFAULT 0 CHECK(xp >= 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_guild_name ON guilds(lower(name));
+CREATE TABLE IF NOT EXISTS guild_members (
+  user_id bigint PRIMARY KEY REFERENCES users(telegram_id),
+  guild_id uuid NOT NULL REFERENCES guilds(guild_id),
+  joined_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_guild_members_guild ON guild_members(guild_id);
+CREATE TABLE IF NOT EXISTS guild_raid_contributions (
+  user_id bigint NOT NULL REFERENCES users(telegram_id),
+  guild_id uuid NOT NULL REFERENCES guilds(guild_id),
+  raid_date date NOT NULL,
+  PRIMARY KEY(user_id,raid_date)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_raid_daily ON guild_raid_contributions(guild_id,raid_date);
+CREATE TABLE IF NOT EXISTS guild_raid_wins (
+  guild_id uuid NOT NULL REFERENCES guilds(guild_id),
+  raid_date date NOT NULL,
+  PRIMARY KEY(guild_id,raid_date)
+);
+CREATE TABLE IF NOT EXISTS drop_catalog (
+  code text PRIMARY KEY,
+  title text NOT NULL,
+  description text NOT NULL,
+  quantity integer NOT NULL CHECK(quantity > 0),
+  claimed_count integer NOT NULL DEFAULT 0 CHECK(claimed_count >= 0 AND claimed_count <= quantity),
+  raid_required boolean NOT NULL DEFAULT false
+);
+INSERT INTO drop_catalog(code,title,description,quantity,raid_required) VALUES
+('genesis_crystal','Genesis Crystal','Первый коллекционный стикер Aura.',100,false),
+('raid_guardian','Raid Guardian','Участвуй в успешном рейде гильдии.',100,true)
+ON CONFLICT(code) DO NOTHING;
+CREATE TABLE IF NOT EXISTS drop_claims (
+  user_id bigint NOT NULL REFERENCES users(telegram_id),
+  code text NOT NULL REFERENCES drop_catalog(code),
+  serial integer NOT NULL CHECK(serial > 0),
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(user_id,code), UNIQUE(code,serial)
+);
+
+-- Existing assets receive the subtle corner mark once during migration.
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS preview_version integer NOT NULL DEFAULT 1;
+ALTER TABLE assets ALTER COLUMN preview_version SET DEFAULT 2;

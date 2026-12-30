@@ -36,3 +36,10 @@ POST /api/studio/rewarded-start, POST /api/ads/s2s-callback, POST /api/studio/re
 
 ## Проверки
 `python -m pytest -q` выполняет unit-тесты. Интеграционный тест требует чистые PostgreSQL/Redis и AURA_INTEGRATION=1 после `python -m app.migrate`. В тесте Bot API и генератор замокированы — реальных денег не списывает.
+
+### v2.7 — community beta (staging)
+- Free guild creation, code-based membership (one guild/user, 50 members/guild, 1000 guilds total). Members may leave; owners cannot transfer/disband yet.
+- UTC daily raids: one contribution/user/day across guilds; three participants complete the raid. XP is cosmetic, not convertible to Stars.
+- Two original pre-rendered collectible sticker drops, 100 editions each. Genesis Crystal is free; Raid Guardian requires participation in a completed raid. Edition ownership and stock are persisted and atomically allocated. Preview artwork is visible to authenticated users; claimed stickers can be sent to the user's own bot chat.
+- No paid AI calls, paid broadcasts, extra services or Stars purchases for community features. No change to image generation limits. Existing preview PNGs are migrated to the small corner watermark using stored originals.
+- Production, payments, paid guild boosts, real subscriptions, sponsorships and B2B remain out of scope for this beta.

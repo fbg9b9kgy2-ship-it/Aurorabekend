@@ -22,8 +22,16 @@ def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
     canvas.alpha_composite(art, ((512-art.width)//2, (512-art.height)//2))
     clean = io.BytesIO()
     canvas.save(clean, format="PNG")
+    clean_png = clean.getvalue()
+    return clean_png, watermark_png(clean_png)
+
+def watermark_png(clean_png: bytes) -> bytes:
+    """Apply the current subtle mark to existing clean artwork, without generation."""
+    with Image.open(io.BytesIO(clean_png)) as source:
+        if source.size != (512, 512):
+            raise ValueError("Unexpected sticker size")
+        preview = source.convert("RGBA")
     # Bake the mark into the actual preview instead of a client-side overlay.
-    preview = canvas.copy()
     overlay = Image.new("RGBA", preview.size)
     draw = ImageDraw.Draw(overlay)
     font = ImageFont.load_default(size=22)
@@ -36,7 +44,7 @@ def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
     preview = Image.alpha_composite(preview, overlay)
     marked = io.BytesIO()
     preview.save(marked, format="PNG")
-    return clean.getvalue(), marked.getvalue()
+    return marked.getvalue()
 
 async def generate_image(preset, prompt):
     if not settings.image_generation_enabled or not settings.cloudflare_account_id or not settings.cloudflare_api_token:

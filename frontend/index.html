@@ -274,9 +274,10 @@
     .sup-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
     .sup-chip { white-space: nowrap; font-size: 10px; font-weight: 600; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #e2e8f0; cursor: pointer; }
   
+.community-card{display:flex;flex-direction:column;gap:12px}.community-card input{width:100%;border-radius:12px;border:1px solid var(--border);background:#0c0f16;color:var(--text);padding:12px;font:inherit;font-size:16px}.invite-code{font-size:17px;letter-spacing:1px;user-select:all;color:#c4b5fd}.guild-name{overflow-wrap:anywhere}.owned{color:#a7f3d0;font-size:13px;font-weight:700}.drop-art{height:180px;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse,#39206b,transparent 70%);border-radius:14px}.drop-art img{width:170px;height:170px;object-fit:contain}.rank{border-top:1px solid var(--border);padding-top:9px;overflow-wrap:anywhere}
 button:disabled{opacity:.5;cursor:not-allowed}
 [hidden]{display:none!important}.status{background:#211e34;color:#ddd6fe;padding:10px 14px;font-size:12px;line-height:1.4;border-bottom:1px solid var(--border)}.sheet{max-height:85vh;overflow:auto}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.6.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.7 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -288,7 +289,7 @@ const presets = [
   ['crypto_gift','💎','Подарок','Светящийся кристалл удачи для чата']
 ];
 const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
-  prompt:presets[0][3],busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null};
+  prompt:presets[0][3],busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null,community:null,communityLoading:false,communityBusy:false,communityError:"",dropUrls:new Map()};
 const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 function notice(msg) {
@@ -307,12 +308,22 @@ async function api(path, data, binary=false){
   try{
     res=await fetch(API_BASE+path,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
   }catch{throw new Error('Сервер недоступен. Повторите позже.');}
-  if(res.status===401){state.token='';state.user=null;sessionStorage.removeItem('aura_session');render();throw new Error('Сессия истекла. Откройте Aura заново.');}
+  if(res.status===401){state.token='';state.user=null;state.community=null;sessionStorage.removeItem('aura_session');render();throw new Error('Сессия истекла. Откройте Aura заново.');}
   if(!res.ok){let d={};try{d=await res.json()}catch{}const ru={
     'Staging generation budget exhausted':'Лимит тестовой генерации исчерпан. Стикеры в галерее доступны.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
-    'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.'
+     'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.',
+    'Already in a guild':'Вы уже состоите в гильдии.',
+    'Guild name already taken':'Название уже занято.',
+    'Guild name must be 3–24 letters, digits, spaces, _ or -':'Название: 3–24 буквы, цифры, пробел, _ или -.',
+    'Invite not found':'Приглашение не найдено.',
+    'Guild is full':'Гильдия заполнена.',
+    'Already contributed today':'Вы уже внесли вклад сегодня.',
+    'Complete a raid first':'Сначала завершите рейд.',
+    'Drop sold out':'Тираж исчерпан.',
+    'Claim this drop first':'Сначала получите этот стикер.',
+    'Account frozen or missing':'Аккаунт ограничен. Обратитесь в поддержку.' 
   };throw new Error(typeof d.detail==='string'?(ru[d.detail]||d.detail):'Ошибка сервера');}
   return binary?res.blob():res.json();
 }
@@ -392,12 +403,68 @@ function studio(){
 function profile(){
   return '<div class="card"><div class="title-md">'+h(state.user?.username?'@'+state.user.username:'Профиль Aura')+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен. Обратитесь в поддержку.':state.user?'Выполнен вход через Telegram':'Откройте Aura в Telegram')+'</div><div class="grid2" style="margin-top:10px"><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD-кредиты</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">Квота сегодня</div></div></div></div><div class="card"><div class="title-md">Подписки, рефералы и B2B</div><div class="muted">Ещё не подключены. Реальные покупки недоступны.</div></div><button id="support" class="btn btn-ghost">Поддержка</button>';
 }
-function coming(){
-  return '<div class="card"><div class="title-md">'+(state.tab==='drops'?'Дропы':'Рейды и гильдии')+'</div><div class="muted">Раздел пока не подключён. Покупки и награды недоступны.</div></div>';
+function communityScreen(){
+  if(!state.token)return '<div class="card">Откройте Aura через меню тестового бота @AuraIA261bot.</div>';
+  if(!state.community)return '<div class="card"><div class="title-md">'+(state.tab==='drops'?'Дропы':'Гильдии и рейды')+'</div><p class="muted">'+h(state.communityError||'Загрузка…')+'</p><button id="communityRefresh" class="btn btn-ghost">Обновить</button></div>';
+  const c=state.community,g=c.guild,disabled=state.communityBusy?'disabled':'';
+  if(state.tab==='drops'){
+    return '<div class="card"><div class="title-md">Коллекция Aura</div><div class="muted">Лимитированные бесплатные стикеры. Номер экземпляра закрепляется за вашим аккаунтом.</div></div>'+
+      c.drops.map(d=>{
+        const code=h(d.code);
+        let action=d.serial!=null?'<button class="btn btn-sky" data-drop-send="'+code+'" '+disabled+'>В чат с Aura</button>':d.remaining===0?'<button disabled class="btn btn-ghost">Тираж исчерпан</button>':!d.eligible?'<button class="btn btn-ghost" disabled>Завершите рейд</button>':'<button class="btn btn-primary" data-drop-claim="'+code+'" '+disabled+'>Забрать бесплатно</button>';
+        return '<div class="card community-card"><div class="drop-art"><img data-drop-image="'+code+'" alt="'+h(d.title)+'" hidden></div><div class="row-between"><div class="title-md">'+h(d.title)+'</div><span class="muted">'+h(d.remaining)+' / '+h(d.quantity)+'</span></div><div class="muted">'+h(d.description)+'</div><div class="bar"><div class="bar-fill" style="width:'+Math.round(100*(d.quantity-d.remaining)/d.quantity)+'%"></div></div>'+(d.serial!=null?'<div class="owned">Ваш экземпляр №'+h(d.serial)+'</div>':'')+action+'</div>';
+      }).join('')+'<button class="btn btn-ghost" id="communityRefresh">Обновить коллекцию</button>';
+  }
+  const roster=g?'<div class="card community-card"><div class="row-between"><div><div class="title-xs">Ваша гильдия</div><div class="title-md guild-name">'+h(g.name)+'</div></div><span class="owned">'+h(g.xp)+' XP</span></div><div class="grid2"><div class="stat"><div class="stat-val">'+h(g.member_count)+' / '+h(g.max_members)+'</div><div class="stat-lbl">Участники</div></div><div class="stat"><div class="stat-val">'+h(g.wins)+'</div><div class="stat-lbl">Победы в рейдах</div></div></div><div class="muted">Приглашайте друзей по коду</div><div class="row-between"><code class="invite-code">'+h(g.invite_code)+'</code><button class="btn btn-ghost" id="copyInvite">Копировать</button></div>'+(!g.is_owner?'<button id="leaveGuild" class="btn btn-ghost" '+disabled+'>Выйти из гильдии</button>':'')+'</div>':
+  '<div class="card community-card"><div class="title-md">Создайте свою гильдию</div><div class="muted">Объединяйтесь с друзьями, проходите ежедневные рейды и поднимайтесь в рейтинге.</div><label class="muted" for="guildName">Название</label><input id="guildName" maxlength="24" placeholder="3–24 символа" value="'+h(state.guildName||'')+'"><button id="createGuild" class="btn btn-primary" '+disabled+'>Создать бесплатно</button><label class="muted" for="inviteCode">Есть код друга?</label><input id="inviteCode" maxlength="12" autocapitalize="none" placeholder="Код приглашения" value="'+h(state.inviteCode||'')+'"><button id="joinGuild" class="btn btn-ghost" '+disabled+'>Вступить</button></div>';
+  const raid=g?'<div class="card community-card"><div class="row-between"><div><div class="title-xs">Ежедневный рейд</div><div class="title-md">'+(g.raid.completed?'Рейд завершён!':'Заряд гильдии')+'</div></div><strong>'+h(g.raid.count)+' / '+h(g.raid.goal)+'</strong></div><div class="bar"><div class="bar-fill" style="width:'+Math.min(100,Math.round(100*g.raid.count/g.raid.goal))+'%"></div></div><div class="muted">Три участника — победа. Каждый вклад +10 XP, победа +30 XP. Участники успешного рейда могут забрать Raid Guardian в дропах. Обновление в 00:00 UTC.</div><button id="raidContribute" class="btn btn-primary" '+(g.raid.contributed_today||state.communityBusy?'disabled':'')+'>'+(g.raid.contributed_today?'Вклад за сегодня внесён ✓':'Внести заряд')+'</button></div>':'';
+  return roster+raid+'<div class="card community-card"><div class="row-between"><div class="title-md">Рейтинг гильдий</div><button class="btn btn-sm btn-ghost" id="communityRefresh">Обновить</button></div>'+
+    (c.leaderboard.length?c.leaderboard.map((r,i)=>'<div class="row-between rank"><span><strong>'+h(i+1)+'. '+h(r.name)+'</strong><span class="muted"> · '+h(r.members)+' уч.</span></span><strong>'+h(r.xp)+' XP</strong></div>').join(''):'<div class="muted">Пока нет гильдий. Создайте первую!</div>')+'</div>';
+}
+async function loadCommunity(){
+  if(!state.token||state.communityLoading)return;
+  state.communityLoading=true;state.communityError='';
+  try{state.community=await api('/api/community');}
+  catch(e){state.communityError=e.message;if(state.community)notice(e.message);}
+  finally{state.communityLoading=false;if(['raids','drops'].includes(state.tab))render();}
+}
+async function communityAction(path,data,message){
+  if(state.communityBusy)return;
+  state.communityBusy=true;render();
+  try{
+    const r=await api(path,data??{});
+    notice(message+(r.serial?' · №'+r.serial:''));
+    state.guildName='';state.inviteCode='';
+    await loadCommunity();
+  }catch(e){notice(e.message);}
+  finally{state.communityBusy=false;render();}
+}
+function bindCommunity(){
+  button('communityRefresh',loadCommunity);
+  if($('guildName'))$('guildName').oninput=e=>state.guildName=e.target.value;
+  if($('inviteCode'))$('inviteCode').oninput=e=>state.inviteCode=e.target.value;
+  button('createGuild',()=>{const name=(state.guildName||'').trim();if(name.length<3){notice('Введите название (3–24 символа)');return;}communityAction('/api/guilds/create',{name},'Гильдия создана ✓');});
+  button('joinGuild',()=>{const code=(state.inviteCode||'').trim().toLowerCase();if(!/^[a-f0-9]{12}$/.test(code)){notice('Введите код из 12 символов');return;}communityAction('/api/guilds/join',{code},'Вы в гильдии ✓');});
+  button('copyInvite',async()=>{const code=state.community?.guild?.invite_code;if(!code)return;try{await navigator.clipboard.writeText(code);notice('Код скопирован');}catch{if(tg?.showAlert)tg.showAlert('Код приглашения: '+code);else notice('Код: '+code);}});
+  button('leaveGuild',()=>{modal('<strong>Выйти из гильдии?</strong><button id="leaveConfirm" class="btn btn-primary">Выйти</button><button id="closeModal" class="btn btn-ghost">Отмена</button>');button('leaveConfirm',()=>{closeModal();communityAction('/api/guilds/leave',{},'Вы вышли из гильдии');});});
+  button('raidContribute',()=>communityAction('/api/raids/contribute',{},'Вклад в рейд принят ✓'));
+  document.querySelectorAll('[data-drop-claim]').forEach(x=>x.onclick=()=>communityAction('/api/drops/'+encodeURIComponent(x.dataset.dropClaim)+'/claim',{},'Стикер получен'));
+  document.querySelectorAll('[data-drop-send]').forEach(x=>x.onclick=()=>communityAction('/api/drops/'+encodeURIComponent(x.dataset.dropSend)+'/send',{},'Стикер отправлен в чат с Aura ✓'));
+  document.querySelectorAll('[data-drop-image]').forEach(async x=>{
+    const code=x.dataset.dropImage;
+    try{
+      if(!state.dropUrls.has(code)){
+        const promise=api('/api/drops/'+encodeURIComponent(code)+'/image',undefined,true).then(blob=>URL.createObjectURL(blob));
+        state.dropUrls.set(code,promise);
+        promise.catch(()=>state.dropUrls.delete(code));
+      }
+      x.src=await state.dropUrls.get(code);x.hidden=false;
+    }catch{}
+  });
 }
 function render(){
   $('creditCount').textContent=state.user?state.user.clean_credits+' HD':'— HD';
-  $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='profile'?profile():coming();
+  $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='profile'?profile():communityScreen();
   $('orderStatus').hidden=!state.order;
   document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===state.tab));
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{state.preset=x.dataset.preset;state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
@@ -424,6 +491,7 @@ function render(){
   button('bundle5',()=>offer('bundle_5_hd','5 HD-кредитов',149));
   button('bundle15',()=>offer('pack_15_hd','15 HD-кредитов',399));
   button('support',openSupport);
+  if(['drops','raids'].includes(state.tab))bindCommunity();
 }
 function openSupport(){
   modal('<div class="row-between"><strong>Поддержка Aura</strong><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="sup-list">'+state.messages.map(m=>'<div class="sup-msg '+(m.me?'sup-me':'sup-ai')+'">'+h(m.text)+'</div>').join('')+'</div><textarea id="question" maxlength="600" rows="3" placeholder="Опишите проблему"></textarea><button class="btn btn-primary" id="ask">Отправить</button><div class="muted">Справочная база и запись обращений. Операторская обработка пока не подключена.</div>');
@@ -441,10 +509,10 @@ async function boot(){
       const session=await api('/api/auth/session',{init_data:tg.initData});
       state.token=session.access_token;sessionStorage.setItem('aura_session',state.token);
     }
-    await refresh();banner('');if(state.order)pollOrder(5);
+    await refresh();banner('');if(['drops','raids'].includes(state.tab))loadCommunity();if(state.order)pollOrder(5);
   }catch(e){banner(e.message);}
 }
-document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{state.tab=x.dataset.tab;render();});
+document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{state.tab=x.dataset.tab;render();if(['drops','raids'].includes(state.tab))loadCommunity();});
 button('topSupport',openSupport);button('checkOrder',()=>pollOrder());$('modal').onclick=e=>{if(e.target.id==='modal')closeModal();};
 boot();
 </script></body></html>
