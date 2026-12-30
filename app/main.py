@@ -15,6 +15,7 @@ import asyncpg
 import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
@@ -57,7 +58,8 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.7.0-staging", lifespan=lifespan)
+app = FastAPI(title="Aura TMA Backend", version="2.7.1-staging", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
 
@@ -96,12 +98,20 @@ class BoundPostBody:
 
 app.add_middleware(BoundPostBody)
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
 @app.middleware("http")
 async def headers(request, call_next):
     res = await call_next(request)
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["Referrer-Policy"] = "no-referrer"
     res.headers["Cache-Control"] = "no-store"
+    if request.url.path == "/preview":
+        res.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self' https://telegram.org 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://telegram.org; "
+            "base-uri 'none'; object-src 'none'; form-action 'none'")
     return res
 
 async def lock_user(conn, uid):
@@ -127,6 +137,7 @@ async def get_user(authorization: str = Header(default="")):
     uid = await cache.get(token_key(authorization[7:]))
     if not uid:
         raise HTTPException(401, "Session expired; reopen Aura")
+    await enforce_sliding_window(cache, int(uid), 120, 60, "authenticated-api")
     return int(uid)
 
 class SessionRequest(BaseModel):
@@ -159,6 +170,7 @@ async def create_session(body: SessionRequest, request: Request):
         if exc.status_code == 401:
             # Only invalid signatures consume this per-peer bucket, not legitimate VIPs.
             peer = request.client.host if request.client else "unknown"
+            await enforce_sliding_window(cache, 0, 300, 60, "auth-invalid-global")
             await enforce_sliding_window(cache, hashlib.sha256(peer.encode()).hexdigest(), 30, 60, "auth-invalid")
         raise
     tg = auth["user"]
@@ -172,6 +184,9 @@ async def create_session(body: SessionRequest, request: Request):
             async with conn.transaction():
                 # Referral binding only on initial registration; serialize graph edits.
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('aura_ref_graph'))")
+                if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1", uid):
+                    if await conn.fetchval("SELECT count(*) FROM users") >= 1000:
+                        raise HTTPException(429, "Beta registration capacity reached")
                 ref = None
                 match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or "")
                 if match and int(match[1]) != uid:
@@ -189,7 +204,7 @@ async def create_session(body: SessionRequest, request: Request):
             "features":features()}
 
 def features():
-    return {"generation":bool(settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token),
+    return {"generation":bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip()),
             "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token)}
 
@@ -363,6 +378,8 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
     if (body.product_code=="remove_watermark_35") != (body.asset_id is not None):
         raise HTTPException(400,"An asset is required only for watermark removal")
     await enforce_sliding_window(cache,uid,5,60,"invoice")
+    await enforce_sliding_window(cache,uid,10,86400,"invoice-daily")
+    await enforce_sliding_window(cache,0,100,3600,"invoice-global")
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
@@ -525,7 +542,12 @@ async def refunded_payment(update_id,msg):
 async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=Header(default="")):
     if not settings.telegram_webhook_secret or not hmac.compare_digest(x_telegram_bot_api_secret_token.encode(),settings.telegram_webhook_secret.encode()):
         raise HTTPException(403,"Invalid webhook secret")
-    update=await request.json()
+    try:
+        update=await request.json()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid webhook payload") from None
+    if not isinstance(update, dict):
+        raise HTTPException(400, "Invalid webhook payload")
     if "pre_checkout_query" in update:
         await pre_checkout(update["pre_checkout_query"])
     else:
@@ -534,9 +556,15 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
             await successful_payment(int(update["update_id"]),msg)
         elif "refunded_payment" in msg:
             await refunded_payment(int(update["update_id"]),msg)
-        elif msg.get("text","").split(" ")[0] in ("/paysupport","/support"):
-            await tg_call("sendMessage",{"chat_id":msg["chat"]["id"],
-                "text":"Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли."})
+        elif msg.get("chat", {}).get("type") == "private":
+            command = str(msg.get("text") or "").split(" ")[0].split("@")[0]
+            if command in ("/start", "/paysupport", "/support"):
+                uid = int(msg["chat"]["id"])
+                await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
+                await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
+                message = ("Добро пожаловать в Aura! Откройте приложение кнопкой Aura в меню бота." if command == "/start" else
+                    "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
+                await tg_call("sendMessage", {"chat_id": uid, "text": message})
     return {"ok":True}
 
 @app.post("/api/studio/rewarded-start")
@@ -592,12 +620,17 @@ class SupportRequest(BaseModel):
 async def support(body:SupportRequest,uid=Depends(get_user)):
     await enforce_sliding_window(cache,uid,8,60,"sup")
     await enforce_sliding_window(cache,uid,30,86400,"sup-daily")
+    await enforce_sliding_window(cache,0,300,86400,"sup-global")
     from app.support_kb import answer_from_kb
     answer,suggest=answer_from_kb(body.question)
     escalated=body.escalate or suggest
     async with db.acquire() as conn:
-        ticket=await conn.fetchval("""INSERT INTO support_tickets(user_id,question,ai_answer,escalated,status)
-           VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,body.question,answer,escalated,"escalated" if escalated else "open")
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(61428,1)")
+            if await conn.fetchval("SELECT count(*) FROM support_tickets") >= 5000:
+                raise HTTPException(503, "Beta support capacity reached")
+            ticket=await conn.fetchval("""INSERT INTO support_tickets(user_id,question,ai_answer,escalated,status)
+               VALUES($1,$2,$3,$4,$5) RETURNING ticket_id""",uid,body.question,answer,escalated,"escalated" if escalated else "open")
     return {"ticket_id":ticket,"answer":answer,"escalated":escalated,
             "status":"escalated" if escalated else "open"}
 
