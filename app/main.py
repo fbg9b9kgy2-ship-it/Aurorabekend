@@ -50,6 +50,7 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(state) FROM image_attempts")
+            await conn.fetchval("SELECT count(*) FROM market_favorites")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
@@ -65,7 +66,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.9.3-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.10.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -218,7 +219,7 @@ async def create_session(body: SessionRequest, request: Request):
                     if await conn.fetchval("SELECT count(*) FROM users") >= 1000:
                         raise HTTPException(429, "Beta registration capacity reached")
                 ref = None
-                match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or "")
+                match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or (await cache.get(f"aura:referral:{uid}")) or "")
                 if match and int(match[1]) != uid:
                     ref = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1", int(match[1]))
                 await lock_user(conn,uid)
@@ -704,6 +705,13 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 uid = int(msg["chat"]["id"])
                 await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
                 await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
+                if command=="/start":
+                    parts=str(msg.get("text") or "").split()
+                    match=re.fullmatch(r"ref_(\d{1,16})",parts[1]) if len(parts)==2 else None
+                    if match and int(match[1])!=uid:
+                        async with db.acquire() as conn:
+                            if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid) and await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",int(match[1])):
+                                await cache.set(f"aura:referral:{uid}",parts[1],nx=True,ex=86400*7)
                 message = ("Добро пожаловать в Aura! Откройте приложение кнопкой Aura в меню бота." if command == "/start" else
                     "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
                 await tg_call("sendMessage", {"chat_id": uid, "text": message})
@@ -783,7 +791,7 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
 @app.get("/api/support/history")
 async def support_history(uid=Depends(get_user)):
     async with db.acquire() as conn:
-        rows=await conn.fetch("""SELECT ticket_id,question,ai_answer,status,created_at FROM support_tickets
+        rows=await conn.fetch("""SELECT ticket_id,question,ai_answer,status,created_at,operator_reply,responded_at FROM support_tickets
             WHERE user_id=$1 ORDER BY created_at DESC,ticket_id DESC LIMIT 30""",uid)
     return {"items":[dict(row) for row in rows]}
 
@@ -798,3 +806,6 @@ from app.market import install as install_market, current_pass, record_sale
 install_market(app, get_user, lambda:db, lambda:cache, lock_user)
 
 install_admin(app,get_user,lambda:db,lambda:cache,lock_user)
+
+from app.engagement import install as install_engagement
+install_engagement(app,get_user,lambda:db,lambda:cache,lock_user)

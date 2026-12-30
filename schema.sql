@@ -292,3 +292,46 @@ CREATE INDEX IF NOT EXISTS idx_restriction_audit_target ON admin_restriction_aud
 ALTER TABLE creator_submissions DROP CONSTRAINT IF EXISTS creator_submissions_category_check;
 ALTER TABLE creator_submissions ADD CONSTRAINT creator_submissions_category_check
 CHECK(category IN ('animals','memes','anime','fantasy','emotions','gaming','holidays','romance','food','sports','space','nature','retro','pixel','comic','kawaii','typography','abstract','music','work','travel','other'));
+
+-- v2.10: bounded social catalog signals, reusable sticker packs and free activities.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS creator_key uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS uq_user_creator_key ON users(creator_key);
+CREATE TABLE IF NOT EXISTS market_favorites (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,submission_id)
+);
+CREATE INDEX IF NOT EXISTS idx_favorites_submission ON market_favorites(submission_id);
+CREATE TABLE IF NOT EXISTS creator_follows (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), author_id bigint NOT NULL REFERENCES users(telegram_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,author_id), CHECK(user_id<>author_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_author ON creator_follows(author_id);
+CREATE TABLE IF NOT EXISTS market_views (
+  viewer_id bigint NOT NULL REFERENCES users(telegram_id), submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(viewer_id,submission_id)
+);
+CREATE INDEX IF NOT EXISTS idx_views_submission ON market_views(submission_id);
+CREATE TABLE IF NOT EXISTS sticker_packs (
+  pack_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_id bigint NOT NULL REFERENCES users(telegram_id),
+  title text NOT NULL CHECK(char_length(title) BETWEEN 2 AND 60),
+  asset_ids uuid[] NOT NULL CHECK(cardinality(asset_ids) BETWEEN 1 AND 12),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_packs_owner ON sticker_packs(owner_id);
+CREATE TABLE IF NOT EXISTS emoji_game_attempts (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), game_date date NOT NULL, correct boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,game_date)
+);
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS operator_reply text NOT NULL DEFAULT '';
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS responded_at timestamptz;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS responded_by bigint REFERENCES users(telegram_id);
+CREATE TABLE IF NOT EXISTS brand_requests (
+  request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_id bigint NOT NULL REFERENCES users(telegram_id),
+  brand text NOT NULL CHECK(char_length(brand) BETWEEN 2 AND 60),
+  brief text NOT NULL CHECK(char_length(brief) BETWEEN 10 AND 600),
+  kind text NOT NULL CHECK(kind IN ('pack','drop','contest','assistant')),
+  status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewed','declined')),
+  reply text NOT NULL DEFAULT '', reviewed_by bigint REFERENCES users(telegram_id),
+  created_at timestamptz NOT NULL DEFAULT now(), reviewed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_brand_owner ON brand_requests(owner_id);

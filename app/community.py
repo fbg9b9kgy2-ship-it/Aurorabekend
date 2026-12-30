@@ -5,6 +5,7 @@ import re
 import secrets
 import unicodedata
 from functools import lru_cache
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -19,6 +20,9 @@ MAX_GUILDS = 1000
 
 class GuildName(BaseModel):
     name: str = Field(min_length=3, max_length=24)
+
+class Transfer(BaseModel):
+    member_key: UUID
 
 class Invite(BaseModel):
     code: str = Field(min_length=12, max_length=12)
@@ -85,7 +89,7 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
                     count = await conn.fetchval("SELECT count(*) FROM guild_raid_contributions WHERE guild_id=$1 AND raid_date=$2",gid,today)
                     used = bool(await conn.fetchval("SELECT 1 FROM guild_raid_contributions WHERE user_id=$1 AND raid_date=$2",uid,today))
                     wins = await conn.fetchval("SELECT count(*) FROM guild_raid_wins WHERE guild_id=$1",gid)
-                    roster=await conn.fetch("""SELECT coalesce(nullif(u.username,''),'Участник') AS name,
+                    roster=await conn.fetch("""SELECT coalesce(nullif(u.username,''),'Участник') AS name,u.creator_key,
                         (m.user_id=$1) AS mine,(m.user_id=$3) AS is_owner,
                         EXISTS(SELECT 1 FROM guild_raid_contributions c WHERE c.guild_id=$2 AND c.user_id=m.user_id AND c.raid_date=(now() AT TIME ZONE 'UTC')::date) AS contributed
                         FROM guild_members m JOIN users u ON u.telegram_id=m.user_id WHERE m.guild_id=$2
@@ -157,6 +161,24 @@ def install(app, get_user, get_db, get_cache, lock_user, send_sticker):
             code=secrets.token_hex(6)
             await conn.execute("UPDATE guilds SET invite_code=$2 WHERE guild_id=$1",g["guild_id"],code)
         return {"invite_code":code}
+
+    @app.post("/api/guilds/transfer")
+    async def transfer(body:Transfer,uid=Depends(get_user)):
+        await rate(uid,"guild-transfer",3)
+        async with get_db().acquire() as conn,conn.transaction():
+            await active_user(conn,uid)
+            g=await membership(conn,uid)
+            if not g or not g["is_owner"]:
+                raise HTTPException(403,"Only guild owner may transfer")
+            if not await conn.fetchval("SELECT 1 FROM guilds WHERE guild_id=$1 AND owner_id=$2 FOR UPDATE",g["guild_id"],uid):
+                raise HTTPException(409,"Guild owner changed")
+            target=await conn.fetchval("""SELECT u.telegram_id FROM guild_members m JOIN users u ON u.telegram_id=m.user_id
+                WHERE m.guild_id=$1 AND u.creator_key=$2 AND u.telegram_id<>$3 AND NOT u.is_frozen
+                AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=u.telegram_id)""",g["guild_id"],body.member_key,uid)
+            if not target:
+                raise HTTPException(400,"Member unavailable")
+            await conn.execute("UPDATE guilds SET owner_id=$2,invite_code=$3 WHERE guild_id=$1",g["guild_id"],target,secrets.token_hex(6))
+        return {"transferred":True}
 
     @app.post("/api/guilds/leave")
     async def leave(uid=Depends(get_user)):

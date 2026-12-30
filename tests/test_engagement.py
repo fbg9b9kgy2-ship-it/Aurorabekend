@@ -1,0 +1,110 @@
+import os
+import io
+import zipfile
+from datetime import date
+import pytest
+from fastapi.testclient import TestClient
+from app import main
+from app.engagement import PUZZLES
+from tests.test_market import art
+from tests.test_security import signed_init,TOKEN
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_v210_engagement_end_to_end(monkeypatch):
+    for key,value in {"bot_token":TOKEN,"telegram_webhook_secret":"test-v210-secret-123456789012345678","aura_admin_ids":"99801",
+                      "market_moderator_ids":"99801","payments_enabled":False,"market_payments_enabled":False}.items():
+        monkeypatch.setattr(main.settings,key,value)
+    async def fake_tg(*args,**kwargs):return True
+    monkeypatch.setattr(main,"tg_call",fake_tg)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        def get(path,h):
+            r=c.get(path,headers=h);assert r.status_code==200,r.text;return r.json()
+        def post(path,h,d=None):return c.post(path,headers=h,json=d or {})
+        admin,author,buyer=map(auth,[99801,99802,99803])
+        # A real, verified /start webhook binds only a new account, without provider calls.
+        wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
+        w=post("/api/tg/webhook",wh,{"update_id":998100,"message":{"chat":{"type":"private","id":99804},"text":"/start ref_99802"}})
+        assert w.status_code==200,w.text
+        friend=auth(99804)
+        assert get("/api/creator/analytics",author)["referrals"]==1
+        def upload(h,color,shape):
+            r=c.post("/api/studio/drawing",params={"title":"Original work"},headers=h|{"Content-Type":"image/png"},content=art(color,shape))
+            assert r.status_code==200,r.text
+            return r.json()["asset"]["asset_id"]
+        aid=upload(author,"#a8e730","triangle")
+        aid2=upload(author,"#af80c1","square")
+        def approve(aid,title,category):
+            r=post("/api/creator/draft",author,{"asset_id":aid,"title":title,"category":category,"rights_confirmed":True})
+            assert r.status_code==200,r.text
+            sid=r.json()["submission_id"]
+            assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
+            return sid
+        sid=approve(aid,"V210 triangle","abstract")
+        sid2=approve(aid2,"V210 square","abstract")
+        r=get("/api/market?q=V210",buyer)
+        item=next(x for x in r["items"] if x["submission_id"]==sid)
+        assert "perceptual_hash" not in item
+        key=item["creator_key"]
+        assert post(f"/api/market/{sid}/favorite",author,{"enabled":True}).status_code==404
+        for _ in range(2):
+            assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":True}).status_code==200
+            assert post(f"/api/market/{sid}/view",buyer).status_code==200
+        assert post(f"/api/creators/{key}/follow",buyer,{"enabled":True}).status_code==200
+        assert post(f"/api/creators/{key}/follow",author,{"enabled":True}).status_code==404
+        assert get("/api/market?scope=favorite",buyer)["items"][0]["submission_id"]==sid
+        assert {x["submission_id"] for x in get("/api/market?scope=following",buyer)["items"]}=={sid,sid2}
+        assert get("/api/market?q=V210&sort=popular",buyer)["items"][0]["submission_id"]==sid
+        assert get(f"/api/market?author={key}&similar={sid}",buyer)["items"][0]["submission_id"]==sid2
+        stats=get("/api/creator/analytics",author)
+        assert stats["followers"]==1 and next(x for x in stats["items"] if x["submission_id"]==sid)["views"]==1
+        assert next(x for x in stats["items"] if x["submission_id"]==sid)["favorites"]==1
+        assert post("/api/packs",buyer,{"title":"Foreign","asset_ids":[aid]}).status_code==404
+        assert post("/api/packs",author,{"title":"Repeated","asset_ids":[aid,aid]}).status_code==400
+        pack=post("/api/packs",author,{"title":"My pack","asset_ids":[aid,aid2]})
+        assert pack.status_code==200,pack.text
+        pid=pack.json()["pack_id"]
+        assert c.get(f"/api/packs/{pid}/download",headers=buyer).status_code==404
+        blob=c.get(f"/api/packs/{pid}/download",headers=author)
+        assert blob.status_code==200,blob.text[:100] if blob.status_code!=200 else ""
+        with zipfile.ZipFile(io.BytesIO(blob.content)) as z:
+            assert z.namelist()==["aura-01.png","aura-02.png"]
+            assert z.read("aura-01.png")==c.get(f"/api/assets/{aid}/image",headers=author).content
+        assert post(f"/api/packs/{pid}/remove",author).status_code==200
+        assert len(get("/api/assets",author)["assets"])==2
+        game=get("/api/games/emoji",buyer)
+        assert game["solution"] is None
+        answer=PUZZLES[date.fromisoformat(game["day"]).toordinal()%len(PUZZLES)][2]
+        assert post("/api/games/emoji",buyer,{"day":game["day"],"answer":answer}).json()["correct"]
+        assert post("/api/games/emoji",buyer,{"day":game["day"],"answer":answer}).status_code==409
+        assert get("/api/activity",buyer)["stats"]["puzzles"]==1
+        assert get("/api/activity",author)["stats"]["assets"]==2
+        ticket=post("/api/support/ask",buyer,{"question":"Помогите с тестом"}).json()["ticket_id"]
+        assert c.get("/api/admin/support",headers=buyer).status_code==403
+        assert post(f"/api/admin/support/{ticket}/reply",buyer,{"reply":"Not allowed"}).status_code==403
+        assert post(f"/api/admin/support/{ticket}/reply",admin,{"reply":"Ответ администратора"}).status_code==200
+        assert post(f"/api/admin/support/{ticket}/reply",admin,{"reply":"Duplicate"}).status_code==409
+        assert get("/api/support/history",buyer)["items"][0]["operator_reply"]=="Ответ администратора"
+        assert get("/api/support/history",friend)["items"]==[]
+        req=post("/api/brands",author,{"brand":"Test brand","kind":"pack","brief":"Create original brand stickers"})
+        assert req.status_code==200,req.text
+        rid=req.json()["request_id"]
+        assert get("/api/brands",buyer)["items"]==[]
+        assert c.get("/api/admin/brands",headers=author).status_code==403
+        assert post(f"/api/admin/brands/{rid}/review",admin,{"status":"reviewed","reply":"Received for review"}).status_code==200
+        assert get("/api/brands",author)["items"][0]["reply"]=="Received for review"
+        assert c.get("/api/admin/overview",headers=buyer).status_code==403
+        assert get("/api/admin/overview",admin)["users"]>=4
+        assert post("/api/guilds/create",author,{"name":"V210 Crew"}).status_code==200
+        g=get("/api/community",author)["guild"]
+        assert post("/api/guilds/join",buyer,{"code":g["invite_code"]}).status_code==200
+        member=next(x for x in get("/api/community",author)["guild"]["members"] if not x["mine"])
+        assert post("/api/guilds/transfer",buyer,{"member_key":key}).status_code==403
+        assert post("/api/guilds/transfer",author,{"member_key":member["creator_key"]}).status_code==200
+        assert get("/api/community",buyer)["guild"]["is_owner"]
+        assert not get("/api/community",author)["guild"]["is_owner"]
+        assert post("/api/admin/users/99803/restriction",admin,{"mode":"partial","duration_hours":24,"reason":"Test restriction"}).status_code==200
+        assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":False}).status_code==403
