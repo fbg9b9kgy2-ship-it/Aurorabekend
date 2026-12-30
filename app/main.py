@@ -25,7 +25,8 @@ from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sli
 log = logging.getLogger("aura")
 db = None
 cache = None
-DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd"}
+DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd", "creator_pass_7d", "market_sticker_49"}
+MARKET_PRODUCTS = {"creator_pass_7d", "market_sticker_49"}
 # Avoid HTTP client logs containing the Telegram bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -49,6 +50,7 @@ async def lifespan(_: FastAPI):
             await conn.fetchval("SELECT count(*) FROM image_attempts")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
+            await conn.fetchval("SELECT count(*) FROM creator_submissions")
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
                 raise RuntimeError("Aura schema needs migration")
         await cache.ping()
@@ -58,7 +60,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.7.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.8.1-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -71,6 +73,7 @@ class BoundPostBody:
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
+        limit = 1150 * 1024 if scope.get("path") == "/api/studio/drawing" else 65536
         body = bytearray()
         try:
             async with asyncio.timeout(10):
@@ -79,7 +82,7 @@ class BoundPostBody:
                     if message["type"] == "http.disconnect":
                         return
                     chunk = message.get("body", b"")
-                    if len(body) + len(chunk) > 65536:
+                    if len(body) + len(chunk) > limit:
                         return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
                     body.extend(chunk)
                     if not message.get("more_body", False):
@@ -368,6 +371,7 @@ async def tg_call(method,payload,timeout=5):
 class InvoiceRequest(BaseModel):
     product_code: str
     asset_id: UUID|None = None
+    listing_id: UUID|None = None
 
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
@@ -375,6 +379,10 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
         raise HTTPException(503,"Payments not enabled")
     if body.product_code not in DELIVERABLE:
         raise HTTPException(400,"Product not available")
+    if body.product_code in MARKET_PRODUCTS and not settings.market_payments_enabled:
+        raise HTTPException(503,"Marketplace payments disabled")
+    if (body.product_code=="market_sticker_49") != (body.listing_id is not None):
+        raise HTTPException(400,"A listing is required only for marketplace purchases")
     if (body.product_code=="remove_watermark_35") != (body.asset_id is not None):
         raise HTTPException(400,"An asset is required only for watermark removal")
     await enforce_sliding_window(cache,uid,5,60,"invoice")
@@ -398,9 +406,24 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     if previous["status"]=="pending" and previous["invoice_url"]:
                         return {"order_id":str(previous["order_id"]),"invoice_url":previous["invoice_url"],"amount_xtr":previous["expected_xtr"]}
                     raise HTTPException(409,"Payment already pending; check order status")
-            order = await conn.fetchrow("""INSERT INTO orders(user_id,product_code,asset_id,expected_xtr,credits_granted)
-               VALUES($1,$2,$3,$4,$5) RETURNING order_id,expected_xtr""",uid,body.product_code,
-               body.asset_id,product["price_xtr"],product["credits"])
+            if body.product_code == "creator_pass_7d":
+                if await current_pass(conn,uid):
+                    raise HTTPException(409,"Creator Pass already active")
+                await conn.execute("""UPDATE orders SET status='expired' WHERE user_id=$1 AND product_code='creator_pass_7d'
+                    AND status='pending' AND created_at<now()-interval '15 minutes'""",uid)
+                if await conn.fetchval("SELECT 1 FROM orders WHERE user_id=$1 AND product_code='creator_pass_7d' AND status IN ('pending','checkout')",uid):
+                    raise HTTPException(409,"Payment already pending; check order status")
+            if body.listing_id:
+                if not await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                    WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen""",body.listing_id,uid):
+                    raise HTTPException(404,"Listing unavailable")
+                await conn.execute("""UPDATE orders SET status='expired' WHERE listing_id=$1 AND user_id=$2 AND status='pending'
+                    AND created_at<now()-interval '15 minutes'""",body.listing_id,uid)
+                if await conn.fetchval("SELECT 1 FROM orders WHERE listing_id=$1 AND user_id=$2 AND status IN ('pending','checkout','paid')",body.listing_id,uid):
+                    raise HTTPException(409,"Already purchased or payment pending")
+            order = await conn.fetchrow("""INSERT INTO orders(user_id,product_code,asset_id,expected_xtr,credits_granted,listing_id)
+               VALUES($1,$2,$3,$4,$5,$6) RETURNING order_id,expected_xtr""",uid,body.product_code,
+               body.asset_id,product["price_xtr"],product["credits"],body.listing_id)
     try:
         url = await tg_call("createInvoiceLink",{"title":product["title"],"description":"Aura: "+product["title"],
             "payload":str(order["order_id"]),"currency":"XTR","provider_token":"",
@@ -448,7 +471,17 @@ async def pre_checkout(q):
                         await lock_user(conn,payer)
                         row=await conn.fetchrow("""SELECT o.*,u.is_frozen FROM orders o JOIN users u ON u.telegram_id=o.user_id
                             WHERE o.order_id=$1 AND o.user_id=$2 FOR UPDATE OF o""",oid,payer)
-                        if row and not row["is_frozen"] and row["expected_xtr"]==int(q["total_amount"]) and row["product_code"] in DELIVERABLE:
+                        allowed = bool(row)
+                        if row and row["product_code"] in MARKET_PRODUCTS:
+                            allowed = settings.market_payments_enabled
+                            if allowed and row["status"]=="pending":
+                                if row["product_code"]=="creator_pass_7d":
+                                    allowed = not await current_pass(conn,payer)
+                                else:
+                                    allowed = bool(await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                                        WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen""",
+                                        row["listing_id"],payer))
+                        if allowed and row and not row["is_frozen"] and row["expected_xtr"]==int(q["total_amount"]) and row["product_code"] in DELIVERABLE:
                             if row["status"]=="checkout" and row["checkout_query_id"]==q["id"]:
                                 ok=True
                             elif row["status"]=="pending" and await conn.fetchval("SELECT created_at>now()-interval '15 minutes' FROM orders WHERE order_id=$1",oid):
@@ -494,6 +527,11 @@ async def successful_payment(update_id,msg):
                 await conn.execute("""INSERT INTO wallet_ledger(user_id,amount,tx_type,reference_id,idempotency_key)
                    VALUES($1,$2,'purchase',$3,$4)""",payer,credits,str(oid),"pay:"+charge)
             await conn.execute("UPDATE orders SET status='paid',telegram_payment_charge_id=$2,paid_at=now() WHERE order_id=$1",oid,charge)
+            if row["product_code"] == "market_sticker_49":
+                await record_sale(conn,row)
+                return
+            if row["product_code"] == "creator_pass_7d":
+                return
             # Ledger only: no promised payout or pseudo-Stars balance.
             refs=await conn.fetchrow("""SELECT u.referrer_id l1,r.referrer_id l2 FROM users u
                   LEFT JOIN users r ON r.telegram_id=u.referrer_id WHERE u.telegram_id=$1""",payer)
@@ -527,6 +565,8 @@ async def refunded_payment(update_id,msg):
             if rp.get("currency")!="XTR" or int(rp.get("total_amount",0))!=order["expected_xtr"] or rp.get("invoice_payload")!=str(order["order_id"]):
                 raise HTTPException(400,"Refund mismatch")
             await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",order["order_id"])
+            if order["product_code"]=="creator_pass_7d":
+                await conn.execute("UPDATE creator_submissions SET published_at=NULL WHERE publication_order=$1",order["order_id"])
             await conn.execute("UPDATE referral_ledger SET status='cancelled_refund' WHERE source_order_id=$1",order["order_id"])
             if order["asset_id"]:
                 await conn.execute("UPDATE assets SET is_watermarked=true WHERE asset_id=$1",order["asset_id"])
@@ -640,42 +680,6 @@ install_community(app, get_user, lambda:db, lambda:cache, lock_user,
                   lambda uid,webp:send_sticker_to_chat(uid,webp))
 
 
-@app.get("/api/creator/status")
-async def creator_status(uid=Depends(get_user)):
-    # Market is not yet enabled; never simulate sales or grant paid access.
-    return {"active": False, "sales": 0, "earned_xtr": 0, "market_enabled": False,
-            "pass_price_xtr": 99, "pass_days": 7, "publication_limit": 10,
-            "shares_percent": {"platform": 60, "author": 25, "referral": 5, "reserve": 10}}
 
-
-class CreatorDraft(BaseModel):
-    asset_id: UUID
-    title: str = Field(min_length=3,max_length=60)
-    category: str = Field(pattern="^(animals|memes|anime|fantasy|emotions|other)$")
-    rights_confirmed: bool
-
-@app.post("/api/creator/draft")
-async def creator_draft(body: CreatorDraft, uid=Depends(get_user)):
-    # Private preliminary review queue; no publication or payment entitlement.
-    if not body.rights_confirmed or len(body.title.strip()) < 3:
-        raise HTTPException(400,"Confirm rights and enter a title")
-    await enforce_sliding_window(cache,uid,3,86400,"creator-draft")
-    await enforce_sliding_window(cache,0,100,86400,"creator-draft-global")
-    async with db.acquire() as conn:
-        if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
-            raise HTTPException(403,"Account frozen")
-        asset=await conn.fetchrow("SELECT asset_id,clean_png FROM assets WHERE asset_id=$1 AND owner_id=$2",body.asset_id,uid)
-        if not asset or not asset["clean_png"]:
-            raise HTTPException(404,"Asset not found")
-        digest=hashlib.sha256(asset["clean_png"]).hexdigest()
-    key="creator:review:"+str(uid)
-    draft={"asset_id":str(body.asset_id),"title":body.title.strip(),"category":body.category,
-           "digest":digest,"status":"draft","rights_confirmed":True}
-    # Temporary private drafts, bounded to one per account, no extra image storage.
-    await cache.set(key,json.dumps(draft,ensure_ascii=False),ex=604800)
-    return {"status":"draft","expires_in_days":7}
-
-@app.get("/api/creator/draft")
-async def creator_get_draft(uid=Depends(get_user)):
-    raw=await cache.get("creator:review:"+str(uid))
-    return {"draft":json.loads(raw) if raw else None}
+from app.market import install as install_market, current_pass, record_sale
+install_market(app, get_user, lambda:db, lambda:cache, lock_user)

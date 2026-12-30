@@ -21,5 +21,7 @@ class Settings(BaseSettings):
     image_total_limit: int = 300
     payments_enabled: bool = False
     rewarded_enabled: bool = False
+    market_moderator_ids: str = ""
+    market_payments_enabled: bool = False
 
 settings = Settings()

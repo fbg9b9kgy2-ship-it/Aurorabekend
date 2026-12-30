@@ -151,3 +151,75 @@ CREATE TABLE IF NOT EXISTS drop_claims (
 -- Existing assets receive the subtle corner mark once during migration.
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS preview_version integer NOT NULL DEFAULT 1;
 ALTER TABLE assets ALTER COLUMN preview_version SET DEFAULT 2;
+
+-- v2.8: bounded original drawings, durable moderation and creator commerce.
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS drawing_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_drawings_owner_hash ON assets(owner_id,drawing_hash) WHERE drawing_hash IS NOT NULL;
+CREATE TABLE IF NOT EXISTS creator_submissions (
+    submission_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id bigint NOT NULL REFERENCES users(telegram_id),
+    asset_id uuid NOT NULL UNIQUE REFERENCES assets(asset_id),
+    title text NOT NULL CHECK(char_length(title) BETWEEN 3 AND 60),
+    category text NOT NULL CHECK(category IN ('animals','memes','anime','fantasy','emotions','other')),
+    pixel_hash text NOT NULL,
+    perceptual_hash text NOT NULL,
+    similarity_flag boolean NOT NULL DEFAULT false,
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    reason text NOT NULL DEFAULT '',
+    reviewed_by bigint REFERENCES users(telegram_id),
+    reviewed_at timestamptz,
+    publication_order uuid REFERENCES orders(order_id),
+    published_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_creator_pixel_live ON creator_submissions(pixel_hash) WHERE status IN ('pending','approved');
+CREATE INDEX IF NOT EXISTS idx_creator_review ON creator_submissions(status,created_at);
+INSERT INTO products(product_code,title,price_xtr,credits,is_active) VALUES
+('creator_pass_7d','Creator Pass — 7 дней',99,0,true),
+('market_sticker_49','Aura Market — стикер',49,0,true)
+ON CONFLICT(product_code) DO NOTHING;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS listing_id uuid REFERENCES creator_submissions(submission_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_market_buyer_live ON orders(user_id,listing_id)
+WHERE listing_id IS NOT NULL AND status IN ('pending','checkout','paid');
+-- One immutable split per successful order; hundredths of XTR, not withdrawable Stars.
+CREATE TABLE IF NOT EXISTS creator_sales (
+    order_id uuid PRIMARY KEY REFERENCES orders(order_id),
+    listing_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+    author_id bigint NOT NULL REFERENCES users(telegram_id),
+    referral_id bigint REFERENCES users(telegram_id),
+    gross_xtr integer NOT NULL CHECK(gross_xtr>0),
+    author_cents integer NOT NULL CHECK(author_cents>=0),
+    platform_cents integer NOT NULL CHECK(platform_cents>=0),
+    referral_cents integer NOT NULL CHECK(referral_cents>=0),
+    reserve_cents integer NOT NULL CHECK(reserve_cents>=0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    available_at timestamptz NOT NULL DEFAULT now()+interval '25 days',
+    CHECK(author_cents+platform_cents+referral_cents+reserve_cents=gross_xtr*100),
+    CHECK(referral_id IS NOT NULL OR referral_cents=0)
+);
+CREATE INDEX IF NOT EXISTS idx_creator_sales_author ON creator_sales(author_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_creator_sales_referral ON creator_sales(referral_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS contest_entries (
+    entry_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    week_start date NOT NULL,
+    owner_id bigint NOT NULL REFERENCES users(telegram_id),
+    submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(week_start,owner_id), UNIQUE(week_start,submission_id)
+);
+CREATE TABLE IF NOT EXISTS contest_votes (
+    week_start date NOT NULL,
+    voter_id bigint NOT NULL REFERENCES users(telegram_id),
+    entry_id uuid NOT NULL REFERENCES contest_entries(entry_id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(week_start,voter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_contest_votes_entry ON contest_votes(entry_id);
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+    user_id bigint NOT NULL REFERENCES users(telegram_id),
+    quiz_date date NOT NULL,
+    correct boolean NOT NULL,
+    PRIMARY KEY(user_id,quiz_date)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pending_creator_pass ON orders(user_id)
+WHERE product_code='creator_pass_7d' AND status IN ('pending','checkout');
