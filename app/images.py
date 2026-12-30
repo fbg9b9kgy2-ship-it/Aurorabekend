@@ -35,17 +35,25 @@ def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
     return clean.getvalue(), marked.getvalue()
 
 async def generate_image(preset, prompt):
-    if not settings.image_generation_enabled or not settings.openai_api_key or not settings.image_model:
+    if not settings.image_generation_enabled or not settings.cloudflare_account_id or not settings.cloudflare_api_token:
         raise RuntimeError("Image generation not configured")
-    async with httpx.AsyncClient(timeout=120) as client:
-        response = await client.post("https://api.openai.com/v1/images/generations",
-            headers={"Authorization": "Bearer " + settings.openai_api_key},
-            json={"model": settings.image_model,
-                  "prompt": "Create a single original Telegram sticker on a transparent background. "
+    account = settings.cloudflare_account_id
+    if len(account) != 32 or any(c not in "0123456789abcdef" for c in account):
+        raise RuntimeError("Invalid Cloudflare account")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
+        response = await client.post(url,
+            headers={"Authorization": "Bearer " + settings.cloudflare_api_token},
+            json={"prompt": "Single original sticker, bold outline, centered subject, plain background. "
                             + PRESETS[preset] + ". Subject: " + prompt,
-                  "size": "1024x1024", "quality": "low", "background": "transparent",
-                  "output_format": "png", "n": 1})
+                  "steps": 4})
         if not response.is_success:
             raise RuntimeError("Image provider error")
-        raw = base64.b64decode(response.json()["data"][0]["b64_json"], validate=True)
+        result = response.json()
+        if not result.get("success"):
+            raise RuntimeError("Image provider error")
+        encoded = result["result"]["image"]
+        if len(encoded) > 34 * 1024 * 1024:
+            raise ValueError("Image too large")
+        raw = base64.b64decode(encoded, validate=True)
     return await asyncio.to_thread(prepare_sticker, raw)
