@@ -277,7 +277,7 @@
 .community-card{display:flex;flex-direction:column;gap:12px}.community-card input{width:100%;border-radius:12px;border:1px solid var(--border);background:#0c0f16;color:var(--text);padding:12px;font:inherit;font-size:16px}.invite-code{font-size:17px;letter-spacing:1px;user-select:all;color:#c4b5fd}.guild-name{overflow-wrap:anywhere}.owned{color:#a7f3d0;font-size:13px;font-weight:700}.drop-art{height:180px;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse,#39206b,transparent 70%);border-radius:14px}.drop-art img{width:170px;height:170px;object-fit:contain}.rank{border-top:1px solid var(--border);padding-top:9px;overflow-wrap:anywhere}
 button:disabled{opacity:.5;cursor:not-allowed}
 [hidden]{display:none!important}.status{background:#211e34;color:#ddd6fe;padding:10px 14px;font-size:12px;line-height:1.4;border-bottom:1px solid var(--border)}.sheet{max-height:85vh;overflow:auto}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.7.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.7.2 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -403,11 +403,31 @@ async function pollOrder(attempts=15){
     notice('Подтверждение ещё не получено. Проверьте позже.');
   }catch(e){notice(e.message);}finally{polling=false;render();}
 }
+
+function openEditor(){
+  modal('<div class="row-between"><div class="title-md">🎨 Свой стикер</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="muted">Рисуйте пальцем. AI-квота не расходуется. PNG 512×512 с прозрачным фоном.</div><canvas id="drawCanvas" width="512" height="512" style="width:100%;max-width:360px;aspect-ratio:1;display:block;margin:auto;touch-action:none;border-radius:12px;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px"></canvas><div class="row-gap"><label>Цвет <input id="drawColor" type="color" value="#8b5cf6"></label><label>Толщина <input id="drawSize" type="range" min="2" max="64" value="12" style="width:100px"></label></div><div class="row-gap" style="flex-wrap:wrap"><button id="drawBrush" class="btn btn-ghost">Кисть</button><button id="drawErase" class="btn btn-ghost">Ластик</button><button id="drawUndo" class="btn btn-ghost">↶</button><button id="drawRedo" class="btn btn-ghost">↷</button><button id="drawClear" class="btn btn-ghost">Очистить</button></div><div class="row-gap"><input id="drawText" maxlength="60" placeholder="Текст или эмодзи" style="min-width:0;flex:1"><button id="drawAddText" class="btn btn-ghost">Добавить</button></div><button id="drawSave" class="btn btn-primary">Сохранить PNG</button><div class="muted">Рисунок хранится в редакторе до закрытия. Сохраните его перед выходом. Отправка в бот и облачная галерея пока не подключены.</div>');
+  const c=$('drawCanvas'),ctx=c.getContext('2d',{willReadFrequently:true});
+  let erase=false,active=null,last=null,undo=[],redo=[];
+  const snap=()=>ctx.getImageData(0,0,512,512);
+  function checkpoint(){undo.push(snap());if(undo.length>12)undo.shift();redo=[];}
+  function point(e){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*512/r.width,(e.clientY-r.top)*512/r.height];}
+  function stroke(a,b){ctx.globalCompositeOperation=erase?'destination-out':'source-over';ctx.strokeStyle=$('drawColor').value;ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Number($('drawSize').value);ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.beginPath();ctx.arc(b[0],b[1],ctx.lineWidth/2,0,Math.PI*2);ctx.fill();ctx.globalCompositeOperation='source-over';}
+  c.addEventListener('pointerdown',e=>{if(active!==null)return;e.preventDefault();checkpoint();active=e.pointerId;c.setPointerCapture(active);last=point(e);stroke(last,last);});
+  c.addEventListener('pointermove',e=>{if(e.pointerId!==active)return;e.preventDefault();const p=point(e);stroke(last,p);last=p;});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,e=>{if(e.pointerId===active){active=null;last=null;}});
+  button('drawBrush',()=>{erase=false;notice('Кисть');});button('drawErase',()=>{erase=true;notice('Ластик');});
+  button('drawUndo',()=>{if(active===null&&undo.length){redo.push(snap());ctx.putImageData(undo.pop(),0,0);}});
+  button('drawRedo',()=>{if(active===null&&redo.length){undo.push(snap());ctx.putImageData(redo.pop(),0,0);}});
+  button('drawClear',()=>{if(active===null&&confirm('Очистить рисунок?')){checkpoint();ctx.clearRect(0,0,512,512);}});
+  button('drawAddText',()=>{const t=$('drawText').value.trim();if(!t||active!==null)return;checkpoint();ctx.fillStyle=$('drawColor').value;ctx.font='bold '+Math.max(24,Number($('drawSize').value)*2)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,256,256,480);});
+  button('drawSave',()=>{c.toBlob(blob=>{if(!blob)return notice('Не удалось сохранить');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aura-sticker.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('PNG подготовлен');},'image/png');});
+}
+
 function studio(){
   const a=state.assets.find(x=>x.asset_id===state.active);
   const marked=a&&(a.is_watermarked||state.user?.is_frozen);
   const available=state.features.generation&&state.features.generation_available!==false;
-  return '<div class="chat-box chat-dark">'+
+  return '<div class="card"><button id="openEditor" class="btn btn-primary">🎨 Нарисовать свой стикер</button><div class="muted">Бесплатно, без AI-квоты</div></div><div class="chat-box chat-dark">'+
   '<div class="row-between"><span class="muted">Превью стикера</span><span class="muted">'+(a?(marked?'AURA WM':'HD'):'')+'</span></div>'+
   '<div class="bubble-in">Создай свой стикер для чата ✨</div><div class="sticker-box g-violet" style="width:180px;height:180px;overflow:hidden"><img id="stickerImg" alt="Стикер Aura" hidden style="width:100%;height:100%;object-fit:contain"><span id="stickerEmpty" style="font-size:14px;text-align:center;padding:16px">'+(a?'Загрузка…':'Здесь появится ваш стикер')+'</span></div>'+
   (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div>'+
@@ -491,6 +511,7 @@ function render(){
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{state.preset=x.dataset.preset;state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
   document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();});
   const prompt=$('prompt');if(prompt)prompt.oninput=()=>state.prompt=prompt.value;
+  button('openEditor',openEditor);
   button('generate',async()=>{if(state.busy||!state.prompt.trim())return;state.busy=true;render();try{
     const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt});
     state.active=result.asset.asset_id;await refresh();notice('Стикер готов!');
