@@ -9,6 +9,15 @@ PRESETS = {
     "cyber_cat": "cyberpunk neon sticker",
     "anime_boss": "expressive anime sticker",
     "crypto_gift": "glowing gift sticker",
+    "cute_pet": "cute kawaii animal sticker",
+    "meme": "expressive internet reaction meme sticker",
+    "chibi": "cute chibi character sticker",
+    "pixel": "retro pixel art sticker",
+    "fantasy": "fantasy magical creature sticker",
+    "emoji": "bold expressive emoji sticker",
+    "retro": "retro cartoon sticker",
+    "comic": "comic book pop art sticker",
+    "minimal": "minimal flat vector sticker",
 }
 
 def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
