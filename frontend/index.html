@@ -277,7 +277,7 @@
 .community-card{display:flex;flex-direction:column;gap:12px}.community-card input{width:100%;border-radius:12px;border:1px solid var(--border);background:#0c0f16;color:var(--text);padding:12px;font:inherit;font-size:16px}.invite-code{font-size:17px;letter-spacing:1px;user-select:all;color:#c4b5fd}.guild-name{overflow-wrap:anywhere}.owned{color:#a7f3d0;font-size:13px;font-weight:700}.drop-art{height:180px;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse,#39206b,transparent 70%);border-radius:14px}.drop-art img{width:170px;height:170px;object-fit:contain}.rank{border-top:1px solid var(--border);padding-top:9px;overflow-wrap:anywhere}
 button:disabled{opacity:.5;cursor:not-allowed}
 [hidden]{display:none!important}.status{background:#211e34;color:#ddd6fe;padding:10px 14px;font-size:12px;line-height:1.4;border-bottom:1px solid var(--border)}.sheet{max-height:85vh;overflow:auto}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.7 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.7.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -302,18 +302,30 @@ function assertReady(){if(!state.token)throw new Error('Откройте Aura в
 async function api(path, data, binary=false){
   if(!API_BASE || !API_BASE.startsWith('https://'))throw new Error('Адрес сервера ещё не настроен');
   const headers={};
-  if(state.token)headers.Authorization='Bearer '+state.token;
+  const requestToken=state.token;
+  if(requestToken)headers.Authorization='Bearer '+requestToken;
   if(data!==undefined)headers['Content-Type']='application/json';
   let res;
   try{
     res=await fetch(API_BASE+path,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
   }catch{throw new Error('Сервер недоступен. Повторите позже.');}
-  if(res.status===401){state.token='';state.user=null;state.community=null;sessionStorage.removeItem('aura_session');render();throw new Error('Сессия истекла. Откройте Aura заново.');}
+  if(requestToken!==state.token)throw new Error('Сессия изменилась. Откройте Aura заново.');
+  if(res.status===401){
+    state.token='';state.user=null;state.community=null;state.features={};state.assets=[];state.active=null;state.messages=[];state.order=null;
+    for(const url of state.urls.values())URL.revokeObjectURL(url);
+    state.urls.clear();
+    for(const promise of state.dropUrls.values())Promise.resolve(promise).then(url=>URL.revokeObjectURL(url)).catch(()=>{});
+    state.dropUrls.clear();sessionStorage.removeItem('aura_session');closeModal();render();
+    throw new Error('Сессия истекла. Откройте Aura заново.');
+  }
   if(!res.ok){let d={};try{d=await res.json()}catch{}const ru={
     'Staging generation budget exhausted':'Лимит тестовой генерации исчерпан. Стикеры в галерее доступны.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
      'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.',
+    'Beta registration capacity reached':'Достигнут лимит участников бета-теста.',
+    'Beta support capacity reached':'Поддержка временно перегружена.',
+    'Invalid request':'Проверьте введённые данные.',
     'Already in a guild':'Вы уже состоите в гильдии.',
     'Guild name already taken':'Название уже занято.',
     'Guild name must be 3–24 letters, digits, spaces, _ or -':'Название: 3–24 буквы, цифры, пробел, _ или -.',
@@ -341,7 +353,7 @@ async function showImage(a){
   if(!a)return;
   const id=a.asset_id;
   try{
-    if(!state.urls.has(id)){const blob=await api('/api/assets/'+encodeURIComponent(id)+'/image',undefined,true);state.urls.set(id,URL.createObjectURL(blob));}
+    if(!state.urls.has(id)){const token=state.token;const blob=await api('/api/assets/'+encodeURIComponent(id)+'/image',undefined,true);if(!token||token!==state.token)return;state.urls.set(id,URL.createObjectURL(blob));}
     if(state.tab==='studio'&&state.active===id&&$('stickerImg')){
       $('stickerImg').src=state.urls.get(id);$('stickerImg').hidden=false;$('stickerEmpty').hidden=true;
     }
@@ -392,7 +404,7 @@ function studio(){
   (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div>'+
   '<div class="row-gap"><button id="sendSticker" class="btn btn-sky flex1" '+(!state.features.send_sticker||state.sending?'disabled':'')+'>'+(state.sending?'Отправляем…':'В чат с Aura')+'</button><button id="download" class="btn btn-ghost">PNG ↓</button></div>'+
   (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold" style="width:100%">'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'')+
-  '<div class="muted">Стикер придёт в личный чат с ботом. Оттуда его можно переслать друзьям.</div>':'')+'</div>'+
+  '<div class="muted">Стикер 512×512 придёт в личный чат с ботом. HD означает снятие знака AURA, а не увеличение разрешения.</div>':'')+'</div>'+
   '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
   '<div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
   '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
@@ -408,7 +420,7 @@ function communityScreen(){
   if(!state.community)return '<div class="card"><div class="title-md">'+(state.tab==='drops'?'Дропы':'Гильдии и рейды')+'</div><p class="muted">'+h(state.communityError||'Загрузка…')+'</p><button id="communityRefresh" class="btn btn-ghost">Обновить</button></div>';
   const c=state.community,g=c.guild,disabled=state.communityBusy?'disabled':'';
   if(state.tab==='drops'){
-    return '<div class="card"><div class="title-md">Коллекция Aura</div><div class="muted">Лимитированные бесплатные стикеры. Номер экземпляра закрепляется за вашим аккаунтом.</div></div>'+
+    return '<div class="card"><div class="title-md">Коллекция Aura</div><div class="muted">Бесплатная коллекция: ограничено число зарегистрированных экземпляров, а не копий изображения. Номер закрепляется за аккаунтом.</div></div>'+
       c.drops.map(d=>{
         const code=h(d.code);
         let action=d.serial!=null?'<button class="btn btn-sky" data-drop-send="'+code+'" '+disabled+'>В чат с Aura</button>':d.remaining===0?'<button disabled class="btn btn-ghost">Тираж исчерпан</button>':!d.eligible?'<button class="btn btn-ghost" disabled>Завершите рейд</button>':'<button class="btn btn-primary" data-drop-claim="'+code+'" '+disabled+'>Забрать бесплатно</button>';
