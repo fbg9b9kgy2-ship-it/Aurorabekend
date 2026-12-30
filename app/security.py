@@ -23,7 +23,7 @@ def verify_init_data(init_data, bot_token, max_age_seconds=300):
         signed = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
         key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
         expected = hmac.new(key, signed.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, received):
+        if len(received) != 64 or not received.isascii() or not hmac.compare_digest(expected, received):
             raise ValueError("invalid signature")
         user = json.loads(data["user"])
         if type(user.get("id")) is not int or user["id"] <= 0:
@@ -33,7 +33,7 @@ def verify_init_data(init_data, bot_token, max_age_seconds=300):
         raise HTTPException(401, "Invalid or expired initData") from exc
 
 def verify_ads_s2s_signature(payload, signature, secret):
-    if not secret or not signature:
+    if not secret or not signature or len(signature) != 64 or not signature.isascii():
         return False
     expected = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature.strip().lower())
