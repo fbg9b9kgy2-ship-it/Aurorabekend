@@ -15,7 +15,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     image_model: str = ""
     image_generation_enabled: bool = False
-    image_daily_global_limit: int = 20
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    image_daily_global_limit: int = 5
     payments_enabled: bool = False
     rewarded_enabled: bool = False
 
