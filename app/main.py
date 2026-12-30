@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("DATABASE_URL and REDIS_URL are required")
     if settings.payments_enabled and (not settings.bot_token or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
         raise RuntimeError("Production payment secrets not configured")
-    if settings.payments_enabled and not (settings.image_generation_enabled and settings.openai_api_key and settings.image_model):
+    if settings.payments_enabled and not (settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token):
         raise RuntimeError("Do not enable payments until image generation is configured")
     db = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5, statement_cache_size=0)
     cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
@@ -141,7 +141,7 @@ async def create_session(body: SessionRequest):
             "features":features()}
 
 def features():
-    return {"generation":bool(settings.image_generation_enabled and settings.openai_api_key and settings.image_model),
+    return {"generation":bool(settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token),
             "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled}
 
 @app.get("/api/me")
@@ -194,7 +194,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
             if day is None:
                 raise HTTPException(403,"Free quota exhausted or account frozen")
     try:
-        await enforce_sliding_window(cache,0,settings.image_daily_global_limit,86400,"global-images")
+        await enforce_sliding_window(cache,0,min(5, max(1, settings.image_daily_global_limit)),86400,"global-images")
         clean,preview = await generate_image(body.preset_code, body.prompt.strip())
         async with db.acquire() as conn:
             row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
