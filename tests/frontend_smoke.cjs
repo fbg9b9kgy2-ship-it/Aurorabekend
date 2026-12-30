@@ -1,0 +1,80 @@
+// Local UI regression test. All Telegram and API traffic is intercepted by fixtures.
+// Run: node tests/frontend_smoke.cjs (requires Playwright and Chromium).
+const {chromium}=require('playwright'), fs=require('fs'), assert=require('node:assert/strict');
+const html=fs.readFileSync(require('path').join(__dirname,'../frontend/index.html'),'utf8');
+const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
+const testUrl='https://aura-ui.test/';
+async function setup(browser,width,height,guest=false){
+ const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ let free=1,assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
+ let calls=[];
+ const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:49,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
+ await ctx.route('**/*',async route=>{
+  let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
+  if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
+  if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){},disableVerticalSwipes(){},enableVerticalSwipes(){}}}'});
+  if(url.hostname!=='aura-api-staging-f1206148.up.railway.app')return route.abort();
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  calls.push(url.pathname);
+  let result={};
+  if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:1,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,payments:false,send_sticker:true}};
+  else if(url.pathname==='/api/assets')result={assets};
+  else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
+  else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
+  else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
+  else if(url.pathname==='/api/market')result={items,payments_enabled:false,offset:0,has_more:false};
+  else if(url.pathname.endsWith('/favorite')){items[0].favorite=true;result={enabled:true};}
+  else if(url.pathname==='/api/community')result={guild:null,drops:[],leaderboard:[]};
+  else if(url.pathname==='/api/packs')result={items:[]};
+  else if(url.pathname==='/api/reports')result={items:[]};
+  else if(url.pathname==='/api/activity')result={xp:0,level:1,tasks:[],badges:[],stats:{}};
+  else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,ledger:[],submissions:[],sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0};
+  return route.fulfill({json:result,headers});
+ });
+ await page.goto(testUrl);
+ if(!guest)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
+ function noOverflow(){return page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);}
+ return {ctx,page,errors,calls,noOverflow};
+}
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ try{
+ for(const [width,height] of [[320,568],[390,844],[430,932]]){
+  const {ctx,page,errors,calls,noOverflow}=await setup(browser,width,height);
+  assert(await noOverflow(),'Studio horizontal overflow '+width);
+  assert.equal(await page.locator('[data-preset]:visible').count(),6);
+  await page.locator('#toggleStyles').click();assert.equal(await page.locator('[data-preset]:visible').count(),27);
+  await page.locator('#styleSearch').fill('Космос');assert.equal(await page.locator('[data-preset]:visible').count(),1);
+  await page.locator('[data-preset="space"]').click();await page.locator('#toggleStyles').click();
+  await page.locator('#prompt').fill('Кот на Луне');await page.locator('[data-preset="cute_pet"]').click();
+  assert.equal(await page.locator('#prompt').inputValue(),'Кот на Луне','prompt should survive style change');
+  if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
+  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
+  assert(await noOverflow(),'Gallery overflow');
+  await page.locator('#gallerySearch').fill('Тестовый');assert.equal(await page.locator('[data-asset]:visible').count(),1);
+  await page.locator('[data-asset="'+id+'"]').click();assert(await page.locator('#editSaved').isVisible());
+  await page.locator('[data-tab="studio"]').click();await page.locator('#openEditor').click();
+  assert(await page.locator('#drawCanvas').isVisible());assert(await noOverflow(),'Editor overflow');
+  const canvas=await page.locator('#drawCanvas').boundingBox();await page.mouse.move(canvas.x+canvas.width/2,canvas.y+canvas.height/2);await page.mouse.down();await page.mouse.move(canvas.x+canvas.width*.7,canvas.y+canvas.height*.7);await page.mouse.up();
+  await page.locator('[data-editor-tab="edit"]').click();await page.locator('#drawLayer').click();assert((await page.locator('#layerState').textContent()).includes('2 слоя'));await page.locator('#drawMerge').click();
+  await page.locator('[data-editor-tab="color"]').click();assert(await page.locator('#drawPalette').isVisible());await page.locator('#drawAiToggle').click();assert(await page.locator('#drawAiPanel').isVisible());assert(await page.locator('#drawAiRun').isDisabled());
+  await page.locator('[data-editor-tab="draw"]').click();
+  if(width===390)await page.screenshot({path:'/tmp/aura-editor-new.png'});
+  await page.locator('[data-editor-tab="save"]').click();await page.locator('#drawingName').fill('Тест');await page.locator('#drawGallery').click();await page.locator('#galleryPreview').waitFor();assert(calls.includes('/api/studio/drawing'));
+  await page.locator('[data-tab="market"]').click();await page.locator('#marketGrid').waitFor();assert(await noOverflow(),'Market overflow');
+  assert(await page.getByText('49 ★',{exact:true}).isVisible());
+  if(width===390)await page.screenshot({path:'/tmp/aura-market-new.png'});
+  await page.locator('[data-market-buy]').click();assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());assert(await page.getByRole('button',{name:'Оплатить 49 ★'}).isDisabled());await page.locator('#closeModal').click();
+  await page.locator('[data-favorite]').click();await page.waitForFunction(()=>document.querySelector('[data-favorite]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('#marketFilters summary').click();await page.locator('#marketCategory').selectOption('animals');await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'animals');
+  await page.locator('[data-tab="raids"]').click();await page.locator('#createGuild').waitFor();await page.locator('[data-community-tab="drops"]').click();assert.equal(await page.locator('[data-tab="raids"]').getAttribute('aria-current'),'page');assert(await page.getByText('Коллекция Aura').isVisible());
+  await page.locator('[data-tab="profile"]').click();assert(await page.locator('#adminOpen').isVisible());assert(await noOverflow(),'Profile overflow');await page.locator('#creatorMarket').click();await page.locator('#creatorWorksTab').waitFor();assert(await page.locator('#creatorSaveDraft').isVisible());await page.locator('#creatorIncomeTab').click();assert(await page.getByText('Финансовый реестр',{exact:true}).isVisible());await page.locator('#closeModal').click();
+  assert.equal(errors.length,0,errors.join('\n'));assert(!calls.some(x=>x.includes('create-invoice')));assert(!calls.some(x=>x.includes('/studio/edit')));
+  console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
+ }
+ const {ctx,page,errors}=await setup(browser,390,844,true);assert(await page.locator('#generate').isDisabled());await page.locator('#openEditor').click();assert(await page.locator('#drawGallery').isDisabled());assert(await page.locator('#drawSave').isEnabled());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS guest — AI and gallery gated, local tools available');await ctx.close();
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
