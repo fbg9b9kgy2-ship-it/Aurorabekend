@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from uuid import UUID
 from pathlib import Path
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 import asyncpg
 import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
@@ -58,6 +58,12 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
 
 @app.middleware("http")
 async def headers(request, call_next):
+    if request.method == "POST":
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdecimal() or len(length) > 8 or int(length) > 65536):
+            return JSONResponse({"detail": "Request too large"}, status_code=413)
+        if length is None:
+            return JSONResponse({"detail": "Content-Length required"}, status_code=411)
     res = await call_next(request)
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["Referrer-Policy"] = "no-referrer"
@@ -113,6 +119,7 @@ async def health():
 
 @app.post("/api/auth/session")
 async def create_session(body: SessionRequest):
+    await enforce_sliding_window(cache, 0, 120, 60, "auth-global")
     auth = verify_init_data(body.init_data, settings.bot_token, settings.init_data_max_age_seconds)
     tg = auth["user"]
     uid = tg["id"]
@@ -486,6 +493,7 @@ class SupportRequest(BaseModel):
 @app.post("/api/support/ask")
 async def support(body:SupportRequest,uid=Depends(get_user)):
     await enforce_sliding_window(cache,uid,8,60,"sup")
+    await enforce_sliding_window(cache,uid,30,86400,"sup-daily")
     from app.support_kb import answer_from_kb
     answer,suggest=answer_from_kb(body.question)
     escalated=body.escalate or suggest
