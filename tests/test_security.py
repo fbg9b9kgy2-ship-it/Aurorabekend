@@ -54,3 +54,26 @@ def test_watermark_is_baked_into_png():
     bbox=ImageChops.difference(c.convert("RGB"),p.convert("RGB")).getbbox()
     assert bbox and bbox[0]>400 and bbox[1]>450
     assert clean!=preview
+
+
+def test_validation_does_not_echo_sensitive_input():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    marker = "sensitive-test-marker"
+    r = client.post("/api/auth/session", json={"init_data": marker * 2000})
+    assert r.status_code == 422
+    assert marker not in r.text
+    assert r.json() == {"detail": "Invalid request"}
+
+
+def test_private_api_schema_and_preview_headers():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+    r = client.get("/preview")
+    assert r.status_code == 200
+    assert "object-src 'none'" in r.headers["content-security-policy"]
+    assert r.headers["cache-control"] == "no-store"
