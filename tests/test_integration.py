@@ -17,8 +17,8 @@ def test_payment_and_refund(monkeypatch):
     monkeypatch.setattr(settings,"bot_token",TOKEN)
     monkeypatch.setattr(settings,"telegram_webhook_secret","test-secret-123456789012345678901234567890")
     monkeypatch.setattr(settings,"image_generation_enabled",True)
-    monkeypatch.setattr(settings,"openai_api_key","fake-test-key")
-    monkeypatch.setattr(settings,"image_model","test-model")
+    monkeypatch.setattr(settings,"cloudflare_api_token","fake-test-key")
+    monkeypatch.setattr(settings,"cloudflare_account_id","0"*32)
     monkeypatch.setattr(settings,"payments_enabled",True)
     b=BytesIO()
     Image.new("RGBA",(32,32),(0,255,0,255)).save(b,format="PNG")
@@ -92,3 +92,44 @@ def test_payment_and_refund(monkeypatch):
         user=c.get("/api/me",headers=auth).json()["user"]
         assert user["clean_credits"]==0 and user["is_frozen"] and user["debt_credits"]==1
         assert c.get(url,headers=auth).content==pngs[1]
+
+def test_durable_generation_budget(monkeypatch):
+    settings = main.settings
+    monkeypatch.setattr(settings, "bot_token", TOKEN)
+    monkeypatch.setattr(settings, "image_generation_enabled", True)
+    monkeypatch.setattr(settings, "cloudflare_account_id", "0"*32)
+    monkeypatch.setattr(settings, "cloudflare_api_token", "test")
+    monkeypatch.setattr(settings, "image_daily_global_limit", 5)
+    monkeypatch.setattr(settings, "image_total_limit", 2)
+    attempts = []
+    async def fail(*args):
+        attempts.append(args)
+        raise RuntimeError("synthetic provider failure")
+    monkeypatch.setattr(main, "generate_image", fail)
+    with TestClient(main.app) as c:
+        # Integration DB is fresh; previous test may have reserved one slot.
+        async def reset_attempts():
+            async with main.db.acquire() as conn:
+                await conn.execute("DELETE FROM image_attempts")
+        c.portal.call(reset_attempts)
+        def login(uid):
+            session = c.post("/api/auth/session", json={"init_data": signed_init(uid=uid)})
+            assert session.status_code == 200, session.text
+            return {"Authorization": "Bearer "+session.json()["access_token"]}
+        auth = login(789)
+        assert c.post("/api/studio/generate", json={"prompt":"cat"}, headers=auth).status_code == 502
+        assert c.get("/api/me", headers=auth).json()["user"]["free_quota_left"] == 1
+        # Explicitly simulate loss of Redis rate-counter state, keeping session intact.
+        async def remove_rate_keys():
+            keys = await main.cache.keys("rl:*")
+            if keys:
+                await main.cache.delete(*keys)
+        c.portal.call(remove_rate_keys)
+        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth).status_code==502
+        auth2 = login(790)
+        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth2).status_code==429
+        assert c.get("/api/me", headers=auth2).json()["user"]["free_quota_left"]==1
+        assert len(attempts)==2
+        # Chunked bodies must be bounded on actual bytes, regardless of headers.
+        assert c.post("/api/auth/session",content=iter([b"x"*40000,b"y"*40000])).status_code==413
+        assert c.post("/api/auth/session",json={"init_data":"invalid"}).status_code==401

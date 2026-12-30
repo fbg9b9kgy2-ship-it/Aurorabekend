@@ -26,7 +26,7 @@ def verify_init_data(init_data, bot_token, max_age_seconds=300):
         if len(received) != 64 or not received.isascii() or not hmac.compare_digest(expected, received):
             raise ValueError("invalid signature")
         user = json.loads(data["user"])
-        if type(user.get("id")) is not int or user["id"] <= 0:
+        if type(user.get("id")) is not int or not (0 < user["id"] < 2**52):
             raise ValueError("invalid user")
         return {"user": user, "start_param": data.get("start_param"), "hash": received}
     except (ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     image_daily_global_limit: int = 5
+    image_total_limit: int = 300
     payments_enabled: bool = False
     rewarded_enabled: bool = False
 

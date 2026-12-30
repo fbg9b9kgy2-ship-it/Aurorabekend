@@ -5,7 +5,7 @@
 ## Возможности этого этапа
 * Telegram HMAC initData, одноразовый обмен на серверную сессию, Redis rate limiting.
 * PostgreSQL: квота, изображения, защищённое получение PNG владельцем, HD-кредиты, заказы.
-* Подключаемый генератор OpenAI Images API; необходимо выбрать поддерживаемую модель, настроить ключ и лимит бюджета. Пока выключен.
+* Генератор Cloudflare Workers AI FLUX.1 schnell (4 шага). В staging: максимум 5 попыток за любые 24 часа, 300 попыток всего, 150 МиБ данных изображений. Лимит хранится в PostgreSQL, не обнуляется Redis; даже неуспешный вызов провайдера учитывается. Генерация выключена по умолчанию.
 * XTR: 35 ★ за снятие WM конкретного стикера; 5 HD за 149 ★, 15 HD за 399 ★; выключено до подтверждения готовности.
 * Оплата после successful_payment, серверный pre-checkout, idempotency, refund/clawback. Несопоставленные платежи требуют ручной сверки payment_exceptions.
 * Rewarded S2S только при подключённом провайдере, справочный KB и сохранение тикетов. Операторское оповещение не подключено.
@@ -17,7 +17,7 @@
 2. Добавить PostgreSQL 16 и Redis 7. Не использовать старую production-БД. Создать отдельную роль aura_app без прав администратора: используя временный migration service на том же образе, запустить `python -m app.migrate` с ADMIN_DATABASE_URL и DATABASE_URL (роль aura_app, собственный случайный пароль). В обычном API сервисе ADMIN_DATABASE_URL отсутствует.
 3. Передать DATABASE_URL и REDIS_URL через Variables; BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET добавлять только в Railway, не в GitHub/чат. PUBLIC_BASE_URL = HTTPS домен сервиса. REDIS_URL должен ссылаться на Redis.
 4. Оставить PAYMENTS_ENABLED=false, IMAGE_GENERATION_ENABLED=false. Проверить /health. Не переключать webhook до тестирования.
-5. Настроить генератор и ключ/модель, бюджет, затем включить IMAGE_GENERATION_ENABLED и проверить реальные изображения. Тесты Telegram сначала в тестовой среде; перед боевой оплатой подключить рабочую поддержку /paysupport, сверку ошибок и фронтенд, после чего отдельно включить PAYMENTS_ENABLED.
+5. Настроить CLOUDFLARE_ACCOUNT_ID и CLOUDFLARE_API_TOKEN, убедиться в наличии бесплатного лимита и проверить бюджет, затем включить IMAGE_GENERATION_ENABLED и проверить реальные изображения. Тесты Telegram сначала в тестовой среде; перед боевой оплатой подключить рабочую поддержку /paysupport, сверку ошибок и фронтенд, после чего отдельно включить PAYMENTS_ENABLED.
 6. Для webhook использовать setWebhook с secret_token и allowed_updates ["message","pre_checkout_query"]. Не записывать токен в историю терминала или логи.
 
 ## API для фронтенда

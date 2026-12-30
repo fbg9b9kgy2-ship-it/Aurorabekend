@@ -415,7 +415,7 @@ async function boot(){
   render();
   try{tg?.ready();tg?.expand();}catch{}
   if(!API_BASE){banner('Сервер ещё не настроен. Реальные платежи выключены.');return;}
-  if(!tg?.initData){banner('Откройте приложение через меню @AuraIA27bot.');return;}
+  if(!tg?.initData){banner('Откройте приложение через меню @AuraIA261bot.');return;}
   try{
     state.token=sessionStorage.getItem('aura_session')||'';
     state.order=sessionStorage.getItem('aura_order')||null;

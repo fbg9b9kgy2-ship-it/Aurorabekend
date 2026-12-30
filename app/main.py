@@ -10,6 +10,7 @@ from decimal import Decimal
 from uuid import UUID
 from pathlib import Path
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.types import ASGIApp, Scope, Receive, Send
 import asyncpg
 import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
@@ -44,6 +45,7 @@ async def lifespan(_: FastAPI):
             if row["rolsuper"] or row["rolbypassrls"]:
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
+            await conn.fetchval("SELECT count(*) FROM image_attempts")
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
                 raise RuntimeError("Aura schema needs migration")
         await cache.ping()
@@ -56,14 +58,43 @@ app = FastAPI(title="Aura TMA Backend", version="2.6.1-staging", lifespan=lifesp
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
 
+class BoundPostBody:
+    """Bound actual ASGI bytes, including requests without Content-Length."""
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        body = bytearray()
+        try:
+            async with asyncio.timeout(10):
+                while True:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        return
+                    chunk = message.get("body", b"")
+                    if len(body) + len(chunk) > 65536:
+                        return await JSONResponse({"detail": "Request too large"}, status_code=413)(scope, receive, send)
+                    body.extend(chunk)
+                    if not message.get("more_body", False):
+                        break
+        except TimeoutError:
+            return await JSONResponse({"detail": "Request timed out"}, status_code=408)(scope, receive, send)
+        # Replay exactly once; subsequent reads retain normal disconnect semantics.
+        sent = False
+        async def bounded_receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return await receive()
+        return await self.app(scope, bounded_receive, send)
+
+app.add_middleware(BoundPostBody)
+
 @app.middleware("http")
 async def headers(request, call_next):
-    if request.method == "POST":
-        length = request.headers.get("content-length")
-        if length is not None and (not length.isdecimal() or len(length) > 8 or int(length) > 65536):
-            return JSONResponse({"detail": "Request too large"}, status_code=413)
-        if length is None:
-            return JSONResponse({"detail": "Content-Length required"}, status_code=411)
     res = await call_next(request)
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["Referrer-Policy"] = "no-referrer"
@@ -118,8 +149,15 @@ async def health():
     return {"status":"ok", "version":app.version}
 
 @app.post("/api/auth/session")
-async def create_session(body: SessionRequest):
-    auth = verify_init_data(body.init_data, settings.bot_token, settings.init_data_max_age_seconds)
+async def create_session(body: SessionRequest, request: Request):
+    try:
+        auth = verify_init_data(body.init_data, settings.bot_token, settings.init_data_max_age_seconds)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            # Only invalid signatures consume this per-peer bucket, not legitimate VIPs.
+            peer = request.client.host if request.client else "unknown"
+            await enforce_sliding_window(cache, hashlib.sha256(peer.encode()).hexdigest(), 30, 60, "auth-invalid")
+        raise
     tg = auth["user"]
     uid = tg["id"]
     await enforce_sliding_window(cache, uid, 12, 60, "auth-user")
@@ -190,8 +228,9 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
     if body.preset_code not in PRESETS or not body.prompt.strip():
         raise HTTPException(400,"Invalid preset or prompt")
     await enforce_sliding_window(cache,uid,3,60,"gen")
-    # Separate installation-wide rolling limit protects API spend. No external request
-    # on exhausted quota. Failure restores the reserved quota for the same UTC day.
+    # All image provider calls reserve a durable budget slot before leaving Postgres.
+    # Free staging traffic can never consume an unimplemented paid/VIP allowance.
+    # The attempt remains counted even on timeout or a crash: the provider may bill it.
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
@@ -200,13 +239,29 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
                WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
             if day is None:
                 raise HTTPException(403,"Free quota exhausted or account frozen")
+            await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
+            counts = await conn.fetchrow("""SELECT count(*) AS total,
+                count(*) FILTER (WHERE created_at > now()-interval '24 hours') AS recent
+                FROM image_attempts""")
+            if (counts["recent"] >= min(5, max(0, settings.image_daily_global_limit))
+                    or counts["total"] >= min(300, max(0, settings.image_total_limit))):
+                raise HTTPException(429,"Staging generation budget exhausted")
+            # Maximum PNG sizes are bounded below; check storage again at write time.
+            stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
+            if stored >= 150 * 1024 * 1024:
+                raise HTTPException(503,"Staging image storage full")
+            await conn.execute("INSERT INTO image_attempts DEFAULT VALUES")
     try:
-        await enforce_sliding_window(cache,0,min(5, max(1, settings.image_daily_global_limit)),86400,"global-images")
         clean,preview = await generate_image(body.preset_code, body.prompt.strip())
         async with db.acquire() as conn:
-            row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
-                VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
-                uid,body.preset_code,body.prompt.strip(),preview,clean)
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
+                stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
+                if stored + len(clean) + len(preview) > 150 * 1024 * 1024:
+                    raise HTTPException(503,"Staging image storage full")
+                row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
+                    VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
+                    uid,body.preset_code,body.prompt.strip(),preview,clean)
     except BaseException as exc:
         async with db.acquire() as conn:
             await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
@@ -425,7 +480,7 @@ async def refunded_payment(update_id,msg):
 
 @app.post("/api/tg/webhook")
 async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=Header(default="")):
-    if not settings.telegram_webhook_secret or not hmac.compare_digest(x_telegram_bot_api_secret_token,settings.telegram_webhook_secret):
+    if not settings.telegram_webhook_secret or not hmac.compare_digest(x_telegram_bot_api_secret_token.encode(),settings.telegram_webhook_secret.encode()):
         raise HTTPException(403,"Invalid webhook secret")
     update=await request.json()
     if "pre_checkout_query" in update:

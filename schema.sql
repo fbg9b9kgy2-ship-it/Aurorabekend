@@ -92,3 +92,10 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   question text NOT NULL, ai_answer text NOT NULL, escalated boolean NOT NULL,
   status text NOT NULL DEFAULT 'open', created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Persist reservations across Redis and API restarts. Never refund provider attempts.
+CREATE TABLE IF NOT EXISTS image_attempts (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_image_attempts_created ON image_attempts(created_at);
