@@ -423,11 +423,18 @@ function openEditor(){
   button('drawSave',()=>{c.toBlob(blob=>{if(!blob)return notice('Не удалось сохранить');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='aura-sticker.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice('PNG подготовлен');},'image/png');});
 }
 
+function creativeChallenge(){
+  const week=Math.floor((Date.now()-Date.UTC(2026,0,5))/604800000);
+  const themes=['Эмоции без слов','Космические коты','Зимняя сказка','Мем дня','Маленькие герои','Фантастические питомцы'];
+  const theme=themes[((week%themes.length)+themes.length)%themes.length];
+  modal('<div class="row-between"><div class="title-md">Aura Battles · Тема недели</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="card"><div class="title-md">'+h(theme)+'</div><div class="muted">Творческое задание без оплаты. Нарисуйте собственную работу. Публичный конкурс, голосование и награды пока не открыты.</div><button id="challengeDraw" class="btn btn-ghost">Начать рисовать</button></div>');
+  button('challengeDraw',openEditor);
+}
 function studio(){
   const a=state.assets.find(x=>x.asset_id===state.active);
   const marked=a&&(a.is_watermarked||state.user?.is_frozen);
   const available=state.features.generation&&state.features.generation_available!==false;
-  return '<div class="card"><button id="creatorMarket" class="btn btn-ghost">🛍 Aura Market / Creator</button></div><div class="card"><button id="openEditor" class="btn btn-primary">🎨 Нарисовать свой стикер</button><div class="muted">Бесплатно, без AI-квоты</div></div><div class="chat-box chat-dark">'+
+  return '<div class="card"><button id="creatorMarket" class="btn btn-ghost">🛍 Aura Market / Creator</button><button id="creativeChallenge" class="btn btn-ghost">🏆 Тема недели</button></div><div class="card"><button id="openEditor" class="btn btn-primary">🎨 Нарисовать свой стикер</button><div class="muted">Бесплатно, без AI-квоты</div></div><div class="chat-box chat-dark">'+
   '<div class="row-between"><span class="muted">Превью стикера</span><span class="muted">'+(a?(marked?'AURA WM':'HD'):'')+'</span></div>'+
   '<div class="bubble-in">Создай свой стикер для чата ✨</div><div class="sticker-box g-violet" style="width:180px;height:180px;overflow:hidden"><img id="stickerImg" alt="Стикер Aura" hidden style="width:100%;height:100%;object-fit:contain"><span id="stickerEmpty" style="font-size:14px;text-align:center;padding:16px">'+(a?'Загрузка…':'Здесь появится ваш стикер')+'</span></div>'+
   (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div>'+
@@ -523,6 +530,7 @@ function render(){
   const prompt=$('prompt');if(prompt)prompt.oninput=()=>state.prompt=prompt.value;
   button('openEditor',openEditor);
   button('creatorMarket',creatorMarket);
+  button('creativeChallenge',creativeChallenge);
   button('generate',async()=>{if(state.busy||!state.prompt.trim())return;state.busy=true;render();try{
     const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt});
     state.active=result.asset.asset_id;await refresh();notice('Стикер готов!');
