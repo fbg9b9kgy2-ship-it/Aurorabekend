@@ -1,0 +1,176 @@
+"""Nonredeemable, single-account staging sandbox. Never creates Telegram orders."""
+import json
+import logging
+import os
+import time
+from typing import Literal
+from uuid import UUID
+
+from fastapi import Depends, HTTPException, Response
+from pydantic import BaseModel
+from redis.exceptions import WatchError
+from app.config import settings
+from app.admin import restriction
+from app.market import split_sale
+
+STAGING_ID = "cb8b6838-1cb5-4fb4-8b50-192ee7539041"
+PRODUCTS = {
+    "remove_watermark_35": {"price": 35, "title": "Снятие водяного знака"},
+    "bundle_5_hd": {"price": 149, "title": "5 HD-кредитов"},
+    "pack_15_hd": {"price": 399, "title": "15 HD-кредитов"},
+    "creator_pass_7d": {"price": 99, "title": "Creator Pass — 7 дней"},
+    "market_sticker_49": {"price": 49, "title": "Покупка стикера"},
+    "use_hd": {"price": 0, "title": "Использование 1 HD-кредита"},
+}
+
+def enabled(uid):
+    return (uid > 0 and uid == settings.test_wallet_user_id
+            and 0 < settings.test_wallet_initial_balance <= 10000
+            and os.getenv("RAILWAY_ENVIRONMENT_ID") == STAGING_ID
+            and not settings.payments_enabled and not settings.market_payments_enabled)
+
+def key(uid):
+    return f"aura:test-wallet:v1:{uid}"
+
+def initial_state():
+    return {"balance": settings.test_wallet_initial_balance, "hd": 0, "pass_expires": 0,
+            "unlocked": [], "listings": [], "receipts": []}
+
+async def seed(cache):
+    uid = settings.test_wallet_user_id
+    if enabled(uid):
+        created = await cache.set(key(uid), json.dumps(initial_state()), nx=True)
+        raw = await cache.get(key(uid))
+        if raw:
+            logging.getLogger("aura").warning(
+                "AURA_TEST_WALLET initialized=%s balance=%s", bool(created), json.loads(raw)["balance"])
+
+def snapshot(wallet):
+    return {**wallet, "products": PRODUCTS, "currency": "T★"}
+
+class Purchase(BaseModel):
+    product_code: Literal["remove_watermark_35","bundle_5_hd","pack_15_hd",
+                          "creator_pass_7d","market_sticker_49","use_hd"]
+    request_id: UUID
+    asset_id: UUID | None = None
+    listing_id: UUID | None = None
+
+def spend(wallet, body, now, has_ref=False):
+    """Pure transition, called within a watched Redis transaction."""
+    rid = str(body.request_id)
+    for receipt in wallet["receipts"]:
+        if receipt["request_id"] == rid:
+            if (receipt["product_code"],receipt["asset_id"],receipt["listing_id"]) != (
+                body.product_code, str(body.asset_id) if body.asset_id else None,
+                str(body.listing_id) if body.listing_id else None):
+                raise HTTPException(409, "Этот идентификатор уже использован")
+            return False
+    code = body.product_code
+    price = PRODUCTS[code]["price"]
+    if len(wallet["receipts"]) >= 500:
+        raise HTTPException(409, "Лимит тестовых операций достигнут")
+    if wallet["balance"] < price:
+        raise HTTPException(402, "Недостаточно тестовых T★")
+    if code in ("remove_watermark_35", "use_hd"):
+        aid = str(body.asset_id)
+        if aid in wallet["unlocked"]:
+            raise HTTPException(409, "Этот стикер уже открыт в тестовом кошельке")
+        if code == "use_hd":
+            if wallet["hd"] < 1:
+                raise HTTPException(402, "Нет тестовых HD-кредитов")
+            wallet["hd"] -= 1
+        wallet["unlocked"].append(aid)
+    if code == "bundle_5_hd":
+        wallet["hd"] += 5
+    if code == "pack_15_hd":
+        wallet["hd"] += 15
+    if code == "creator_pass_7d":
+        wallet["pass_expires"] = max(now, wallet["pass_expires"]) + 7 * 86400
+    if code == "market_sticker_49" and body.listing_id:
+        listing = str(body.listing_id)
+        if listing in wallet["listings"]:
+            raise HTTPException(409, "Стикер уже куплен в тестовом режиме")
+        wallet["listings"].append(listing)
+    wallet["balance"] -= price
+    receipt = {"request_id": rid, "product_code": code, "asset_id": str(body.asset_id) if body.asset_id else None,
+               "listing_id": str(body.listing_id) if body.listing_id else None,
+               "title": PRODUCTS[code]["title"], "amount": price, "created_at": now,
+               "balance": wallet["balance"]}
+    if code == "market_sticker_49":
+        receipt["split"] = split_sale(price, has_ref)
+    wallet["receipts"].append(receipt)
+    return True
+
+def install(app, get_user, get_db, get_cache, lock_user):
+    async def authorize(conn, uid):
+        if not enabled(uid):
+            raise HTTPException(404, "Тестовый кошелёк недоступен")
+        if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1", uid) is not False or await restriction(conn, uid):
+            raise HTTPException(403, "Аккаунт ограничен")
+
+    async def read_wallet(uid):
+        raw = await get_cache().get(key(uid))
+        if raw is None:
+            raise HTTPException(503, "Тестовый кошелёк не инициализирован")
+        return json.loads(raw)
+
+    @app.get("/api/test-wallet")
+    async def get_wallet(uid=Depends(get_user)):
+        async with get_db().acquire() as conn:
+            await authorize(conn, uid)
+        return snapshot(await read_wallet(uid))
+
+    @app.post("/api/test-wallet/purchase")
+    async def purchase(body: Purchase, uid=Depends(get_user)):
+        code = body.product_code
+        if (code in ("remove_watermark_35","use_hd")) != bool(body.asset_id) or (body.listing_id and code != "market_sticker_49"):
+            raise HTTPException(400, "Некорректный тестовый товар")
+        async with get_db().acquire() as conn, conn.transaction():
+            await lock_user(conn,uid)
+            await authorize(conn,uid)
+            if body.asset_id and not await conn.fetchval(
+                "SELECT 1 FROM assets WHERE asset_id=$1 AND owner_id=$2 AND is_watermarked AND clean_png IS NOT NULL",
+                body.asset_id,uid):
+                raise HTTPException(404,"Стикер не найден")
+            if code != "use_hd" and not await conn.fetchval(
+                "SELECT 1 FROM products WHERE product_code=$1 AND is_active AND price_xtr=$2",code,PRODUCTS[code]["price"]):
+                raise HTTPException(409,"Цена тестового товара изменилась")
+            has_ref = False
+            if body.listing_id:
+                seller = await conn.fetchval("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                    WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
+                    AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid)
+                if not seller:
+                    raise HTTPException(404,"Товар недоступен")
+                has_ref = bool(await conn.fetchval("""SELECT r.telegram_id FROM users u JOIN users r ON r.telegram_id=u.referrer_id
+                    WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2
+                    AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=r.telegram_id)""",uid,seller))
+            cache = get_cache()
+            for _ in range(5):
+                try:
+                    async with cache.pipeline(transaction=True) as tx:
+                        await tx.watch(key(uid))
+                        raw = await tx.get(key(uid))
+                        if not raw:
+                            raise HTTPException(503,"Тестовый кошелёк не инициализирован")
+                        wallet=json.loads(raw)
+                        if not spend(wallet, body, int(time.time()), has_ref):
+                            return snapshot(wallet)
+                        tx.multi()
+                        tx.set(key(uid),json.dumps(wallet))
+                        await tx.execute()
+                        return snapshot(wallet)
+                except WatchError:
+                    continue
+            raise HTTPException(409,"Повторите запрос")
+
+    @app.get("/api/test-wallet/assets/{asset_id}/image")
+    async def test_image(asset_id: UUID,uid=Depends(get_user)):
+        async with get_db().acquire() as conn:
+            await authorize(conn,uid)
+            if str(asset_id) not in (await read_wallet(uid))["unlocked"]:
+                raise HTTPException(403,"Тестовый HD не открыт")
+            png=await conn.fetchval("SELECT clean_png FROM assets WHERE asset_id=$1 AND owner_id=$2",asset_id,uid)
+            if not png:
+                raise HTTPException(404,"Стикер не найден")
+            return Response(bytes(png), media_type="image/png")

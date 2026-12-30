@@ -339,7 +339,7 @@ body.modal-open{overflow:hidden}.preview-card{scroll-margin-top:78px}.create-met
 .character-pack{display:grid;grid-template-columns:42px minmax(0,1fr) 16px;gap:10px;align-items:center;text-align:left;color:var(--text);background:var(--surface-raised);border:1px solid var(--border);padding:12px;border-radius:13px;font:inherit;cursor:pointer}.character-pack strong,.character-pack small{display:block;overflow-wrap:anywhere}.character-pack small{font-size:12px;color:var(--muted);margin-top:3px}
 .character-reference{min-height:120px;display:grid;place-items:center;background:repeating-conic-gradient(#d7ded7 0% 25%,#eef0ec 0% 50%) 0 0/18px 18px;border-radius:12px;overflow:hidden}.character-reference img{width:100%;max-height:185px;object-fit:contain}.character-reference .muted{color:#384a3d;padding:15px}.character-emotions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.character-emotions .preset{font-size:11px;min-height:63px}
 @media(max-width:350px){.character-emotions{grid-template-columns:repeat(2,minmax(0,1fr))}.character-emotions .preset{min-height:54px}.character-method{grid-template-columns:38px minmax(0,1fr)}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.12</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.12.1</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -855,7 +855,7 @@ function galleryScreen(){
   return pageHeading('Галерея','Ваши стикеры и рисунки', '<button id="goStudio" class="btn btn-primary btn-sm" style="width:auto">+ Новый</button>')+
     (a?'<section class="card preview-card" id="galleryPreview"><div class="row-between"><strong>Выбранный стикер</strong><span class="tag '+(marked?'neutral':'')+'">'+(marked?'AURA WM':'Без знака')+'</span></div><div class="preview-stage"><img id="stickerImg" alt="Стикер Aura" hidden><span id="stickerEmpty" style="color:#314437;font-size:14px">Загрузка…</span></div><div class="preview-caption">'+h(a.prompt)+'</div>'+
     '<div class="row-gap"><button id="sendSticker" class="btn btn-primary flex1" '+(!state.features.send_sticker||state.sending?'disabled':'')+'>'+(state.sending?'Отправляем…':'В чат с Aura')+'</button><button id="download" class="btn btn-ghost">PNG ↓</button></div>'+
-    (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold">'+(state.user?.clean_credits?'Снять знак · 1 HD':'Снять знак · 35 ★')+'</button>':'')+(!marked?'<button id="editSaved" class="btn btn-ghost">Редактировать PNG</button>':'')+'<span class="muted">512 × 512 · отправка в личный чат с ботом</span></section>':
+    (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold">'+(state.user?.clean_credits?'Снять знак · 1 HD':'Снять знак · 35 ★')+'</button>':'')+(marked&&state.features.test_wallet?'<button id="testUnlock" class="btn btn-ghost">Тест HD · T★</button>':'')+(!marked?'<button id="editSaved" class="btn btn-ghost">Редактировать PNG</button>':'')+'<span class="muted">512 × 512 · отправка в личный чат с ботом</span></section>':
     '<section class="card empty-state"><span class="feature-mark" aria-hidden="true">▦</span><strong class="title-md">Пока здесь пусто</strong><p>'+(state.token?'Создайте первый стикер или сохраните рисунок.':'Персональная галерея доступна в Telegram.')+'</p><button id="emptyCreate" class="btn btn-primary">Создать стикер</button></section>')+
     (state.assets.length?'<section class="card form-stack"><div class="row-between"><h2 class="section-title">Все работы</h2><span class="tag neutral">'+state.assets.length+'</span></div><input id="gallerySearch" class="field" maxlength="80" placeholder="Поиск в галерее" value="'+h(state.galleryQuery||'')+'"><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'" aria-pressed="'+(x.asset_id===state.active)+'" '+(state.galleryQuery&&!((x.prompt||'')+' '+(x.preset_code||'')).toLowerCase().includes(state.galleryQuery.toLowerCase())?'hidden':'')+'><div class="thumb-art" data-thumb-img="'+h(x.asset_id)+'">…</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></section>':'')+demoAd('gallery')+
     '<section class="card menu-card"><button class="quick-link" id="openCharacter"><span><strong>Aura Character</strong><small>Сделать набор эмоций</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="myPacks"><span><strong>Мои наборы</strong><small>Сохранить коллекцию в ZIP</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="creatorMarket"><span><strong>Опубликовать работу</strong><small>Кабинет автора и модерация</small></span><span aria-hidden="true">›</span></button></section>'+
@@ -880,7 +880,7 @@ async function creatorMarket(){
   try{assertReady();const d=await api('/api/creator/status');if(!panel.isConnected)return;
     const legacy=d.legacy_draft;
     const passCard='<div class="card form-stack"><div class="title-md">Creator Pass · 99 ★ / 7 дней</div><div class="muted">'+(d.active?'Действует до '+h(String(d.expires_at).slice(0,10))+' · '+d.published_this_pass+'/10 публикаций':'Не активен. Модерация бесплатна.')+'</div><div class="muted">После окончания пропуска ранее опубликованные товары остаются в продаже.</div>'+
-      (d.market_enabled&&!d.active?'<button id="buyPass" class="btn btn-gold">Активировать на 7 дней</button>':'')+'</div>';
+      (d.market_enabled&&!d.active?'<button id="buyPass" class="btn btn-gold">Активировать на 7 дней</button>':'')+(state.features.test_wallet?'<button id="testPass" class="btn btn-ghost">Тест пропуска · 99 T★</button>':'')+'</div>';
     const finance='<button id="authorAnalytics" class="btn btn-ghost">Статистика, подписчики и приглашения</button><div class="card"><div class="title-xs">Финансовый реестр</div><div class="grid2"><div class="stat"><div class="stat-val">'+d.sales+'</div><div class="stat-lbl">Продаж без возвратов</div></div><div class="stat"><div class="stat-val">'+cents(d.earned_cents)+'</div><div class="stat-lbl">Автору</div></div><div class="stat"><div class="stat-val">'+cents(d.referral_cents)+'</div><div class="stat-lbl">Реферальные</div></div><div class="stat"><div class="stat-val">'+cents(d.held_cents)+'</div><div class="stat-lbl">Холд 25 дней</div></div></div><div class="muted">Холд завершён: '+cents(d.matured_cents)+' (не выводимый баланс)</div><p class="muted">60% Aura · 25% автор · 5% реферал (если нет — Aura) · 10% резерв. Это учёт начислений, не баланс Telegram. Вывод пока не подключён.</p>'+
       (d.ledger.length?d.ledger.map(x=>'<div class="rank"><strong>'+h(x.title)+'</strong><div class="muted">'+h(statuses[x.status]||x.status)+' · '+(x.kind==='sale'?'Продажа':'Реферал')+' · '+cents(x.amount_cents)+' · '+h(String(x.created_at).slice(0,10))+'</div></div>').join(''):'<p class="muted">Подтверждённых операций пока нет.</p>')+'</div>';
     const works='<div class="card form-stack"><div class="title-xs">Отправить на модерацию</div><div class="muted">Только оригинальные работы с правами. Одноцветные, пустые и точные дубликаты отсеиваются автоматически. Остальное проверяет модератор.</div>'+
@@ -894,6 +894,7 @@ async function creatorMarket(){
     button('creatorWorksTab',()=>authorPane(false));button('creatorIncomeTab',()=>authorPane(true));
     if(state.user?.restriction){for(const id of ['creatorSaveDraft','creatorDraw','buyPass','creatorGames']){const b=$(id);if(b)b.disabled=true;}panel.querySelectorAll('[data-publish]').forEach(b=>b.disabled=true);}
     if(legacy&&$('creatorAsset')){ $('creatorAsset').value=legacy.asset_id;$('creatorTitle').value=legacy.title;$('creatorCategory').value=legacy.category;}
+    button('testPass',()=>testPurchase('creator_pass_7d','Creator Pass · 7 дней',99));
     button('creatorDraw',openEditor);button('creatorGames',creativeChallenge);button('moderationQueue',moderationQueue);button('authorAnalytics',openAnalytics);button('buyPass',()=>offer('creator_pass_7d','Creator Pass · 7 дней',99));
     button('creatorSaveDraft',async()=>{const b=$('creatorSaveDraft');b.disabled=true;try{await api('/api/creator/draft',{asset_id:$('creatorAsset').value,title:$('creatorTitle').value,category:$('creatorCategory').value,rights_confirmed:$('creatorRights').checked});notice('Работа отправлена на проверку');creatorMarket();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
     panel.querySelectorAll('[data-publish]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/creator/'+b.dataset.publish+'/publish',{});notice('Опубликовано');creatorMarket();}catch(e){notice(e.message);b.disabled=false;}});
@@ -945,12 +946,14 @@ function marketCheckout(x){
     '<img class="market-img" style="max-height:250px;align-self:center" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><div class="row-between"><div><div class="title-md">'+h(x.title)+'</div><div class="muted">'+h(categoryLabels[x.category]||x.category)+' · PNG 512×512</div></div><strong class="market-price">'+h(x.price_xtr??'—')+' ★</strong></div>'+
     '<div class="row-gap"><button id="viewAuthor" class="btn btn-ghost flex1">'+h(x.author_name||'Автор Aura')+' ›</button>'+(!x.mine?'<button class="btn btn-ghost flex1" id="followAuthor">'+(x.following?'Отписаться':'Подписаться')+'</button>':'')+'</div>'+
     (x.mine?'<div class="market-notice">Ваша работа · '+(x.published_at?'Опубликовано':'Одобрено, ещё не опубликовано')+'</div>':x.purchased?'<button class="btn btn-primary" id="downloadPurchased">Скачать PNG</button>':live?'<div class="muted">Чистый PNG после оплаты через Telegram Stars.</div><button class="btn btn-gold" id="shopPay">Оплатить '+h(x.price_xtr)+' ★</button>':'<div class="market-notice">Оплата пока отключена. Stars не списываются.</div><button class="btn btn-gold" disabled>Оплатить '+h(x.price_xtr??'—')+' ★</button>')+
+    (state.features.test_wallet&&!x.mine&&!x.purchased?'<button id="testMarketPay" class="btn btn-primary">Тест покупки · 49 T★</button>':'')+
     '<div class="row-gap"><button class="btn btn-ghost flex1" id="similarSticker">Похожие работы</button>'+(!x.mine?'<button class="btn btn-ghost flex1" id="reportListing">Пожаловаться</button>':'')+'</div>');
   loadMarketImages($('modal'),true);
   button('closeCheckout',closeModal);button('reportListing',()=>reportForm(x.submission_id));button('viewAuthor',()=>{state.marketAuthor=x.creator_key;state.marketSimilar='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();loadMarket();});button('downloadPurchased',async()=>{try{saveBlob(await api('/api/market/'+x.submission_id+'/purchased',undefined,true),'aura-sticker.png');}catch(e){notice(e.message);}});
   button('similarSticker',()=>{state.marketSimilar=x.submission_id;state.marketAuthor='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();loadMarket();});
   button('followAuthor',async()=>{const b=$('followAuthor');b.disabled=true;try{const r=await api('/api/creators/'+x.creator_key+'/follow',{enabled:!x.following});x.following=r.enabled;b.textContent=r.enabled?'Отписаться':'Подписаться';notice(r.enabled?'Подписка на автора сохранена':'Подписка снята');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
 
+  button('testMarketPay',()=>testPurchase('market_sticker_49',x.title,49,null,x.submission_id));
   if(live)button('shopPay',()=>offer('market_sticker_49',x.title,x.price_xtr,null,x.submission_id));
 }
 function bindMarket(){
@@ -1053,6 +1056,7 @@ function profile(){
     '<section class="card form-stack"><div class="profile-intro"><span class="profile-avatar" aria-hidden="true">'+h(state.user?.username?.[0]?.toUpperCase()||'A')+'</span><div><div class="title-md">'+h(username)+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен':state.user?'Вход через Telegram':'Войдите через @AuraIA261bot')+'</div></div></div>'+
     '<div class="grid3"><div class="stat"><div class="stat-val">'+h(state.assets.length)+'</div><div class="stat-lbl">Работы</div></div><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">AI сегодня</div></div></div>'+
     (state.user?'<details><summary class="filter-summary">Данные аккаунта</summary><div class="row-between"><div><div class="muted">Telegram ID</div><code id="profileTelegramId" style="user-select:all;font-size:15px">'+h(state.user.telegram_id)+'</code></div><button id="copyTelegramId" class="btn btn-ghost">Копировать</button></div></details>':'')+'</section>'+
+    (state.features.test_wallet?'<section class="card menu-card">'+menuLink('testWalletProfile','Тестовый кошелёк · '+(state.features.test_wallet_balance??'—')+' T★','Только тестовые операции, без списания Stars')+'</section>':'')+
     '<section class="card menu-card"><h2 class="section-title">Творчество</h2>'+menuLink('goGallery','Галерея','Все ваши работы')+menuLink('myPacks','Наборы стикеров','Коллекции и экспорт')+menuLink('openCharacter','Aura Character','Коллекции эмоций')+menuLink('creatorMarket','Кабинет автора','Публикации и финансовый реестр')+menuLink('creatorAnalytics','Статистика и приглашения','Просмотры, подписчики и рефералы')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Сообщество</h2>'+menuLink('myActivity','Задания и достижения')+menuLink('brandCabinet','Для брендов','Заявки на сотрудничество')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Помощь</h2>'+menuLink('myReportsBtn','Жалобы и обращения')+menuLink('support','Поддержка')+(state.user?.is_admin?menuLink('adminOpen','Администрирование','Жалобы, модерация и ограничения'):'')+'</section>';
@@ -1136,10 +1140,14 @@ function render(){
   thumbObserver?.disconnect();thumbObserver=null;
   for(const url of marketImages)URL.revokeObjectURL(url);marketImages=[];
   $('creditCount').textContent=state.user?state.user.clean_credits+' HD':'— HD';
+  $('testWalletTop').hidden=!state.features.test_wallet;
+  $('testWalletTop').textContent=(state.features.test_wallet_balance??'—')+' T★';
+  button('testWalletTop',()=>openTestWallet());
   if(state.user?.restriction?.mode==='full')state.tab='profile';
   $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='gallery'?galleryScreen():state.tab==='profile'?profile():state.tab==='market'?marketScreen():communityHeading()+communityScreen()+demoAd(state.tab);
   $('orderStatus').hidden=!state.order;
   document.querySelectorAll('[data-tab]').forEach(x=>{const selected=x.dataset.tab===state.tab||(x.dataset.tab==='raids'&&state.tab==='drops');x.classList.toggle('active',selected);if(selected)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
+  button('testWalletProfile',()=>openTestWallet());
   button('adminOpen',()=>adminPanel());button('myReportsBtn',reportCenter);button('appealBan',()=>reportForm(null,'appeal'));button('restrictionRefresh',()=>refresh().catch(e=>notice(e.message)));
   if($('styleSearch'))$('styleSearch').oninput=function(){state.styleQuery=this.value;const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-preset]').forEach(b=>{b.hidden=!!q&&!b.textContent.toLowerCase().includes(q);});};
   button('toggleStyles',()=>{state.stylesExpanded=!state.stylesExpanded;if(!state.stylesExpanded)state.styleQuery='';render();});
@@ -1164,6 +1172,7 @@ function render(){
   const active=state.assets.find(a=>a.asset_id===state.active);
   if(active&&state.tab==='gallery'){
     showImage(active);
+    button('testUnlock',()=>openTestWallet(active.asset_id));
     button('unlock',async()=>{if(state.user?.clean_credits>0){try{await api('/api/assets/'+active.asset_id+'/unlock',{});await refresh();notice('HD открыт');}catch(e){notice(e.message);}}else offer('remove_watermark_35','Снятие водяного знака',35,active.asset_id);});
     button('sendSticker',async()=>{if(state.sending)return;state.sending=true;render();try{
       await api('/api/assets/'+active.asset_id+'/send',{});notice('Стикер отправлен в чат с Aura ✓');
@@ -1193,6 +1202,52 @@ async function openSupportHistory(){
 function sheet(title,body,back=null){
   modal('<div class="row-between"><div class="title-md">'+h(title)+'</div><button id="closeModal" class="btn btn-ghost">✕</button></div>'+body+(back?'<button id="extraBack" class="btn btn-ghost">Назад</button>':''));
   if(back)button('extraBack',back);
+}
+function testReceiptSplit(r){
+  if(!r.split)return '';
+  const t=v=>(v/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' T★';
+  return '<div class="muted">Aura: '+t(r.split.platform_cents)+' · Автор: '+t(r.split.author_cents)+' · Реферал: '+t(r.split.referral_cents)+' · Резерв: '+t(r.split.reserve_cents)+'</div>';
+}
+function testWalletBalance(w){
+  state.features.test_wallet_balance=w.balance;
+  $('testWalletTop').textContent=w.balance+' T★';
+}
+async function openTestWallet(preselect=null){
+  if(!state.features.test_wallet)return;
+  sheet('Тестовый кошелёк','<div id="testWalletPanel" class="form-stack" role="status">Загрузка…</div>');
+  const panel=$('testWalletPanel');
+  try{
+    const w=await api('/api/test-wallet');
+    if(!panel.isConnected)return;
+    testWalletBalance(w);
+    const assets=state.assets.filter(a=>a.is_watermarked);
+    panel.innerHTML='<section class="card form-stack"><div class="title-xs">Тестовый баланс</div><div class="title-md" style="font-size:28px">'+h(w.balance)+' T★</div><div class="muted">Это не Telegram Stars. Нельзя вывести, передать или обменять.</div><div class="grid2"><div class="stat"><div class="stat-val">'+h(w.hd)+'</div><div class="stat-lbl">Тестовые HD</div></div><div class="stat"><div class="stat-val">'+h(w.listings.length)+'</div><div class="stat-lbl">Покупок в каталоге</div></div></div><div class="muted">Тестовый Creator Pass: '+(w.pass_expires>Date.now()/1000?'до '+h(new Date(w.pass_expires*1000).toLocaleDateString('ru-RU')):'не активен')+'</div></section>'+
+      '<section class="card form-stack"><strong>Проверить покупку</strong>'+['bundle_5_hd','pack_15_hd','creator_pass_7d','market_sticker_49'].map(code=>'<button class="btn btn-ghost" data-test-product="'+code+'" '+(w.balance<w.products[code].price?'disabled':'')+'>'+h(w.products[code].title)+(code==='market_sticker_49'?' (пример)':'')+' · '+h(w.products[code].price)+' T★</button>').join('')+'</section>'+
+      (assets.length?'<section class="card form-stack"><strong>Тест HD на своей работе</strong><select class="field" id="testAsset">'+assets.map(a=>'<option value="'+h(a.asset_id)+'" '+(preselect===a.asset_id?'selected':'')+'>'+h(a.prompt.slice(0,75))+(w.unlocked.includes(a.asset_id)?' · тест HD ✓':'')+'</option>').join('')+'</select><button id="testAssetPay" class="btn btn-gold">Снять знак за 35 T★</button><button id="testAssetCredit" class="btn btn-ghost">Использовать 1 тестовый HD</button><button id="testAssetPreview" class="btn btn-primary">Посмотреть тестовый HD</button><div id="testHdImage"></div></section>':'')+
+      '<section class="card form-stack"><strong>Журнал тестовых операций</strong>'+(w.receipts.length?w.receipts.slice().reverse().map(r=>'<div class="rank"><strong>'+h(r.title)+' · '+(r.amount?'-'+h(r.amount)+' T★':'1 HD')+'</strong><div class="muted">Остаток: '+h(r.balance)+' T★ · '+h(new Date(r.created_at*1000).toLocaleString('ru-RU'))+'</div>'+testReceiptSplit(r)+'</div>').join(''):'<span class="muted">Пока нет покупок.</span>')+'</section><p class="muted">Журнал изолирован: авторы не получают выплаты, пропуск не даёт права реальной публикации, AI-квоты не меняются.</p>';
+    panel.querySelectorAll('[data-test-product]').forEach(b=>b.onclick=()=>{const code=b.dataset.testProduct;testPurchase(code,w.products[code].title,w.products[code].price);});
+    function syncAsset(){
+      const opened=w.unlocked.includes($('testAsset').value);
+      $('testAssetPay').disabled=opened||w.balance<35;
+      $('testAssetCredit').disabled=opened||w.hd<1;
+      $('testAssetPreview').disabled=!opened;
+      $('testHdImage').replaceChildren();
+    }
+    if($('testAsset')){
+      $('testAsset').onchange=syncAsset;syncAsset();
+      button('testAssetPay',()=>testPurchase('remove_watermark_35','Тест снятия знака',35,$('testAsset').value));
+      button('testAssetCredit',()=>testPurchase('use_hd','Использовать тестовый HD',0,$('testAsset').value));
+      button('testAssetPreview',async()=>{const aid=$('testAsset').value,box=$('testHdImage');try{const blob=await api('/api/test-wallet/assets/'+encodeURIComponent(aid)+'/image',undefined,true);if(!box.isConnected||$('testAsset').value!==aid)return;const url=URL.createObjectURL(blob);modalImages.push(url);const img=document.createElement('img');img.src=url;img.alt='Тестовый HD';img.style.cssText='width:100%;border-radius:12px';box.replaceChildren(img);}catch(e){notice(e.message);}});
+    }
+  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
+function testPurchase(code,title,price,asset_id=null,listing_id=null){
+  if(!state.features.test_wallet)return;
+  const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const request_id=hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+  sheet('Тестовая покупка','<section class="card form-stack"><strong>'+h(title)+'</strong><span class="title-md">'+(price?h(price)+' T★':'1 тестовый HD')+'</span><span class="muted">Только внутренний тестовый баланс. Настоящие Stars не списываются.</span><button id="testConfirm" class="btn btn-primary">Подтвердить тест</button></section>',()=>openTestWallet(asset_id));
+  button('testConfirm',async()=>{const b=$('testConfirm');b.disabled=true;try{const w=await api('/api/test-wallet/purchase',{product_code:code,request_id,asset_id,listing_id});testWalletBalance(w);notice('Тестовая операция выполнена');if(b.isConnected)openTestWallet(asset_id);render();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
 }
 function saveBlob(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);

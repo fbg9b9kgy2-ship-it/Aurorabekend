@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
+from app.test_wallet import enabled as test_wallet_enabled, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, edit_image, prepare_reference, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
@@ -61,13 +62,14 @@ async def lifespan(_: FastAPI):
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
                 raise RuntimeError("Aura schema needs migration")
         await cache.ping()
+        await seed_test_wallet(cache)
         log.warning("AURA_GENERATOR_CONFIG enabled=%s account_valid=%s token_present=%s daily_limit=%s total_limit=%s", settings.image_generation_enabled, bool(re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)), bool(settings.cloudflare_api_token.strip()), settings.image_daily_global_limit, settings.image_total_limit)
         yield
     finally:
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.12.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.12.1-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -268,6 +270,10 @@ async def me(uid=Depends(get_user)):
             f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False})
             if user["restriction"]["mode"]=="full":
                 f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
+        f["test_wallet"] = test_wallet_enabled(uid) and not user["is_frozen"] and not user["restriction"]
+        if f["test_wallet"]:
+            raw = await cache.get(test_wallet_key(uid))
+            f["test_wallet_balance"] = json.loads(raw)["balance"] if raw else None
         return {"user":user,"features":f}
 
 def asset_data(row):
@@ -858,3 +864,5 @@ install_admin(app,get_user,lambda:db,lambda:cache,lock_user)
 
 from app.engagement import install as install_engagement
 install_engagement(app,get_user,lambda:db,lambda:cache,lock_user)
+
+install_test_wallet(app,get_user,lambda:db,lambda:cache,lock_user)

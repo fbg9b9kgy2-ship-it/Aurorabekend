@@ -25,5 +25,7 @@ class Settings(BaseSettings):
     market_moderator_ids: str = ""
     aura_admin_ids: str = ""
     market_payments_enabled: bool = False
+    test_wallet_user_id: int = 0
+    test_wallet_initial_balance: int = 0
 
 settings = Settings()
