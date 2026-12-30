@@ -42,6 +42,21 @@ CREATE TABLE IF NOT EXISTS assets (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(owner_id,created_at DESC);
+-- v2.9.2: independent personal photo quota, same durable shared provider budget.
+DO $photo_quota$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='photo_quota_left') THEN
+    ALTER TABLE users ADD COLUMN photo_quota_left integer NOT NULL DEFAULT 1 CHECK(photo_quota_left BETWEEN 0 AND 1);
+    ALTER TABLE users ADD COLUMN photo_quota_date date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date);
+    -- One-time backfill: successful photo edits from v2.9.1 earlier today already count.
+    UPDATE users u SET photo_quota_left=0
+      WHERE EXISTS (SELECT 1 FROM assets a WHERE a.owner_id=u.telegram_id
+        AND a.preset_code IN ('photo_enhance','photo_sticker','photo_cartoon','photo_background','photo_custom')
+        AND (a.created_at AT TIME ZONE 'UTC')::date=(now() AT TIME ZONE 'UTC')::date);
+  END IF;
+END;
+$photo_quota$;
+
 CREATE TABLE IF NOT EXISTS orders (
   order_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id bigint NOT NULL REFERENCES users(telegram_id),

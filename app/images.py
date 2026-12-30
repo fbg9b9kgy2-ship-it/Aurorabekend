@@ -1,6 +1,7 @@
 import base64
 import io
 import asyncio
+import logging
 import httpx
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from app.config import settings
@@ -158,9 +159,18 @@ async def edit_image(reference: bytes, mode: str, prompt: str):
             data={"prompt": instruction, "width": "512", "height": "512"},
             files={"input_image_0": ("reference.jpg", reference, "image/jpeg")})
         if not response.is_success:
+            # Log only numeric status/error codes, not the request, image, prompt or secret.
+            codes = []
+            try:
+                errors = response.json().get("errors", [])
+                codes = [item.get("code") for item in errors[:5] if isinstance(item, dict) and type(item.get("code")) is int]
+            except Exception:
+                pass
+            logging.getLogger("aura").warning("AURA_PHOTO_PROVIDER_ERROR status=%s codes=%s", response.status_code, codes)
             raise RuntimeError("Image provider error")
         result = response.json()
         if not result.get("success"):
+            logging.getLogger("aura").warning("AURA_PHOTO_PROVIDER_ERROR status=%s invalid_result=true", response.status_code)
             raise RuntimeError("Image provider error")
         encoded = result["result"]["image"]
         if len(encoded) > 34 * 1024 * 1024:

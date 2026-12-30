@@ -50,6 +50,7 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(*) FROM image_attempts")
+            await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
             await conn.fetchval("SELECT count(*) FROM creator_submissions")
@@ -64,7 +65,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.9.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.9.2-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -127,10 +128,12 @@ async def lock_user(conn, uid):
 async def reset_quota(conn, uid):
     await conn.execute("""UPDATE users SET free_quota_left=1, quota_date=(now() AT TIME ZONE 'UTC')::date
         WHERE telegram_id=$1 AND quota_date < (now() AT TIME ZONE 'UTC')::date""", uid)
+    await conn.execute("""UPDATE users SET photo_quota_left=1, photo_quota_date=(now() AT TIME ZONE 'UTC')::date
+        WHERE telegram_id=$1 AND photo_quota_date < (now() AT TIME ZONE 'UTC')::date""", uid)
 
 async def profile(conn, uid):
     await reset_quota(conn, uid)
-    row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
+    row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,photo_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
     if not row:
         raise HTTPException(401, "Session user no longer exists")
     return dict(row)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid)}
@@ -222,14 +225,18 @@ async def generation_budget(conn):
     counts = await conn.fetchrow("""SELECT count(*) AS total,
         count(*) FILTER (WHERE created_at > now()-interval '24 hours') AS recent
         FROM image_attempts""")
-    return (counts["recent"] < min(5, max(0, settings.image_daily_global_limit))
-            and counts["total"] < min(300, max(0, settings.image_total_limit)))
+    if counts["total"] >= min(300, max(0, settings.image_total_limit)):
+        return "total"
+    if counts["recent"] >= min(5, max(0, settings.image_daily_global_limit)):
+        return "daily"
+    return "available"
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
     async with db.acquire() as conn:
         f = features()
-        f["generation_available"] = f["generation"] and await generation_budget(conn)
+        f["ai_budget_status"] = await generation_budget(conn)
+        f["generation_available"] = f["generation"] and f["ai_budget_status"] == "available"
         f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
         if user["restriction"]:
@@ -332,7 +339,7 @@ async def edit_photo(body: EditRequest, uid=Depends(get_user)):
                                 lambda: edit_image(reference, body.mode, prompt))
 
 async def run_image_job(uid, path, preset_code, prompt, provider):
-    # Shared rate, personal quota, global durable attempt budget, and storage.
+    # Shared rate, global durable attempt budget, and storage. Personal quotas are separate.
     await enforce_sliding_window(cache,uid,3,60,"gen")
     # All image provider calls reserve a durable budget slot before leaving Postgres.
     # Free staging traffic can never consume an unimplemented paid/VIP allowance.
@@ -342,12 +349,18 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
             await lock_user(conn,uid)
             await ensure_action(conn,uid,"POST",path)
             await reset_quota(conn,uid)
-            day = await conn.fetchval("""UPDATE users SET free_quota_left=free_quota_left-1
-               WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
-            if day is None:
-                raise HTTPException(403,"Free quota exhausted or account frozen")
+            if path == "/api/studio/edit":
+                day = await conn.fetchval("""UPDATE users SET photo_quota_left=photo_quota_left-1
+                   WHERE telegram_id=$1 AND NOT is_frozen AND photo_quota_left>0 RETURNING photo_quota_date""",uid)
+                if day is None:
+                    raise HTTPException(403,"Photo quota exhausted or account frozen")
+            else:
+                day = await conn.fetchval("""UPDATE users SET free_quota_left=free_quota_left-1
+                   WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
+                if day is None:
+                    raise HTTPException(403,"Free quota exhausted or account frozen")
             await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
-            if not await generation_budget(conn):
+            if await generation_budget(conn) != "available":
                 raise HTTPException(429,"Staging generation budget exhausted")
             # Maximum PNG sizes are bounded below; check storage again at write time.
             stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
@@ -369,14 +382,17 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
                     uid,preset_code,prompt,preview,clean)
     except BaseException as exc:
         async with db.acquire() as conn:
-            await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
+            if path == "/api/studio/edit":
+                await conn.execute("UPDATE users SET photo_quota_left=1 WHERE telegram_id=$1 AND photo_quota_date=$2 AND photo_quota_left=0",uid,day)
+            else:
+                await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
         if isinstance(exc, HTTPException):
             raise
         if isinstance(exc, asyncio.CancelledError):
             raise
-        log.warning("Image generation failed")
+        log.warning("AURA_IMAGE_FAILED kind=%s error_type=%s", "photo" if path == "/api/studio/edit" else "text", type(exc).__name__)
         raise HTTPException(502,"Generation failed; quota restored") from None
-    log.info("AURA_GENERATION_STORED")
+    log.info("AURA_GENERATION_STORED kind=%s", "photo" if path == "/api/studio/edit" else "text")
     return {"asset":asset_data(row)}
 
 @app.post("/api/assets/{asset_id}/unlock")

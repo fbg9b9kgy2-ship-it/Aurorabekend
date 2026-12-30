@@ -282,7 +282,7 @@ nav button{min-width:0;flex:1;font-size:11px} nav .nav-ico{font-size:19px} .stat
 .field{width:100%;border:1px solid var(--border);background:#171b2a;color:var(--text);border-radius:12px;padding:12px;font:inherit;font-size:16px;min-width:0}.market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.market-tile{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:8px}.market-img{width:100%;aspect-ratio:1;object-fit:contain;background:#202238;border-radius:12px}.market-line{display:flex;flex-direction:column;gap:8px}.form-stack{display:flex;flex-direction:column;gap:8px}.btn{white-space:normal}.sheet{max-height:88dvh;overscroll-behavior:contain}.toast{z-index:80}.thumb{overflow:hidden}.thumb-art img{width:100%;height:100%;object-fit:contain}
 .admin-card{display:flex;flex-direction:column;gap:9px;overflow-wrap:anywhere}.restriction-box{border-color:#ef4444;background:#301b25}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tool-button{padding:9px 4px;font-size:13px;min-height:44px;border:1px solid var(--border)}.tool-button.selected{background:#6d28d9;border-color:#c4b5fd}.draw-control{display:grid;grid-template-columns:90px minmax(0,1fr) 42px;gap:8px;align-items:center;font-size:13px}.draw-control input{width:100%}.swatches{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.swatches button{width:100%;aspect-ratio:1;min-width:0;padding:0;border-radius:10px;min-height:32px}.editor-sheet{max-height:94dvh}.field-note{font-size:12px;color:var(--muted)}.preset-search{margin-bottom:8px}.presets{max-height:340px;overflow-y:auto}.admin-badge{color:#a7f3d0}.form-stack select{width:100%}
 [hidden]{display:none!important}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.9.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.9.2 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="market"><span class="nav-ico">🛒</span>Магазин</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -355,7 +355,8 @@ async function api(path, data, binary=false){
     'Photo AI is not enabled':'AI-редактор пока не включён.',
     'Invalid or empty editor image':'Добавьте фото или рисунок на холст.',
     'Describe the desired changes':'Опишите, что нужно изменить.',
-    'Free quota exhausted or account frozen':'Дневная AI-квота исчерпана или аккаунт ограничен.',
+    'Photo quota exhausted or account frozen':'Дневная квота обработки фото исчерпана или аккаунт ограничен.',
+    'Free quota exhausted or account frozen':'Дневная квота генерации исчерпана или аккаунт ограничен.',
     'Staging image storage full':'Хранилище тестового приложения заполнено.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
@@ -469,12 +470,12 @@ function openEditor(){
   modal('<div class="row-between"><div><div class="title-md">🎨 Редактор стикера</div><div class="muted">512 × 512 · прозрачный PNG</div></div><button id="closeModal" class="btn btn-ghost">✕</button></div>'+
     '<canvas id="drawCanvas" width="512" height="512" style="width:100%;max-width:440px;aspect-ratio:1;display:block;margin:auto;touch-action:none;border-radius:12px;background:repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px"></canvas>'+
     '<div class="row-gap"><input id="drawImport" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="drawImportBtn" class="btn btn-ghost flex1">📷 Загрузить фото</button><button id="drawAiToggle" class="btn btn-primary flex1">✨ AI-фото</button></div>'+
-    '<section id="drawAiPanel" class="card form-stack" hidden style="border-color:#a78bfa"><div class="row-between"><strong>AI-редактор фото</strong><span class="muted">1 AI-попытка</span></div>'+
+    '<section id="drawAiPanel" class="card form-stack" hidden style="border-color:#a78bfa"><div class="row-between"><strong>AI-редактор фото</strong><span id="photoQuotaLabel" class="muted">Фото: —/1</span></div>'+
     '<div class="tools" id="aiModes">'+[['enhance','✨ Улучшить'],['sticker','🎨 В стикер'],['cartoon','😎 Мультфильм'],['background','◻ Простой фон'],['custom','✍️ Изменить']].map(([id,label])=>'<button type="button" class="btn btn-ghost tool-button '+(id==='enhance'?'selected':'')+'" data-ai-mode="'+id+'">'+label+'</button>').join('')+'</div>'+
     '<p id="aiModeHint" class="field-note">Улучшает свет, цвет и детали. AI может немного изменить изображение.</p>'+
     '<textarea id="drawAiPrompt" rows="2" maxlength="300" placeholder="Дополнительно: например, ярче цвета"></textarea>'+
     '<label style="display:flex;align-items:flex-start;gap:8px;font-size:12px"><input id="drawAiConsent" type="checkbox">Разрешаю отправить текущее фото или рисунок в Cloudflare AI для обработки. Загружаю только изображения, на которые имею права.</label>'+
-    '<div id="drawAiStatus" class="field-note" role="status" aria-live="polite"></div>'+
+    '<div id="drawAiStatus" class="field-note" role="status" aria-live="polite"></div><div id="drawAiError" class="field-note" role="alert" hidden></div><button id="drawAiRefresh" class="btn btn-ghost btn-sm">↻ Обновить лимит</button>'+
     '<button id="drawAiRun" class="btn btn-primary">Обработать фото</button>'+
     '<div id="drawAiResult" hidden><div class="grid2" style="gap:8px"><div><div class="muted">До</div><img id="drawAiBefore" alt="Исходник" style="width:100%;aspect-ratio:1;object-fit:contain;background:#202739;border-radius:10px"></div><div><div class="muted">После</div><img id="drawAiAfter" alt="AI-результат" style="width:100%;aspect-ratio:1;object-fit:contain;background:#202739;border-radius:10px"></div></div><div class="field-note">AI-версия с AURA сохранена в галерее. Исходник остался на холсте.</div><button id="drawAiGallery" class="btn btn-sky" style="width:100%">Открыть результат в галерее</button></div></section>'+
     '<div id="toolHint" class="field-note">Рисуйте пальцем на холсте.</div>'+
@@ -487,7 +488,7 @@ function openEditor(){
     '<div class="row-gap"><input id="drawText" class="field" maxlength="60" placeholder="Текст или эмодзи" style="flex:1"><button id="drawAddText" class="btn btn-ghost">Разместить</button></div>'+
     '<div class="tools"><button id="drawOutline" class="btn btn-ghost tool-button">Белый контур</button><button id="drawFlip" class="btn btn-ghost tool-button">Отразить ↔</button><button id="drawRotate" class="btn btn-ghost tool-button">Поворот ↻</button></div>'+
     '<div class="card form-stack"><strong>Быстрая коррекция без AI</strong><div class="tools"><button id="photoBright" class="btn btn-ghost tool-button">Свет +</button><button id="photoContrast" class="btn btn-ghost tool-button">Контраст +</button><button id="photoBW" class="btn btn-ghost tool-button">Ч/Б</button></div><div class="muted">Изменения можно отменить.</div></div>'+
-    '<input id="drawingName" class="field" maxlength="80" placeholder="Название рисунка (необязательно)"><button id="drawGallery" class="btn btn-primary">Сохранить в галерею</button><div class="row-gap"><button id="drawLocal" class="btn btn-ghost flex1">Черновик</button><button id="drawSave" class="btn btn-ghost flex1">Скачать PNG</button></div><div class="muted">До 5 новых ручных рисунков в сутки, 20 на аккаунт. Ручной редактор не расходует AI или Stars; AI-фото расходует общую AI-квоту.</div>');
+    '<input id="drawingName" class="field" maxlength="80" placeholder="Название рисунка (необязательно)"><button id="drawGallery" class="btn btn-primary">Сохранить в галерею</button><div class="row-gap"><button id="drawLocal" class="btn btn-ghost flex1">Черновик</button><button id="drawSave" class="btn btn-ghost flex1">Скачать PNG</button></div><div class="muted">До 5 новых ручных рисунков в сутки, 20 на аккаунт. Ручной редактор не расходует AI или Stars; AI-фото имеет отдельную личную квоту (1 в сутки); общий серверный бюджет не изменился.</div>');
   $('modal').querySelector('.sheet')?.classList.add('editor-sheet');
   const c=$('drawCanvas'),ctx=c.getContext('2d',{willReadFrequently:true}),galleryBtn=$('drawGallery');
   if(!ctx){notice('Холст не поддерживается этим браузером');return;}
@@ -579,18 +580,20 @@ function openEditor(){
   const aiHints={enhance:'Улучшает свет, цвет и детали. AI может немного изменить изображение.',sticker:'Создаёт стикер по фото с узнаваемыми чертами.',cartoon:'Перерисовывает фото в мультяшном стиле.',background:'Упрощает фон, сохраняя главный объект. Не гарантирует прозрачность.',custom:'Опишите изменения своими словами.'};
   const aiRun=$('drawAiRun'),aiStatus=$('drawAiStatus'),aiPanel=$('drawAiPanel');
   function aiAvailability(){
-    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?'Общий лимит AI исчерпан.':state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.free_quota_left?'Дневная AI-квота исчерпана.':'Осталось AI-попыток: '+state.user.free_quota_left+'.';
+    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?(state.features.ai_budget_status==='total'?'Общий бюджет теста исчерпан.':'Общий лимит AI за 24 часа исчерпан.'):state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?'Дневная квота фото исчерпана. Обновится в 00:00 UTC.':'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
   }
   function updateAiButton(){
     if(!aiRun.isConnected)return;
-    aiRun.disabled=saving||state.busy||!state.token||!state.features.photo_edit||state.features.photo_edit_available===false||!state.user?.free_quota_left||state.user?.is_frozen||!$('drawAiConsent').checked;
+    aiRun.disabled=saving||state.busy||!state.token||!state.features.photo_edit||state.features.photo_edit_available===false||!state.user?.photo_quota_left||state.user?.is_frozen||!$('drawAiConsent').checked;
     aiStatus.textContent=aiAvailability();
+    $('photoQuotaLabel').textContent='Фото: '+(state.user?.photo_quota_left??'—')+'/1';
   }
   button('drawAiToggle',()=>{aiPanel.hidden=!aiPanel.hidden;if(!aiPanel.hidden){updateAiButton();aiPanel.scrollIntoView({block:'nearest'});}});
   aiPanel.querySelectorAll('[data-ai-mode]').forEach(b=>b.onclick=()=>{
     if(saving)return;aiMode=b.dataset.aiMode;aiPanel.querySelectorAll('[data-ai-mode]').forEach(x=>x.classList.toggle('selected',x===b));$('aiModeHint').textContent=aiHints[aiMode];
     $('drawAiPrompt').placeholder=aiMode==='custom'?'Например: замени фон на космос, добавь сияние':'Дополнительно: например, ярче цвета';
   });
+  button('drawAiRefresh',async()=>{if(!state.token||saving)return;const btn=$('drawAiRefresh');btn.disabled=true;try{await refresh();if(c.isConnected)updateAiButton();}catch(e){notice(e.message);}finally{if(btn.isConnected)btn.disabled=false;}});
   $('drawAiConsent').onchange=updateAiButton;
   updateAiButton();
   button('drawAiGallery',()=>{if(!aiAsset)return;saveDraft(true);state.active=aiAsset;state.tab='studio';closeModal();render();const a=state.assets.find(x=>x.asset_id===aiAsset);if(a)showImage(a);else refresh().catch(e=>notice(e.message));});
@@ -601,7 +604,7 @@ function openEditor(){
     if(!snap().data.some((v,i)=>i%4===3&&v>0))return notice('Загрузите фото или нарисуйте стикер');
     const original=c.toDataURL('image/png'),encoded=original.split(',')[1];
     if(!encoded||encoded.length>1480000)return notice('Изображение слишком большое');
-    saveDraft(true);saving=true;state.busy=true;aiRun.disabled=true;galleryBtn.disabled=true;aiRun.textContent='AI обрабатывает…';aiStatus.textContent='Обычно занимает несколько секунд. Не закрывайте приложение.';$('drawAiResult').hidden=true;
+    saveDraft(true);$('drawAiError').hidden=true;saving=true;state.busy=true;aiRun.disabled=true;galleryBtn.disabled=true;aiRun.textContent='AI обрабатывает…';aiStatus.textContent='Обычно занимает несколько секунд. Не закрывайте приложение.';$('drawAiResult').hidden=true;
     try{
       const result=await api('/api/studio/edit',{mode:aiMode,prompt,image_png:encoded,consent:true});
       aiAsset=result.asset.asset_id;state.active=aiAsset;state.tab='studio';
@@ -613,7 +616,7 @@ function openEditor(){
       if(!c.isConnected)return;
       const url=URL.createObjectURL(blob);modalImages.push(url);
       $('drawAiBefore').src=original;$('drawAiAfter').src=url;$('drawAiResult').hidden=false;
-    }catch(e){notice(e.message);try{if(state.token)await refresh();}catch{}}
+    }catch(e){notice(e.message);if(c.isConnected){$('drawAiError').textContent=e.message;$('drawAiError').hidden=false;}try{if(state.token)await refresh();}catch{}}
     finally{saving=false;state.busy=false;render();if(c.isConnected){aiRun.textContent='Обработать фото';galleryBtn.disabled=!state.token;$('drawAiConsent').checked=false;updateAiButton();}}
   });
   button('drawGallery',async()=>{if(!idle())return;saving=true;galleryBtn.disabled=true;
@@ -660,7 +663,7 @@ function studio(){
   '<div class="row-gap"><button id="sendSticker" class="btn btn-sky flex1" '+(!state.features.send_sticker||state.sending?'disabled':'')+'>'+(state.sending?'Отправляем…':'В чат с Aura')+'</button><button id="download" class="btn btn-ghost">PNG ↓</button></div>'+
   (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold" style="width:100%">'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'')+
   '<div class="muted">Стикер 512×512 придёт в личный чат с ботом. HD означает снятие знака AURA, а не увеличение разрешения.</div>':'')+'</div>'+
-  '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
+  '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · Фото: '+(state.user?.photo_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
   '<input id="styleSearch" class="field preset-search" placeholder="Найти стиль или жанр" maxlength="50"><div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
   '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
   '<button id="generate" class="btn btn-primary" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+

@@ -19,7 +19,7 @@ def test_edit_ban_policy():
 def test_photo_edit_quota_privacy_and_failure(monkeypatch):
     settings=main.settings
     for key,value in {"bot_token":TOKEN,"image_generation_enabled":True,"image_edit_enabled":True,
-                      "cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake-only","image_total_limit":2,
+                      "cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake-only","image_total_limit":3,
                       "image_daily_global_limit":5,"payments_enabled":False,"market_payments_enabled":False}.items():
         monkeypatch.setattr(settings,key,value)
     file=BytesIO()
@@ -33,9 +33,11 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
             raise RuntimeError("test provider failure")
         return pngs
     monkeypatch.setattr(main,"edit_image",edit)
-    async def unexpected(*args):
-        raise AssertionError("Text generation must not reach provider after budget exhaustion")
-    monkeypatch.setattr(main,"generate_image",unexpected)
+    text_calls=[]
+    async def generate(*args):
+        text_calls.append(args)
+        return pngs
+    monkeypatch.setattr(main,"generate_image",generate)
     with TestClient(main.app) as c:
         async def reset():
             async with main.db.acquire() as conn:
@@ -57,18 +59,32 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
         assert c.post("/api/studio/edit",json=body,headers=a).status_code==503
         monkeypatch.setattr(settings,"image_edit_enabled",True)
         assert not calls and me(a)["user"]["free_quota_left"]==1
+        # The reported regression: standard generation consumed the last normal credit,
+        # but an independent photo edit remains available under the same global budget.
+        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=a).status_code==200
+        assert me(a)["user"]["free_quota_left"]==0
+        assert me(a)["user"]["photo_quota_left"]==1
         r=c.post("/api/studio/edit",json=body,headers=a)
         assert r.status_code==200,r.text
         asset=r.json()["asset"]
         assert asset["preset_code"]=="photo_custom" and asset["is_watermarked"]
         assert me(a)["user"]["free_quota_left"]==0
+        assert me(a)["user"]["photo_quota_left"]==0
         assert c.get(asset["preview_url"],headers=a).content==pngs[1]
         assert c.get(asset["preview_url"],headers=b).status_code==404
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=a).status_code==403
+        assert c.post("/api/studio/edit",json=body,headers=a).status_code==403
         assert c.post("/api/studio/edit",json=body|{"prompt":"fail"},headers=b).status_code==502
         assert me(b)["user"]["free_quota_left"]==1
+        assert me(b)["user"]["photo_quota_left"]==1
         assert not me(third)["features"]["photo_edit_available"]
         assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=third).status_code==429
         assert c.post("/api/studio/edit",json=body,headers=third).status_code==429
-        assert me(third)["user"]["free_quota_left"]==1 and len(calls)==2
+        assert me(third)["user"]["free_quota_left"]==1 and me(third)["user"]["photo_quota_left"]==1
+        assert len(calls)==2 and len(text_calls)==1
+        assert me(third)["features"]["ai_budget_status"]=="total"
+        async def age_photo_quota():
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET photo_quota_date=photo_quota_date-1 WHERE telegram_id=88701")
+        c.portal.call(age_photo_quota)
+        assert me(a)["user"]["photo_quota_left"]==1 and me(a)["user"]["free_quota_left"]==0
         assert c.post("/api/studio/edit",content=iter([b'x'*800000,b'y'*800000]),headers=a).status_code==413
