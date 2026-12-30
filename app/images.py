@@ -57,3 +57,17 @@ async def generate_image(preset, prompt):
             raise ValueError("Image too large")
         raw = base64.b64decode(encoded, validate=True)
     return await asyncio.to_thread(prepare_sticker, raw)
+
+
+def telegram_sticker(png: bytes) -> bytes:
+    """Encode an already-authorized preview or HD PNG as a Telegram static sticker."""
+    with Image.open(io.BytesIO(png)) as im:
+        if im.size != (512, 512):
+            raise ValueError("Unexpected sticker size")
+        art = im.convert("RGBA")
+    for quality in (90, 75, 60, 40):
+        output = io.BytesIO()
+        art.save(output, format="WEBP", quality=quality, method=4)
+        if output.tell() <= 512 * 1024:
+            return output.getvalue()
+    raise ValueError("Sticker exceeds Telegram size limit")

@@ -24,6 +24,10 @@ def test_payment_and_refund(monkeypatch):
     Image.new("RGBA",(32,32),(0,255,0,255)).save(b,format="PNG")
     pngs=prepare_sticker(b.getvalue())
     calls=[]
+    sent=[]
+    async def send(uid, webp):
+        sent.append((uid,webp))
+    monkeypatch.setattr(main,"send_sticker_to_chat",send)
     async def fake_tg(method,payload,timeout=5):
         calls.append((method,payload))
         return "https://t.me/$fake" if method=="createInvoiceLink" else True
@@ -45,7 +49,12 @@ def test_payment_and_refund(monkeypatch):
         assert c.get(url,headers=auth).content==pngs[1]
         assert c.get(url).status_code==401
         other=c.post("/api/auth/session",json={"init_data":signed_init(uid=456)}).json()
-        assert c.get(url,headers={"Authorization":"Bearer "+other["access_token"]}).status_code==404
+        other_auth={"Authorization":"Bearer "+other["access_token"]}
+        assert c.get(url,headers=other_auth).status_code==404
+        send_url="/api/assets/"+aid+"/send"
+        assert c.post(send_url,headers=other_auth,json={}).status_code==404
+        assert c.post(send_url,headers=auth,json={"chat_id":456}).status_code==200
+        assert sent[-1]==(123,main.telegram_sticker(pngs[1]))
         assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth).status_code==403
         assert c.post("/api/billing/create-invoice",json={"product_code":"raid_boost"},headers=auth).status_code==400
         inv=c.post("/api/billing/create-invoice",json={"product_code":"remove_watermark_35","asset_id":aid},headers=auth)
@@ -66,6 +75,8 @@ def test_payment_and_refund(monkeypatch):
         assert c.post("/api/tg/webhook",json=event,headers=wh).status_code==200
         assert c.post("/api/tg/webhook",json=event,headers=wh).status_code==200
         assert c.get(url,headers=auth).content==pngs[0]
+        assert c.post(send_url,headers=auth,json={}).status_code==200
+        assert sent[-1]==(123,main.telegram_sticker(pngs[0]))
         assert c.get("/api/orders/"+oid,headers=auth).json()["status"]=="paid"
         refund={"update_id":4,"message":{"refunded_payment":payment}}
         assert c.post("/api/tg/webhook",json=refund,headers=wh).status_code==200
@@ -92,6 +103,8 @@ def test_payment_and_refund(monkeypatch):
         user=c.get("/api/me",headers=auth).json()["user"]
         assert user["clean_credits"]==0 and user["is_frozen"] and user["debt_credits"]==1
         assert c.get(url,headers=auth).content==pngs[1]
+        assert c.post(send_url,headers=auth,json={}).status_code==200
+        assert sent[-1]==(123,main.telegram_sticker(pngs[1]))
 
 def test_durable_generation_budget(monkeypatch):
     settings = main.settings
@@ -130,6 +143,7 @@ def test_durable_generation_budget(monkeypatch):
         assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth2).status_code==429
         assert c.get("/api/me", headers=auth2).json()["user"]["free_quota_left"]==1
         assert len(attempts)==2
+        assert not c.get("/api/me",headers=auth2).json()["features"]["generation_available"]
         # Chunked bodies must be bounded on actual bytes, regardless of headers.
         assert c.post("/api/auth/session",content=iter([b"x"*40000,b"y"*40000])).status_code==413
         assert c.post("/api/auth/session",json={"init_data":"invalid"}).status_code==401

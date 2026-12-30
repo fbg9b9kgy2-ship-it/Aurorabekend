@@ -9,7 +9,7 @@
 * XTR: 35 ★ за снятие WM конкретного стикера; 5 HD за 149 ★, 15 HD за 399 ★; выключено до подтверждения готовности.
 * Оплата после successful_payment, серверный pre-checkout, idempotency, refund/clawback. Несопоставленные платежи требуют ручной сверки payment_exceptions.
 * Rewarded S2S только при подключённом провайдере, справочный KB и сохранение тикетов. Операторское оповещение не подключено.
-* Drops, Raids, Guilds, подписки, B2B, выплаты рефералам и отправка стикеров через Telegram ещё не готовы; их реальные оплаты запрещены. Внутренний referral ledger не является Telegram Stars балансом.
+* Drops, Raids, Guilds, подписки, B2B, выплаты рефералам и создание стикерпаков ещё не готовы; их реальные оплаты запрещены. Внутренний referral ledger не является Telegram Stars балансом.
 * Код schema.sql рассчитан на новую БД. Для существующей базы требуется отдельная миграция/резервная копия.
 
 ## Railway
@@ -22,7 +22,8 @@
 
 ## API для фронтенда
 POST /api/auth/session {"init_data":"..."} -> access_token, user, features. Остальные клиентские запросы используют Authorization: Bearer <access_token>. Сессия 1 час; при истечении нужно заново открыть Mini App. initData однократно погашается.
-GET /api/me, GET /api/assets, GET /api/assets/{asset_id}/image (загрузить fetch с Authorization, затем blob URL).
+GET /api/me (включая доступность бюджета), GET /api/assets, GET /api/assets/{asset_id}/image (загрузить fetch с Authorization, затем blob URL).
+POST /api/assets/{asset_id}/send — отправляет разрешённую версию WEBP только в личный чат владельца с ботом, без платной рассылки; лимит 3/мин и 20/сутки на пользователя, 60/ч в staging. Telegram должен разрешать сообщение от бота.
 POST /api/studio/generate {"preset_code":"cyber_cat","prompt":"..."} -> asset; 1 бесплатная генерация в день UTC. При ошибке генератора квота возвращается (аварийное завершение процесса требует восстановления).
 POST /api/assets/{asset_id}/unlock — тратит 1 HD-кредит.
 POST /api/billing/create-invoice {"product_code":"remove_watermark_35","asset_id":"<UUID>"} -> invoice_url, order_id. Пакеты HD без asset_id. Открыть инвойс через Telegram.WebApp.openInvoice; результат сверять GET /api/orders/{order_id}, затем /api/me и /api/assets. Только статус paid от сервера даёт право на товар.

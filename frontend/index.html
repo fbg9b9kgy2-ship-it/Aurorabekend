@@ -288,7 +288,7 @@ const presets = [
   ['crypto_gift','💎','Подарок','Светящийся кристалл удачи для чата']
 ];
 const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
-  prompt:presets[0][3],busy:false,token:'',messages:[],urls:new Map(),order:null};
+  prompt:presets[0][3],busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null};
 const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 function notice(msg) {
@@ -308,7 +308,12 @@ async function api(path, data, binary=false){
     res=await fetch(API_BASE+path,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
   }catch{throw new Error('Сервер недоступен. Повторите позже.');}
   if(res.status===401){state.token='';state.user=null;sessionStorage.removeItem('aura_session');render();throw new Error('Сессия истекла. Откройте Aura заново.');}
-  if(!res.ok){let d={};try{d=await res.json()}catch{}throw new Error(typeof d.detail==='string'?d.detail:'Ошибка сервера');}
+  if(!res.ok){let d={};try{d=await res.json()}catch{}const ru={
+    'Staging generation budget exhausted':'Лимит тестовой генерации исчерпан. Стикеры в галерее доступны.',
+    'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
+    'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
+    'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.'
+  };throw new Error(typeof d.detail==='string'?(ru[d.detail]||d.detail):'Ошибка сервера');}
   return binary?res.blob():res.json();
 }
 async function refresh(){
@@ -368,14 +373,19 @@ async function pollOrder(attempts=15){
 }
 function studio(){
   const a=state.assets.find(x=>x.asset_id===state.active);
+  const marked=a&&(a.is_watermarked||state.user?.is_frozen);
+  const available=state.features.generation&&state.features.generation_available!==false;
   return '<div class="chat-box chat-dark">'+
-  '<div class="row-between"><span class="muted">Превью стикера</span><span class="muted">'+(a?(a.is_watermarked?'AURA WM':'HD'):'')+'</span></div>'+
+  '<div class="row-between"><span class="muted">Превью стикера</span><span class="muted">'+(a?(marked?'AURA WM':'HD'):'')+'</span></div>'+
   '<div class="bubble-in">Создай свой стикер для чата ✨</div><div class="sticker-box g-violet" style="width:180px;height:180px;overflow:hidden"><img id="stickerImg" alt="Стикер Aura" hidden style="width:100%;height:100%;object-fit:contain"><span id="stickerEmpty" style="font-size:14px;text-align:center;padding:16px">'+(a?'Загрузка…':'Здесь появится ваш стикер')+'</span></div>'+
-  (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div><div class="row-gap">'+(a.is_watermarked?'<button id="unlock" class="btn btn-gold flex1" '+(!state.user?'disabled':'')+'>'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'<button id="download" class="btn btn-sky flex1">Скачать PNG</button>')+'</div>':'')+'</div>'+
+  (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div>'+
+  '<div class="row-gap"><button id="sendSticker" class="btn btn-sky flex1" '+(!state.features.send_sticker||state.sending?'disabled':'')+'>'+(state.sending?'Отправляем…':'В чат с Aura')+'</button><button id="download" class="btn btn-ghost">PNG ↓</button></div>'+
+  (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold" style="width:100%">'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'')+
+  '<div class="muted">Стикер придёт в личный чат с ботом. Оттуда его можно переслать друзьям.</div>':'')+'</div>'+
   '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
   '<div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
   '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
-  '<button id="generate" class="btn btn-primary" '+(!state.features.generation||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+
+  '<button id="generate" class="btn btn-primary" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+
   '<div class="card"><div class="row-between"><strong>Ваши стикеры</strong><span class="muted">'+state.assets.length+'</span></div><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'"><div class="thumb-art g-violet">✨</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></div>'+
   '<div class="row-gap"><button id="bundle5" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>5 HD · 149 ★</button><button id="bundle15" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>15 HD · 399 ★</button></div>';
 }
@@ -401,7 +411,15 @@ function render(){
   if(active&&state.tab==='studio'){
     showImage(active);
     button('unlock',async()=>{if(state.user?.clean_credits>0){try{await api('/api/assets/'+active.asset_id+'/unlock',{});await refresh();notice('HD открыт');}catch(e){notice(e.message);}}else offer('remove_watermark_35','Снятие водяного знака',35,active.asset_id);});
-    button('download',async()=>{await showImage(active);const url=state.urls.get(active.asset_id);if(url){const link=document.createElement('a');link.href=url;link.download='aura-'+active.asset_id+'.png';link.click();}});
+    button('sendSticker',async()=>{if(state.sending)return;state.sending=true;render();try{
+      await api('/api/assets/'+active.asset_id+'/send',{});notice('Стикер отправлен в чат с Aura ✓');
+    }catch(e){notice(e.message);}finally{state.sending=false;render();}});
+    button('download',async()=>{try{
+      // Fetch the current authorized version, never stale cached HD after a refund.
+      const blob=await api('/api/assets/'+active.asset_id+'/image',undefined,true);const url=URL.createObjectURL(blob);
+      const link=document.createElement('a');link.href=url;link.download='aura-'+active.asset_id+'.png';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(e){notice(e.message);}});
   }
   button('bundle5',()=>offer('bundle_5_hd','5 HD-кредитов',149));
   button('bundle15',()=>offer('pack_15_hd','15 HD-кредитов',399));

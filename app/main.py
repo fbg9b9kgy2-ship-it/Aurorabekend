@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
-from app.images import PRESETS, generate_image
+from app.images import PRESETS, generate_image, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -187,12 +187,22 @@ async def create_session(body: SessionRequest, request: Request):
 
 def features():
     return {"generation":bool(settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token),
-            "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled}
+            "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled,
+            "send_sticker":bool(settings.bot_token)}
+
+async def generation_budget(conn):
+    counts = await conn.fetchrow("""SELECT count(*) AS total,
+        count(*) FILTER (WHERE created_at > now()-interval '24 hours') AS recent
+        FROM image_attempts""")
+    return (counts["recent"] < min(5, max(0, settings.image_daily_global_limit))
+            and counts["total"] < min(300, max(0, settings.image_total_limit)))
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
     async with db.acquire() as conn:
-        return {"user":await profile(conn,uid),"features":features()}
+        f = features()
+        f["generation_available"] = f["generation"] and await generation_budget(conn)
+        return {"user":await profile(conn,uid),"features":f}
 
 def asset_data(row):
     aid = str(row["asset_id"])
@@ -206,8 +216,7 @@ async def assets(uid=Depends(get_user)):
             WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100""",uid)
         return {"assets":[asset_data(r) for r in rows]}
 
-@app.get("/api/assets/{asset_id}/image")
-async def asset_image(asset_id: UUID, uid=Depends(get_user)):
+async def owned_image(asset_id: UUID, uid: int):
     async with db.acquire() as conn:
         row = await conn.fetchrow("""SELECT CASE WHEN a.is_watermarked OR u.is_frozen
            THEN a.preview_png ELSE a.clean_png END AS image
@@ -215,7 +224,41 @@ async def asset_image(asset_id: UUID, uid=Depends(get_user)):
            WHERE a.asset_id=$1 AND a.owner_id=$2""",asset_id,uid)
     if not row:
         raise HTTPException(404,"Asset not found")
-    return Response(bytes(row["image"]),media_type="image/png")
+    return bytes(row["image"])
+
+async def asset_image_response(asset_id, uid):
+    return Response(await owned_image(asset_id, uid), media_type="image/png")
+
+@app.get("/api/assets/{asset_id}/image")
+async def asset_image(asset_id: UUID, uid=Depends(get_user)):
+    return await asset_image_response(asset_id, uid)
+
+async def send_sticker_to_chat(uid: int, webp: bytes):
+    if not settings.bot_token:
+        raise HTTPException(503, "Bot not configured")
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+            res = await client.post(
+                "https://api.telegram.org/bot"+settings.bot_token+"/sendSticker",
+                data={"chat_id": str(uid), "disable_notification": "true"},
+                files={"sticker": ("aura.webp", webp, "image/webp")},
+            )
+            if not res.is_success or not res.json().get("ok"):
+                raise ValueError("Telegram rejected sticker")
+    except Exception:
+        raise HTTPException(502, "Open the Aura bot chat and press Start before sending a sticker") from None
+
+@app.post("/api/assets/{asset_id}/send")
+async def send_asset(asset_id: UUID, uid=Depends(get_user)):
+    # Recipient is always the authenticated owner; never accept a target chat from the client.
+    # No paid broadcast, arbitrary recipients, external image URLs or public download links.
+    await enforce_sliding_window(cache, uid, 3, 60, "send-sticker")
+    await enforce_sliding_window(cache, uid, 20, 86400, "send-sticker-daily")
+    raw = await owned_image(asset_id, uid)
+    await enforce_sliding_window(cache, 0, 60, 3600, "staging-send-sticker")
+    webp = await asyncio.to_thread(telegram_sticker, raw)
+    await send_sticker_to_chat(uid, webp)
+    return {"sent": True}
 
 class GenerateRequest(BaseModel):
     preset_code: str = "cyber_cat"
@@ -240,11 +283,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
             if day is None:
                 raise HTTPException(403,"Free quota exhausted or account frozen")
             await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
-            counts = await conn.fetchrow("""SELECT count(*) AS total,
-                count(*) FILTER (WHERE created_at > now()-interval '24 hours') AS recent
-                FROM image_attempts""")
-            if (counts["recent"] >= min(5, max(0, settings.image_daily_global_limit))
-                    or counts["total"] >= min(300, max(0, settings.image_total_limit))):
+            if not await generation_budget(conn):
                 raise HTTPException(429,"Staging generation budget exhausted")
             # Maximum PNG sizes are bounded below; check storage again at write time.
             stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
@@ -271,6 +310,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
             raise
         log.warning("Image generation failed")
         raise HTTPException(502,"Generation failed; quota restored") from None
+    log.info("AURA_GENERATION_STORED")
     return {"asset":asset_data(row)}
 
 @app.post("/api/assets/{asset_id}/unlock")
