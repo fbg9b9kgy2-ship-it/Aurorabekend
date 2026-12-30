@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aura — AI Sticker Studio</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+    :root {
+      --bg: #0c0f16;
+      --card: rgba(255, 255, 255, 0.055);
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+      --accent: #7c3aed;
+      --accent2: #06b6d4;
+      --gold1: #fbbf24;
+      --gold2: #f59e0b;
+      --green: #34d399;
+      --sky: #38bdf8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(600px circle at 15% 0%, rgba(124, 58, 237, 0.28), transparent 55%),
+        radial-gradient(500px circle at 95% 12%, rgba(6, 182, 212, 0.18), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow-x: hidden;
+    }
+    .app {
+      max-width: 440px;
+      min-height: 100vh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      padding-top: max(12px, env(safe-area-inset-top));
+      background: rgba(12, 15, 22, 0.88);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 32px; height: 32px; border-radius: 10px;
+      background: linear-gradient(135deg, #8b5cf6, #22d3ee);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 16px; color: #fff;
+    }
+    .brand-title { font-size: 14px; font-weight: 700; line-height: 1.1; }
+    .brand-sub { font-size: 10px; color: var(--muted); }
+    .star-pill {
+      border: 0; border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 700;
+      color: #111827;
+      background: linear-gradient(135deg, var(--gold1), var(--gold2));
+      cursor: pointer;
+    }
+    /* Content */
+    .content {
+      flex: 1;
+      padding: 14px;
+      padding-bottom: 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+    }
+    .chat-box {
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .chat-dark { background: linear-gradient(180deg, #131c2b 0%, #0f1623 100%); color: #f8fafc; }
+    .chat-light { background: linear-gradient(180deg, #dbeafe 0%, #e0f2fe 100%); color: #0f172a; }
+    .chat-grad { background: linear-gradient(135deg, #312e81 0%, #581c87 55%, #0f172a 100%); color: #f8fafc; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .row-gap { display: flex; gap: 8px; }
+    .bubble-in {
+      align-self: flex-start;
+      max-width: 82%;
+      padding: 8px 12px;
+      border-radius: 14px 14px 14px 4px;
+      font-size: 12px;
+      background: #233046;
+      color: #f1f5f9;
+    }
+    .chat-light .bubble-in { background: #fff; color: #0f172a; }
+    .bubble-out {
+      align-self: flex-end;
+      border: 0;
+      padding: 8px;
+      border-radius: 16px 16px 4px 16px;
+      background: linear-gradient(135deg, #2b5278, #244568);
+      color: #fff;
+      cursor: pointer;
+      text-align: right;
+    }
+    .chat-light .bubble-out { background: #dcfce7; color: #0f172a; }
+    .sticker-box {
+      width: 120px; height: 120px; border-radius: 18px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 56px; position: relative; margin: 0 auto 6px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+    }
+    .g-violet { background: linear-gradient(135deg, #7c3aed, #d946ef); }
+    .g-amber { background: linear-gradient(135deg, #f59e0b, #e11d48); }
+    .g-cyan { background: linear-gradient(135deg, #06b6d4, #2563eb); }
+    .wm-tag {
+      position: absolute; bottom: 6px; right: 6px;
+      font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 6px;
+      background: rgba(0,0,0,0.68); color: #fff;
+    }
+    .hd-tag {
+      position: absolute; bottom: 6px; right: 6px;
+      font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 6px;
+      background: #34d399; color: #052e16;
+    }
+    .sticker-caption { font-size: 10px; opacity: 0.9; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Buttons */
+    .btn {
+      border: 0; border-radius: 12px; padding: 11px 12px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      color: #fff; background: rgba(255,255,255,0.1);
+    }
+    .btn-primary { background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #fff; width: 100%; }
+    .btn-gold { background: linear-gradient(135deg, var(--gold1), var(--gold2)); color: #111827; }
+    .btn-sky { background: var(--sky); color: #082f49; }
+    .btn-green { background: rgba(52,211,153,0.18); border: 1px solid rgba(52,211,153,0.4); color: #a7f3d0; }
+    .btn-ghost { background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: #e2e8f0; }
+    .btn-sm { padding: 6px 10px; font-size: 10px; border-radius: 9px; }
+    .flex1 { flex: 1; }
+    /* Presets */
+    .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .preset {
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 6px; background: rgba(255,255,255,0.04);
+      color: #e2e8f0; cursor: pointer; text-align: center; font-size: 11px; font-weight: 600;
+    }
+    .preset.active { border-color: #a78bfa; background: rgba(139,92,246,0.22); color: #fff; }
+    .preset-emoji { font-size: 22px; display: block; margin-bottom: 4px; }
+    textarea {
+      width: 100%; resize: none; border-radius: 12px;
+      border: 1px solid var(--border); background: rgba(0,0,0,0.4);
+      color: #fff; padding: 10px; font-size: 12px; font-family: inherit;
+    }
+    textarea:focus { outline: none; border-color: #a78bfa; }
+    /* Gallery */
+    .gallery { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .thumb {
+      min-width: 82px; border: 1px solid var(--border); border-radius: 12px;
+      padding: 6px; background: rgba(255,255,255,0.04); color: #fff; cursor: pointer; text-align: left;
+    }
+    .thumb.active { border-color: #a78bfa; background: rgba(139,92,246,0.18); }
+    .thumb-art {
+      height: 46px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+      font-size: 24px; position: relative; margin-bottom: 4px;
+    }
+    .thumb-lbl { font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Progress */
+    .bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #22d3ee, #8b5cf6); transition: width .25s ease; }
+    /* KPI grid */
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .stat { background: rgba(255,255,255,0.05); border-radius: 12px; padding: 10px 6px; }
+    .stat-val { font-size: 14px; font-weight: 800; }
+    .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    .muted { color: var(--muted); font-size: 11px; }
+    .title-xs { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #c4b5fd; }
+    .title-md { font-size: 15px; font-weight: 800; margin: 2px 0; }
+    /* Bottom nav */
+    .nav {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 0;
+      width: 100%; max-width: 440px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      padding: 8px 10px;
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+      background: rgba(11, 14, 20, 0.96);
+      border-top: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      z-index: 25;
+    }
+    .nav button {
+      border: 0; background: transparent; color: var(--muted);
+      border-radius: 12px; padding: 8px 4px; font-size: 10px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+    }
+    .nav button.active { background: rgba(139,92,246,0.18); color: #ddd6fe; }
+    .nav-ico { font-size: 16px; line-height: 1; }
+    /* Overlays */
+    .overlay {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(7, 10, 16, 0.92);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .overlay.hidden { display: none; }
+    .sheet {
+      width: 100%; max-width: 400px;
+      background: #141925; border: 1px solid var(--border);
+      border-radius: 22px; padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .lb-stage {
+      border-radius: 18px; padding: 20px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .lb-sticker {
+      width: 180px; height: 180px; border-radius: 28px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 86px; position: relative; overflow: hidden;
+      box-shadow: 0 16px 36px rgba(0,0,0,0.45);
+    }
+    .lb-wm-layer {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+    }
+    .lb-wm-badge {
+      position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
+      font-size: 10px; font-weight: 800; letter-spacing: .12em;
+      background: rgba(0,0,0,0.6); color: #fff; padding: 3px 0;
+    }
+    .lb-divider {
+      position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none;
+    }
+    .toast {
+      position: fixed; left: 50%; top: 64px; transform: translateX(-50%);
+      z-index: 60; background: #1e293b; border: 1px solid rgba(255,255,255,0.18);
+      color: #fff; padding: 9px 14px; border-radius: 12px; font-size: 12px; font-weight: 600;
+      max-width: 90%; text-align: center;
+      opacity: 0; pointer-events: none; transition: opacity .2s ease;
+    }
+    .toast.show { opacity: 1; }
+    .shimmer {
+      animation: pulse 1s infinite alternate;
+    }
+    @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
+    .switch {
+      width: 44px; height: 24px; border-radius: 999px; border: 0;
+      background: #475569; position: relative; cursor: pointer; transition: background .2s;
+    }
+    .switch.on { background: #7c3aed; }
+    .switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 20px; height: 20px; border-radius: 50%; background: #fff;
+      transition: transform .2s;
+    }
+    .switch.on::after { transform: translateX(20px); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+    .sup-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+    .sup-msg { padding: 9px 12px; border-radius: 13px; font-size: 12px; line-height: 1.4; max-width: 90%; }
+    .sup-ai { align-self: flex-start; background: rgba(124,58,237,0.20); border: 1px solid rgba(167,139,250,0.28); color: #f1f5f9; }
+    .sup-me { align-self: flex-end; background: rgba(56,189,248,0.22); border: 1px solid rgba(56,189,248,0.3); color: #f8fafc; }
+    .sup-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .sup-chip { white-space: nowrap; font-size: 10px; font-weight: 600; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: #e2e8f0; cursor: pointer; }
+  
+button:disabled{opacity:.5;cursor:not-allowed}
+[hidden]{display:none!important}.status{background:#211e34;color:#ddd6fe;padding:10px 14px;font-size:12px;line-height:1.4;border-bottom:1px solid var(--border)}.sheet{max-height:85vh;overflow:auto}
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">Aura Studio</div><div class="brand-sub">v2.6.1 · Тестовая версия</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport">💬</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav"><button data-tab="studio"><span class="nav-ico">✨</span>Студия</button><button data-tab="drops"><span class="nav-ico">🛍️</span>Дропы</button><button data-tab="raids"><span class="nav-ico">⚔️</span>Рейды</button><button data-tab="profile"><span class="nav-ico">👤</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+<script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
+// Never accept a URL from query parameters/localStorage: initData is sensitive.
+const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
+const tg = window.Telegram?.WebApp;
+const $ = id => document.getElementById(id);
+const presets = [
+  ['cyber_cat','😼','Кибер-кот','Неоновый кот в худи с наушниками'],
+  ['anime_boss','🔥','Аниме-босс','Герой в стиле кибер-аниме'],
+  ['crypto_gift','💎','Подарок','Светящийся кристалл удачи для чата']
+];
+const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
+  prompt:presets[0][3],busy:false,token:'',messages:[],urls:new Map(),order:null};
+const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+function notice(msg) {
+  $('toast').textContent=msg;$('toast').classList.add('show');
+  clearTimeout(notice.timer);notice.timer=setTimeout(()=>$('toast').classList.remove('show'),4500);
+}
+function banner(msg){$('status').textContent=msg;$('status').hidden=!msg;}
+function button(id,fn){const el=$(id);if(el)el.onclick=fn;}
+function assertReady(){if(!state.token)throw new Error('Откройте Aura в Telegram после настройки сервера');}
+async function api(path, data, binary=false){
+  if(!API_BASE || !API_BASE.startsWith('https://'))throw new Error('Адрес сервера ещё не настроен');
+  const headers={};
+  if(state.token)headers.Authorization='Bearer '+state.token;
+  if(data!==undefined)headers['Content-Type']='application/json';
+  let res;
+  try{
+    res=await fetch(API_BASE+path,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store'});
+  }catch{throw new Error('Сервер недоступен. Повторите позже.');}
+  if(res.status===401){state.token='';state.user=null;sessionStorage.removeItem('aura_session');render();throw new Error('Сессия истекла. Откройте Aura заново.');}
+  if(!res.ok){let d={};try{d=await res.json()}catch{}throw new Error(typeof d.detail==='string'?d.detail:'Ошибка сервера');}
+  return binary?res.blob():res.json();
+}
+async function refresh(){
+  const p=await api('/api/me');state.user=p.user;state.features=p.features;
+  const data=await api('/api/assets');state.assets=data.assets;
+  if(!state.assets.some(a=>a.asset_id===state.active))state.active=state.assets[0]?.asset_id??null;
+  for(const url of state.urls.values())URL.revokeObjectURL(url);
+  state.urls.clear();
+  render();
+  const active=state.assets.find(a=>a.asset_id===state.active);
+  if(active)await showImage(active);
+}
+async function showImage(a){
+  if(!a)return;
+  const id=a.asset_id;
+  try{
+    if(!state.urls.has(id)){const blob=await api('/api/assets/'+encodeURIComponent(id)+'/image',undefined,true);state.urls.set(id,URL.createObjectURL(blob));}
+    if(state.tab==='studio'&&state.active===id&&$('stickerImg')){
+      $('stickerImg').src=state.urls.get(id);$('stickerImg').hidden=false;$('stickerEmpty').hidden=true;
+    }
+  }catch(e){notice(e.message);}
+}
+function closeModal(){$('modal').classList.add('hidden');$('modal').innerHTML='';}
+function modal(html){$('modal').innerHTML='<div class="sheet">'+html+'</div>';$('modal').classList.remove('hidden');button('closeModal',closeModal);}
+function offer(code,title,price,asset_id){
+  if(!state.features.payments||!state.token){notice('Платежи ещё не включены');return;}
+  if(state.order){notice('Сначала проверьте предыдущий заказ');return;}
+  modal('<div class="row-between"><div class="title-md">'+h(title)+'</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="muted">Списание через Telegram Stars. Товар начисляется только после подтверждения сервера.</div><button class="btn btn-gold" id="confirm">Оплатить '+price+' ★</button>');
+  button('confirm',async()=>{
+    $('confirm').disabled=true;
+    try{
+      assertReady();
+      if(typeof tg?.openInvoice!=='function')throw new Error('Откройте приложение в актуальном Telegram');
+      const order=await api('/api/billing/create-invoice',asset_id?{product_code:code,asset_id}:{product_code:code});
+      if(order.amount_xtr!==price)throw new Error('Цена изменилась. Счёт не открыт.');
+      state.order=order.order_id;sessionStorage.setItem('aura_order',state.order);closeModal();
+      tg.openInvoice(order.invoice_url, async status=>{notice(status==='cancelled'?'Оплата отменена. Проверяем заказ.':'Проверяем подтверждение оплаты');if(status==='cancelled'){try{await api('/api/orders/'+encodeURIComponent(order.order_id)+'/cancel',{});}catch(e){notice(e.message);}}pollOrder(status==='cancelled'?3:20);});
+    }catch(e){notice(e.message);if($('confirm'))$('confirm').disabled=false;}
+    render();
+  });
+}
+let polling=false;
+async function pollOrder(attempts=15){
+  if(polling||!state.order||!state.token)return;
+  polling=true;const oid=state.order;
+  try{
+    for(let i=0;i<attempts;i++){
+      const result=await api('/api/orders/'+encodeURIComponent(oid));
+      if(result.status==='paid'||result.status==='refunded'||result.status==='expired'){
+        notice(result.status==='paid'?'Оплата подтверждена сервером ✓':result.status==='refunded'?'Возврат подтверждён':'Счёт истёк');
+        state.order=null;sessionStorage.removeItem('aura_order');await refresh();return;
+      }
+      await sleep(1000);
+    }
+    notice('Подтверждение ещё не получено. Проверьте позже.');
+  }catch(e){notice(e.message);}finally{polling=false;render();}
+}
+function studio(){
+  const a=state.assets.find(x=>x.asset_id===state.active);
+  return '<div class="chat-box chat-dark">'+
+  '<div class="row-between"><span class="muted">Превью стикера</span><span class="muted">'+(a?(a.is_watermarked?'AURA WM':'HD'):'')+'</span></div>'+
+  '<div class="bubble-in">Создай свой стикер для чата ✨</div><div class="sticker-box g-violet" style="width:180px;height:180px;overflow:hidden"><img id="stickerImg" alt="Стикер Aura" hidden style="width:100%;height:100%;object-fit:contain"><span id="stickerEmpty" style="font-size:14px;text-align:center;padding:16px">'+(a?'Загрузка…':'Здесь появится ваш стикер')+'</span></div>'+
+  (a?'<div class="sticker-caption" style="max-width:100%">'+h(a.prompt)+'</div><div class="row-gap">'+(a.is_watermarked?'<button id="unlock" class="btn btn-gold flex1" '+(!state.user?'disabled':'')+'>'+(state.user?.clean_credits?'Снять WM · 1 HD':'Снять WM · 35 ★')+'</button>':'<button id="download" class="btn btn-sky flex1">Скачать PNG</button>')+'</div>':'')+'</div>'+
+  '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row-between"><span class="title-xs">AI-студия</span><span class="muted">Квота: '+(state.user?.free_quota_left??'—')+' · HD: '+(state.user?.clean_credits??'—')+'</span></div>'+
+  '<div class="presets">'+presets.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" data-preset="'+p[0]+'"><span class="preset-emoji">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
+  '<textarea id="prompt" maxlength="300" rows="3" placeholder="Опишите стикер">'+h(state.prompt)+'</textarea>'+
+  '<button id="generate" class="btn btn-primary" '+(!state.features.generation||!state.user?.free_quota_left||state.busy||state.user?.is_frozen?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.features.generation?'Генератор пока не подключён':state.user?.free_quota_left?'Создать бесплатно':'Квота исчерпана')+'</button></div>'+
+  '<div class="card"><div class="row-between"><strong>Ваши стикеры</strong><span class="muted">'+state.assets.length+'</span></div><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'"><div class="thumb-art g-violet">✨</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></div>'+
+  '<div class="row-gap"><button id="bundle5" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>5 HD · 149 ★</button><button id="bundle15" class="btn btn-ghost flex1" '+(!state.features.payments?'disabled':'')+'>15 HD · 399 ★</button></div>';
+}
+function profile(){
+  return '<div class="card"><div class="title-md">'+h(state.user?.username?'@'+state.user.username:'Профиль Aura')+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен. Обратитесь в поддержку.':state.user?'Выполнен вход через Telegram':'Откройте Aura в Telegram')+'</div><div class="grid2" style="margin-top:10px"><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD-кредиты</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">Квота сегодня</div></div></div></div><div class="card"><div class="title-md">Подписки, рефералы и B2B</div><div class="muted">Ещё не подключены. Реальные покупки недоступны.</div></div><button id="support" class="btn btn-ghost">Поддержка</button>';
+}
+function coming(){
+  return '<div class="card"><div class="title-md">'+(state.tab==='drops'?'Дропы':'Рейды и гильдии')+'</div><div class="muted">Раздел пока не подключён. Покупки и награды недоступны.</div></div>';
+}
+function render(){
+  $('creditCount').textContent=state.user?state.user.clean_credits+' HD':'— HD';
+  $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='profile'?profile():coming();
+  $('orderStatus').hidden=!state.order;
+  document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===state.tab));
+  document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{state.preset=x.dataset.preset;state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
+  document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();});
+  const prompt=$('prompt');if(prompt)prompt.oninput=()=>state.prompt=prompt.value;
+  button('generate',async()=>{if(state.busy||!state.prompt.trim())return;state.busy=true;render();try{
+    const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt});
+    state.active=result.asset.asset_id;await refresh();notice('Стикер готов!');
+  }catch(e){notice(e.message);try{await refresh()}catch{}}finally{state.busy=false;render();}});
+  const active=state.assets.find(a=>a.asset_id===state.active);
+  if(active&&state.tab==='studio'){
+    showImage(active);
+    button('unlock',async()=>{if(state.user?.clean_credits>0){try{await api('/api/assets/'+active.asset_id+'/unlock',{});await refresh();notice('HD открыт');}catch(e){notice(e.message);}}else offer('remove_watermark_35','Снятие водяного знака',35,active.asset_id);});
+    button('download',async()=>{await showImage(active);const url=state.urls.get(active.asset_id);if(url){const link=document.createElement('a');link.href=url;link.download='aura-'+active.asset_id+'.png';link.click();}});
+  }
+  button('bundle5',()=>offer('bundle_5_hd','5 HD-кредитов',149));
+  button('bundle15',()=>offer('pack_15_hd','15 HD-кредитов',399));
+  button('support',openSupport);
+}
+function openSupport(){
+  modal('<div class="row-between"><strong>Поддержка Aura</strong><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="sup-list">'+state.messages.map(m=>'<div class="sup-msg '+(m.me?'sup-me':'sup-ai')+'">'+h(m.text)+'</div>').join('')+'</div><textarea id="question" maxlength="600" rows="3" placeholder="Опишите проблему"></textarea><button class="btn btn-primary" id="ask">Отправить</button><div class="muted">Справочная база и запись обращений. Операторская обработка пока не подключена.</div>');
+  button('ask',async()=>{const question=$('question').value.trim();if(!question)return;try{assertReady();$('ask').disabled=true;const result=await api('/api/support/ask',{question});state.messages.push({me:true,text:question},{me:false,text:result.answer+' · Тикет: '+result.ticket_id});openSupport();}catch(e){notice(e.message);if($('ask'))$('ask').disabled=false;}});
+}
+async function boot(){
+  render();
+  try{tg?.ready();tg?.expand();}catch{}
+  if(!API_BASE){banner('Сервер ещё не настроен. Реальные платежи выключены.');return;}
+  if(!tg?.initData){banner('Откройте приложение через меню @AuraIA27bot.');return;}
+  try{
+    state.token=sessionStorage.getItem('aura_session')||'';
+    state.order=sessionStorage.getItem('aura_order')||null;
+    if(!state.token){
+      const session=await api('/api/auth/session',{init_data:tg.initData});
+      state.token=session.access_token;sessionStorage.setItem('aura_session',state.token);
+    }
+    await refresh();banner('');if(state.order)pollOrder(5);
+  }catch(e){banner(e.message);}
+}
+document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>{state.tab=x.dataset.tab;render();});
+button('topSupport',openSupport);button('checkOrder',()=>pollOrder());$('modal').onclick=e=>{if(e.target.id==='modal')closeModal();};
+boot();
+</script></body></html>

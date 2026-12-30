@@ -8,6 +8,8 @@ import secrets
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from uuid import UUID
+from pathlib import Path
+from fastapi.responses import FileResponse
 import asyncpg
 import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
@@ -93,6 +95,10 @@ class SessionRequest(BaseModel):
 @app.get("/")
 async def root():
     return {"status":"ok", "version":app.version}
+
+@app.get("/preview", include_in_schema=False)
+async def preview():
+    return FileResponse(Path(__file__).resolve().parents[1] / "frontend" / "index.html", media_type="text/html")
 
 @app.get("/health")
 async def health():
