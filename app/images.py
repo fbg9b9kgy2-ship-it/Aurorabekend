@@ -108,3 +108,62 @@ def telegram_sticker(png: bytes) -> bytes:
         if output.tell() <= 512 * 1024:
             return output.getvalue()
     raise ValueError("Sticker exceeds Telegram size limit")
+
+
+PHOTO_MODES = {
+    "enhance": "Improve clarity, lighting, colors and crisp details. Keep the identity, composition and subject recognizable.",
+    "sticker": "Turn the reference into a single expressive sticker with a bold clean outline, centered subject and simple plain background. Keep distinctive features recognizable.",
+    "cartoon": "Transform the reference into a playful original cartoon illustration while preserving the recognizable subject and pose.",
+    "background": "Keep the main subject and simplify the surrounding background into a plain light color.",
+    "custom": "Edit the reference according to the requested changes, preserving parts that are not requested to change.",
+}
+
+
+def prepare_reference(encoded: str) -> bytes:
+    """Accept only a bounded, non-empty PNG from the editor; strip metadata."""
+    if len(encoded) > 1_480_000:
+        raise ValueError("Image too large")
+    raw = base64.b64decode(encoded, validate=True)
+    if len(raw) > 1_100_000:
+        raise ValueError("Image too large")
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as source:
+        if source.size != (512, 512) or getattr(source, "n_frames", 1) != 1:
+            raise ValueError("Invalid editor image")
+        art = source.convert("RGBA")
+    if sum(art.getchannel("A").histogram()[1:]) < 20:
+        raise ValueError("Empty editor image")
+    # Provider requires reference images strictly smaller than 512x512.
+    art = art.resize((480,480), Image.Resampling.LANCZOS)
+    flat = Image.new("RGB", art.size, "white")
+    flat.paste(art, mask=art.getchannel("A"))
+    output = io.BytesIO()
+    flat.save(output, format="JPEG", quality=92)
+    return output.getvalue()
+
+
+async def edit_image(reference: bytes, mode: str, prompt: str):
+    if not settings.image_generation_enabled or not settings.image_edit_enabled or not settings.cloudflare_account_id or not settings.cloudflare_api_token:
+        raise RuntimeError("Image editing not configured")
+    account = settings.cloudflare_account_id
+    if len(account) != 32 or any(c not in "0123456789abcdef" for c in account):
+        raise RuntimeError("Invalid Cloudflare account")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    instruction = PHOTO_MODES[mode]
+    if prompt:
+        instruction += " Additional user request: " + prompt
+    async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
+        # Force a single fixed 512px output, no additional model calls or retries.
+        response = await client.post(url,
+            headers={"Authorization": "Bearer " + settings.cloudflare_api_token},
+            data={"prompt": instruction, "width": "512", "height": "512"},
+            files={"input_image_0": ("reference.jpg", reference, "image/jpeg")})
+        if not response.is_success:
+            raise RuntimeError("Image provider error")
+        result = response.json()
+        if not result.get("success"):
+            raise RuntimeError("Image provider error")
+        encoded = result["result"]["image"]
+        if len(encoded) > 34 * 1024 * 1024:
+            raise ValueError("Image too large")
+        raw = base64.b64decode(encoded, validate=True)
+    return await asyncio.to_thread(prepare_sticker, raw)

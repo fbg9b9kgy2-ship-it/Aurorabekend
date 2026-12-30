@@ -26,7 +26,7 @@ def allowed_action(mode,method,path):
         return False
     if method=="GET":
         return not (path.startswith("/api/admin") or path.startswith("/api/moderation"))
-    return method=="POST" and (path in {"/api/studio/drawing","/api/studio/generate"} or re.fullmatch(r"/api/assets/[0-9a-fA-F-]{36}/unlock",path))
+    return method=="POST" and (path in {"/api/studio/drawing","/api/studio/generate","/api/studio/edit"} or re.fullmatch(r"/api/assets/[0-9a-fA-F-]{36}/unlock",path))
 
 async def ensure_action(conn,uid,method,path):
     mode=await conn.fetchval("SELECT mode FROM active_account_restrictions WHERE user_id=$1",uid)

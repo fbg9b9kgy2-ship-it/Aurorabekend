@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from uuid import UUID
 from pathlib import Path
+from typing import Literal
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.types import ASGIApp, Scope, Receive, Send
 import asyncpg
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
-from app.images import PRESETS, generate_image, telegram_sticker
+from app.images import PRESETS, PHOTO_MODES, generate_image, edit_image, prepare_reference, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -63,7 +64,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.9.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.9.1-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -76,7 +77,7 @@ class BoundPostBody:
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
-        limit = 1150 * 1024 if scope.get("path") == "/api/studio/drawing" else 65536
+        limit = {"/api/studio/drawing": 1150 * 1024, "/api/studio/edit": 1500 * 1024}.get(scope.get("path"), 65536)
         body = bytearray()
         try:
             async with asyncio.timeout(10):
@@ -212,7 +213,8 @@ async def create_session(body: SessionRequest, request: Request):
             "features":features()}
 
 def features():
-    return {"generation":bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip()),
+    configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
+    return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token)}
 
@@ -228,11 +230,12 @@ async def me(uid=Depends(get_user)):
     async with db.acquire() as conn:
         f = features()
         f["generation_available"] = f["generation"] and await generation_budget(conn)
+        f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
         if user["restriction"]:
             f.update({"payments":False,"rewarded":False,"send_sticker":False})
             if user["restriction"]["mode"]=="full":
-                f.update({"generation":False,"generation_available":False})
+                f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
         return {"user":user,"features":f}
 
 def asset_data(row):
@@ -301,6 +304,35 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
         raise HTTPException(503,"Image generation is not enabled")
     if body.preset_code not in PRESETS or not body.prompt.strip():
         raise HTTPException(400,"Invalid preset or prompt")
+    return await run_image_job(uid, "/api/studio/generate", body.preset_code, body.prompt.strip(),
+                               lambda: generate_image(body.preset_code, body.prompt.strip()))
+
+class EditRequest(BaseModel):
+    mode: Literal["enhance","sticker","cartoon","background","custom"]
+    prompt: str = Field(default="",max_length=300)
+    image_png: str = Field(min_length=1,max_length=1480000)
+    consent: Literal[True]
+
+@app.post("/api/studio/edit")
+async def edit_photo(body: EditRequest, uid=Depends(get_user)):
+    if not features()["photo_edit"]:
+        raise HTTPException(503,"Photo AI is not enabled")
+    prompt = body.prompt.strip()
+    if body.mode == "custom" and not prompt:
+        raise HTTPException(400,"Describe the desired changes")
+    await enforce_sliding_window(cache, uid, 6, 60, "edit-prepare")
+    await enforce_sliding_window(cache, 0, 30, 60, "edit-prepare-global")
+    try:
+        reference = await asyncio.to_thread(prepare_reference, body.image_png)
+    except Exception:
+        raise HTTPException(400,"Invalid or empty editor image") from None
+    titles = {"enhance":"AI · Улучшение фото","sticker":"AI · Стикер из фото","cartoon":"AI · Мультфильм","background":"AI · Простой фон","custom":"AI · Изменение фото"}
+    return await run_image_job(uid, "/api/studio/edit", "photo_"+body.mode,
+                                (titles[body.mode]+(": "+prompt if prompt else ""))[:300],
+                                lambda: edit_image(reference, body.mode, prompt))
+
+async def run_image_job(uid, path, preset_code, prompt, provider):
+    # Shared rate, personal quota, global durable attempt budget, and storage.
     await enforce_sliding_window(cache,uid,3,60,"gen")
     # All image provider calls reserve a durable budget slot before leaving Postgres.
     # Free staging traffic can never consume an unimplemented paid/VIP allowance.
@@ -308,7 +340,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
     async with db.acquire() as conn:
         async with conn.transaction():
             await lock_user(conn,uid)
-            await ensure_action(conn,uid,"POST","/api/studio/generate")
+            await ensure_action(conn,uid,"POST",path)
             await reset_quota(conn,uid)
             day = await conn.fetchval("""UPDATE users SET free_quota_left=free_quota_left-1
                WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
@@ -323,16 +355,18 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
                 raise HTTPException(503,"Staging image storage full")
             await conn.execute("INSERT INTO image_attempts DEFAULT VALUES")
     try:
-        clean,preview = await generate_image(body.preset_code, body.prompt.strip())
+        clean,preview = await provider()
         async with db.acquire() as conn:
             async with conn.transaction():
+                await lock_user(conn,uid)
+                await ensure_action(conn,uid,"POST",path)
                 await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
                 stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
                 if stored + len(clean) + len(preview) > 150 * 1024 * 1024:
                     raise HTTPException(503,"Staging image storage full")
                 row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
                     VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
-                    uid,body.preset_code,body.prompt.strip(),preview,clean)
+                    uid,preset_code,prompt,preview,clean)
     except BaseException as exc:
         async with db.acquire() as conn:
             await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
