@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -21,7 +22,7 @@ from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
-from app.images import PRESETS, PHOTO_MODES, generate_image, edit_image, prepare_reference, telegram_sticker
+from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, edit_image, prepare_reference, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -66,7 +67,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.11.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.12.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -238,6 +239,7 @@ async def create_session(body: SessionRequest, request: Request):
 def features():
     configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
+            "character":configured and settings.image_edit_enabled,
             "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token)}
 
@@ -263,7 +265,7 @@ async def me(uid=Depends(get_user)):
         f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
         if user["restriction"]:
-            f.update({"payments":False,"rewarded":False,"send_sticker":False})
+            f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False})
             if user["restriction"]["mode"]=="full":
                 f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
         return {"user":user,"features":f}
@@ -361,7 +363,40 @@ async def edit_photo(body: EditRequest, uid=Depends(get_user)):
                                 (titles[body.mode]+(": "+prompt if prompt else ""))[:300],
                                 lambda: edit_image(reference, body.mode, prompt))
 
-async def run_image_job(uid, path, preset_code, prompt, provider):
+class CharacterRequest(BaseModel):
+    pack_id: UUID
+    emotion: Literal["joy","love","anger","sad","surprise","sleep","win","thanks"]
+    consent: Literal[True]
+
+@app.post("/api/studio/character")
+async def character_variant(body: CharacterRequest, uid=Depends(get_user)):
+    """A single reference-based emotion variation. Existing photo quota/budget; no batch."""
+    if not features()["character"]:
+        raise HTTPException(503,"Photo AI is not enabled")
+    await enforce_sliding_window(cache,uid,6,60,"edit-prepare")
+    await enforce_sliding_window(cache,0,30,60,"edit-prepare-global")
+    async with db.acquire() as conn:
+        pack=await conn.fetchrow("SELECT asset_ids FROM sticker_packs WHERE owner_id=$1 AND pack_id=$2",uid,body.pack_id)
+    if not pack:
+        raise HTTPException(404,"Pack not found")
+    ids=pack["asset_ids"]
+    if len(ids)>=12:
+        raise HTTPException(409,"Pack is full")
+    source_id=ids[0]
+    # Reuse the existing ownership/entitlement check. Never accept a URL or another user's reference.
+    raw=await owned_image(source_id,uid)
+    try:
+        ref=await asyncio.to_thread(prepare_reference,base64.b64encode(raw).decode("ascii"))
+    except Exception:
+        raise HTTPException(400,"Invalid or empty editor image") from None
+    label,instruction=CHARACTER_EMOTIONS[body.emotion]
+    return await run_image_job(uid,"/api/studio/character","character_"+body.emotion,
+                               "Aura Character · "+label,lambda:edit_image(ref,"character",instruction),
+                               pack_ref=(body.pack_id,source_id))
+
+async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None):
+    photo_job=path in ("/api/studio/edit","/api/studio/character")
+    pack_added=False
     # Shared rate, global durable attempt budget, and storage. Personal quotas are separate.
     await enforce_sliding_window(cache,uid,3,60,"gen")
     # All image provider calls reserve a durable budget slot before leaving Postgres.
@@ -372,7 +407,14 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
             await lock_user(conn,uid)
             await ensure_action(conn,uid,"POST",path)
             await reset_quota(conn,uid)
-            if path == "/api/studio/edit":
+            if pack_ref:
+                pack_id,ref_id=pack_ref
+                # Serialize against pack removal/changes before reserving the limited attempt.
+                if not await conn.fetchval("""SELECT 1 FROM sticker_packs
+                    WHERE owner_id=$1 AND pack_id=$2 AND asset_ids[1]=$3
+                    AND cardinality(asset_ids)<12""",uid,pack_id,ref_id):
+                    raise HTTPException(409,"Pack changed; reopen and try again")
+            if photo_job:
                 day = await conn.fetchval("""UPDATE users SET photo_quota_left=photo_quota_left-1
                    WHERE telegram_id=$1 AND NOT is_frozen AND photo_quota_left>0 RETURNING photo_quota_date""",uid)
                 if day is None:
@@ -389,7 +431,7 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
             stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
             if stored >= 150 * 1024 * 1024:
                 raise HTTPException(503,"Staging image storage full")
-            kind="photo" if path=="/api/studio/edit" else "text"
+            kind="photo" if photo_job else "text"
             attempt_id=await conn.fetchval("""INSERT INTO image_attempts(owner_id,quota_kind,quota_day,state)
                 VALUES($1,$2,$3,'running') RETURNING id""",uid,kind,day)
     try:
@@ -409,6 +451,13 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
                 row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
                     VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
                     uid,preset_code,prompt,preview,clean)
+                if pack_ref:
+                    # If the pack was removed while the provider ran, keep the generated asset
+                    # in the gallery rather than discarding an already-paid provider attempt.
+                    pack_added=bool(await conn.fetchval("""UPDATE sticker_packs
+                        SET asset_ids=array_append(asset_ids,$3::uuid)
+                        WHERE owner_id=$1 AND pack_id=$2 AND asset_ids[1]=$4
+                        AND cardinality(asset_ids)<12 RETURNING 1""",uid,pack_ref[0],row["asset_id"],pack_ref[1]))
     except BaseException as exc:
         async with db.acquire() as conn,conn.transaction():
             await lock_user(conn,uid)
@@ -418,10 +467,10 @@ async def run_image_job(uid, path, preset_code, prompt, provider):
             raise
         if isinstance(exc, asyncio.CancelledError):
             raise
-        log.warning("AURA_IMAGE_FAILED kind=%s error_type=%s", "photo" if path == "/api/studio/edit" else "text", type(exc).__name__)
+        log.warning("AURA_IMAGE_FAILED kind=%s error_type=%s", kind, type(exc).__name__)
         raise HTTPException(502,"Generation failed; quota restored") from None
-    log.info("AURA_GENERATION_STORED kind=%s", "photo" if path == "/api/studio/edit" else "text")
-    return {"asset":asset_data(row)}
+    log.info("AURA_GENERATION_STORED kind=%s", kind)
+    return {"asset":asset_data(row)}|({"pack_added":pack_added} if pack_ref else {})
 
 @app.post("/api/assets/{asset_id}/unlock")
 async def unlock_asset(asset_id:UUID,uid=Depends(get_user)):

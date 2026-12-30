@@ -111,7 +111,19 @@ def telegram_sticker(png: bytes) -> bytes:
     raise ValueError("Sticker exceeds Telegram size limit")
 
 
+CHARACTER_EMOTIONS = {
+    "joy": ("Радость", "express joyful laughter with an exuberant happy expression"),
+    "love": ("Любовь", "express affection and warmth, with a small heart gesture"),
+    "anger": ("Злость", "express comic frustration, an annoyed face and expressive pose"),
+    "sad": ("Грусть", "express gentle sadness, a downcast face and posture"),
+    "surprise": ("Удивление", "express delighted surprise, wide eyes and surprised pose"),
+    "sleep": ("Усталость", "express sleepy exhaustion, yawning and relaxed posture"),
+    "win": ("Победа", "express celebration, confidence and a victorious pose"),
+    "thanks": ("Спасибо", "express sincere gratitude, a friendly appreciative gesture"),
+}
+
 PHOTO_MODES = {
+    "character": "Make one NEW reaction sticker of the SAME original character from the reference. Preserve facial identity, distinctive colors, silhouette, costume, art style and species. Change only expression and gesture to convey the specified emotion. Single centered character, clear silhouette, simple light background, no letters or logos. This is a variation, not a new character.",
     "enhance": "Improve clarity, lighting, colors and crisp details. Keep the identity, composition and subject recognizable.",
     "sticker": "Turn the reference into a single expressive sticker with a bold clean outline, centered subject and simple plain background. Keep distinctive features recognizable.",
     "cartoon": "Transform the reference into a playful original cartoon illustration while preserving the recognizable subject and pose.",

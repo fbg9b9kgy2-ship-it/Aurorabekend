@@ -333,7 +333,13 @@ body.modal-open{overflow:hidden}.preview-card{scroll-margin-top:78px}.create-met
 .ad-cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 12px;color:var(--ad-ink);background:transparent;border:1px solid var(--ad-line);border-radius:10px;font:inherit;font-size:12px;font-weight:750;cursor:pointer;text-align:left}
 .ad-detail{padding:9px 10px;border-radius:9px;background:#111a15;color:var(--text);font-size:12px;line-height:1.45}
 @media(max-width:350px){.ad-body{grid-template-columns:38px minmax(0,1fr);gap:8px}.ad-art{width:38px;height:38px;font-size:22px}.ad-actions{padding-left:46px}.ad-slot{padding:9px 10px}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.11.1</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+/* v2.12 — character workspace */
+.character-method{border-color:#54705b;background:linear-gradient(120deg,#294536,#1b3026);width:100%;padding:13px 14px;grid-template-columns:44px minmax(0,1fr);column-gap:12px;min-height:78px}.character-method .method-icon{width:42px;height:42px;background:#3f6348;color:#d0f7d8;font-size:26px}.character-method strong{font-size:17px}.character-method small{font-size:12px}
+.character-intro{padding:18px 16px;background:linear-gradient(135deg,#2d4f39,#22352a);border:1px solid #527056;border-radius:17px;display:grid;gap:7px}.character-emblem{color:var(--accent);font-size:34px;line-height:1}.character-intro h2{font-size:21px;letter-spacing:-.5px;margin:0}.character-intro p{font-size:13px;color:#c4d8c8;margin:0}
+.character-pack{display:grid;grid-template-columns:42px minmax(0,1fr) 16px;gap:10px;align-items:center;text-align:left;color:var(--text);background:var(--surface-raised);border:1px solid var(--border);padding:12px;border-radius:13px;font:inherit;cursor:pointer}.character-pack strong,.character-pack small{display:block;overflow-wrap:anywhere}.character-pack small{font-size:12px;color:var(--muted);margin-top:3px}
+.character-reference{min-height:120px;display:grid;place-items:center;background:repeating-conic-gradient(#d7ded7 0% 25%,#eef0ec 0% 50%) 0 0/18px 18px;border-radius:12px;overflow:hidden}.character-reference img{width:100%;max-height:185px;object-fit:contain}.character-reference .muted{color:#384a3d;padding:15px}.character-emotions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.character-emotions .preset{font-size:11px;min-height:63px}
+@media(max-width:350px){.character-emotions{grid-template-columns:repeat(2,minmax(0,1fr))}.character-emotions .preset{min-height:54px}.character-method{grid-template-columns:38px minmax(0,1fr)}}
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.12</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -441,6 +447,10 @@ async function api(path, data, binary=false){
   if(!res.ok){let d={};try{d=await res.json()}catch{}if(['Account fully restricted','Account partially restricted'].includes(d.detail)&&!state.checkingRestriction&&path!=='/api/me'){state.checkingRestriction=true;refresh().catch(()=>{}).finally(()=>state.checkingRestriction=false);}const ru={
     'Staging generation budget exhausted':'Лимит тестовой генерации исчерпан. Стикеры в галерее доступны.',
     'Photo AI is not enabled':'AI-редактор пока не включён.',
+    'Pack is full':'В наборе уже 12 изображений.',
+    'Pack changed; reopen and try again':'Набор изменился. Откройте его снова.',
+    'Pack not found':'Набор не найден.',
+    'Pack limit reached':'Можно сохранить до 6 наборов.',
     'Invalid or empty editor image':'Добавьте фото или рисунок на холст.',
     'Describe the desired changes':'Опишите, что нужно изменить.',
     'Photo quota exhausted or account frozen':'Дневная квота обработки фото исчерпана или аккаунт ограничен.',
@@ -574,8 +584,8 @@ function openEditor(initialId=null){
     '<label class="field-note"><input id="shapeFill" type="checkbox"> Заливать фигуры цветом</label>'+
     '<div id="textControl" class="row-gap" hidden><input id="drawText" class="field" maxlength="60" placeholder="Текст или эмодзи" style="flex:1"><button id="drawAddText" class="btn btn-ghost">Разместить</button></div></section>'+
     '<section data-editor-pane="color" class="editor-pane" hidden><div class="row-between"><strong>Цвет кисти</strong><input id="drawColor" type="color" value="#a4f1be" aria-label="Свой цвет" style="width:54px;height:42px;border:0;background:none"></div><div id="drawPalette" class="swatches"></div><div class="field-note">Выберите цвет и вернитесь к кисти или фигурам.</div><button id="drawBg" class="btn btn-ghost">Фон предпросмотра</button></section>'+
-    '<section data-editor-pane="edit" class="editor-pane" hidden><div class="row-between"><strong>Слои</strong><span class="muted" id="layerState">1 слой</span></div><div class="row-gap"><button class="btn btn-ghost flex1" id="drawLayer">Слой поверх</button><button class="btn btn-ghost flex1" id="drawMerge" disabled>Объединить</button></div><span class="field-note">Нижний слой фиксируется. PNG объединяет слои.</span>'+
-    '<strong>Геометрия и эффекты</strong><div class="tools"><button id="drawOutline" class="btn btn-ghost tool-button">Белый контур</button><button id="drawFlip" class="btn btn-ghost tool-button">Отразить ↔</button><button id="drawRotate" class="btn btn-ghost tool-button">Поворот ↻</button><button id="drawScaleUp" class="btn btn-ghost tool-button">Увеличить</button><button id="drawScaleDown" class="btn btn-ghost tool-button">Уменьшить</button><button id="drawShadow" class="btn btn-ghost tool-button">Тень</button><button id="drawGradient" class="btn btn-ghost tool-button">Градиент</button></div><div class="grid2"><button data-move="-24,0" class="btn btn-ghost" aria-label="Сдвинуть влево">←</button><button data-move="24,0" class="btn btn-ghost" aria-label="Сдвинуть вправо">→</button><button data-move="0,-24" class="btn btn-ghost" aria-label="Сдвинуть вверх">↑</button><button data-move="0,24" class="btn btn-ghost" aria-label="Сдвинуть вниз">↓</button></div>'+
+    '<section data-editor-pane="edit" class="editor-pane" hidden><div class="row-between"><strong>Слои</strong><span class="muted" id="layerState">1 слой</span></div><div class="row-gap"><button class="btn btn-ghost flex1" id="drawLayer">Слой поверх</button><button class="btn btn-ghost flex1" id="drawMerge" disabled>Объединить</button></div><span class="field-note">Нижний слой фиксируется. Отмена восстанавливает слои; PNG объединяет их.</span>'+
+    '<strong>Геометрия и эффекты</strong><div class="tools"><button id="drawOutline" class="btn btn-ghost tool-button">Белый контур</button><button id="drawFlip" class="btn btn-ghost tool-button">Отразить ↔</button><button id="drawRotate" class="btn btn-ghost tool-button">Поворот ↻</button><button id="drawScaleUp" class="btn btn-ghost tool-button">Увеличить</button><button id="drawScaleDown" class="btn btn-ghost tool-button">Уменьшить</button><button id="drawShadow" class="btn btn-ghost tool-button">Тень</button><button id="drawGradient" class="btn btn-ghost tool-button">Градиент</button><button id="drawFit" class="btn btn-ghost tool-button">Автокадр</button><button id="drawAutoCut" class="btn btn-ghost tool-button">Фон авто</button></div><p class="field-note">Автокадр вписывает видимые пиксели активного слоя. Фон авто убирает однотонный фон от краёв; для сложного фона используйте ластик.</p><div class="grid2"><button data-move="-24,0" class="btn btn-ghost" aria-label="Сдвинуть влево">←</button><button data-move="24,0" class="btn btn-ghost" aria-label="Сдвинуть вправо">→</button><button data-move="0,-24" class="btn btn-ghost" aria-label="Сдвинуть вверх">↑</button><button data-move="0,24" class="btn btn-ghost" aria-label="Сдвинуть вниз">↓</button></div>'+
     '<strong>Коррекция без AI</strong><div class="grid2"><button id="photoBright" class="btn btn-ghost tool-button">Свет +</button><button id="photoContrast" class="btn btn-ghost tool-button">Контраст +</button><button id="photoSaturation" class="btn btn-ghost tool-button">Цвет +</button><button id="photoBW" class="btn btn-ghost tool-button">Ч/Б</button></div></section>'+
     '<section id="drawAiPanel" class="editor-pane" data-editor-pane="ai" hidden><div class="row-between"><strong>AI-редактор фото</strong><span id="photoQuotaLabel" class="muted">Фото: —/1</span></div>'+
     '<div class="tools" id="aiModes">'+[['enhance','✨ Улучшить'],['sticker','🎨 В стикер'],['cartoon','😎 Мультфильм'],['background','◻ Простой фон'],['custom','✍️ Изменить']].map(([id,label])=>'<button type="button" class="btn btn-ghost tool-button '+(id==='enhance'?'selected':'')+'" data-ai-mode="'+id+'">'+label+'</button>').join('')+'</div>'+
@@ -585,7 +595,7 @@ function openEditor(initialId=null){
     '<div id="drawAiStatus" class="field-note" role="status" aria-live="polite"></div><div id="drawAiError" class="field-note" role="alert" hidden></div><button id="drawAiRefresh" class="btn btn-ghost btn-sm">↻ Обновить лимит</button>'+
     '<button id="drawAiRun" class="btn btn-primary">Обработать фото</button>'+
     '<div id="drawAiResult" hidden><div class="grid2" style="gap:8px"><div><div class="muted">До</div><img id="drawAiBefore" alt="Исходник" style="width:100%;aspect-ratio:1;object-fit:contain;background:#202739;border-radius:10px"></div><div><div class="muted">После</div><img id="drawAiAfter" alt="AI-результат" style="width:100%;aspect-ratio:1;object-fit:contain;background:#202739;border-radius:10px"></div></div><div class="field-note">AI-версия с AURA сохранена в галерее. Исходник остался на холсте.</div><button id="drawAiGallery" class="btn btn-sky" style="width:100%">Открыть результат в галерее</button></div></section>'+
-    '<section data-editor-pane="save" class="editor-pane" hidden><label for="drawingName"><strong>Название рисунка</strong></label><input id="drawingName" class="field" maxlength="80" placeholder="Например, Весёлый кот"><button id="drawLocal" class="btn btn-ghost">Сохранить черновик на устройстве</button><div class="field-note">До 5 новых рисунков в сутки, 20 на аккаунт. Ручное рисование не расходует AI или Stars. PNG сохраняет объединённые слои.</div></section>'+
+    '<section data-editor-pane="save" class="editor-pane" hidden><label for="drawingName"><strong>Название рисунка</strong></label><input id="drawingName" class="field" maxlength="80" placeholder="Например, Весёлый кот"><button id="drawLocal" class="btn btn-ghost">Сохранить черновик на устройстве</button><div id="draftStatus" role="status" class="field-note">Автосохранение на этом устройстве.</div><div class="field-note">До 5 новых рисунков в сутки, 20 на аккаунт. Ручное рисование не расходует AI или Stars. PNG сохраняет объединённые слои.</div></section>'+
     '</div><div class="editor-footer"><button id="drawGallery" class="btn btn-primary">Сохранить в галерею</button><button id="drawSave" class="btn btn-ghost">PNG ↓</button></div>');
   $('modal').querySelector('.sheet')?.classList.add('editor-sheet');
   const c=$('drawCanvas'),ctx=c.getContext('2d',{willReadFrequently:true}),galleryBtn=$('drawGallery');
@@ -593,14 +603,25 @@ function openEditor(initialId=null){
   if(!state.token){galleryBtn.disabled=true;galleryBtn.textContent='Галерея — в Telegram';}
   try{tg?.disableVerticalSwipes?.();}catch{}
   const draftKey='aura-drawing-v1:'+String(state.user?.telegram_id||'guest');
-  let mode='brush',active=null,start=null,last=null,before=null,undo=[],redo=[],saving=false,dirty=false,bg=0,restoring=true,baseLayer=null;
+  let mode='brush',active=null,start=null,last=null,before=null,undo=[],redo=[],saving=false,dirty=false,bg=0,restoring=true,baseLayer=null,draftTimer=null;
   const hints={brush:'Рисуйте пальцем.',erase:'Стирайте до прозрачности.',line:'Проведите от начала до конца линии.',rect:'Потяните от одного угла к другому.',ellipse:'Потяните по диагонали для размера эллипса.',fill:'Коснитесь области одного цвета.',text:'Введите текст и коснитесь места на холсте.',sample:'Коснитесь цвета, чтобы выбрать его.',cut:'Коснитесь однотонного фона. Удаляется связанная область похожего цвета; это не AI.'};
   const snap=()=>ctx.getImageData(0,0,512,512);
+  function draftMessage(message){const el=$('draftStatus');if(el&&c.isConnected)el.textContent=message;}
   function saveDraft(quiet=false){
-    try{const data=compositeCanvas().toDataURL('image/png');if(data.length>2000000)throw Error('Черновик слишком большой');localStorage.setItem(draftKey,data);if(!quiet)notice('Черновик сохранён на устройстве');return true;}
-    catch(e){if(!quiet)notice(e.message||'Хранилище недоступно');return false;}
+    if(restoring)return false;
+    try{
+      // One account-scoped local draft. Preserve layers independently and support legacy flat PNGs.
+      const data=JSON.stringify({v:2,top:c.toDataURL('image/png'),base:baseLayer?baseLayer.toDataURL('image/png'):null,title:$('drawingName')?.value||'',bg});
+      if(data.length>3200000)throw Error('Черновик слишком большой');
+      localStorage.setItem(draftKey,data);dirty=false;draftMessage('Черновик сохранён · слои сохранены');if(!quiet)notice('Черновик сохранён на устройстве');return true;
+    }catch(e){draftMessage('Не удалось сохранить черновик. Скачайте PNG.');if(!quiet)notice(e.message||'Хранилище недоступно');return false;}
   }
-  editorCleanup=()=>{if(dirty)saveDraft(true);try{tg?.enableVerticalSwipes?.();}catch{}};
+  function scheduleDraft(){
+    dirty=true;clearTimeout(draftTimer);draftMessage('Изменения будут сохранены автоматически.');
+    draftTimer=setTimeout(()=>{if(!c.isConnected||!dirty)return;if(active!==null||restoring){scheduleDraft();return;}saveDraft(true);},1200);
+  }
+  editorCleanup=()=>{clearTimeout(draftTimer);if(dirty&&!restoring)saveDraft(true);try{tg?.enableVerticalSwipes?.();}catch{}};
+  $('drawingName').oninput=()=>{if(!restoring)scheduleDraft();};
   function choose(tool){mode=tool;document.querySelectorAll('[data-drawtool]').forEach(b=>{const selected=b.dataset.drawtool===tool;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});$('textControl').hidden=tool!=='text';$('toolHint').textContent=hints[tool];}
   document.querySelectorAll('[data-drawtool]').forEach(b=>b.onclick=()=>{if(active===null&&!saving)choose(b.dataset.drawtool);});
   for(const color of ['#ffffff','#111827','#8b5cf6','#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#2563eb','#ec4899','#92400e','#94a3b8','#f9a8d4','#4ade80','#fb7185','#67e8f9','#ffedd5','#7e22ce','#0f766e','#a3e635','#f472b6']){
@@ -609,8 +630,8 @@ function openEditor(initialId=null){
   }
   $('drawSize').oninput=()=>$('drawSizeVal').textContent=$('drawSize').value;
   $('drawOpacity').oninput=()=>$('drawOpacityVal').textContent=$('drawOpacity').value+'%';
-  function checkpoint(image=snap()){undo.push(image);if(undo.length>12)undo.shift();redo=[];dirty=true;restoring=false;return image;}
-  function idle(){return active===null&&!saving;}
+  function checkpoint(image=snap()){undo.push({top:image,base:baseLayer});if(undo.length>12)undo.shift();redo=[];restoring=false;scheduleDraft();return image;}
+  function idle(){return active===null&&!saving&&!restoring;}
   function point(e){const r=c.getBoundingClientRect();return [Math.max(0,Math.min(511.999,(e.clientX-r.left)*512/r.width)),Math.max(0,Math.min(511.999,(e.clientY-r.top)*512/r.height))];}
   function pen(){
     ctx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';ctx.globalAlpha=Number($('drawOpacity').value)/100;
@@ -644,9 +665,10 @@ function openEditor(initialId=null){
   c.addEventListener('pointermove',e=>{if(e.pointerId!==active)return;e.preventDefault();const p=point(e);if(mode==='brush'||mode==='erase')stroke(last,p);else shape(start,p);last=p;});
   c.addEventListener('pointerup',e=>{if(e.pointerId!==active)return;const p=point(e);if(mode!=='brush'&&mode!=='erase')shape(start,p);else if(p[0]!==last[0]||p[1]!==last[1])stroke(last,p);active=null;before=null;start=last=null;});
   for(const event of ['pointercancel','lostpointercapture'])c.addEventListener(event,e=>{if(e.pointerId===active){active=null;before=null;start=last=null;}});
-  button('drawUndo',()=>{if(idle()&&undo.length){redo.push(snap());ctx.putImageData(undo.pop(),0,0);dirty=true;}});
-  button('drawRedo',()=>{if(idle()&&redo.length){undo.push(snap());ctx.putImageData(redo.pop(),0,0);dirty=true;}});
-  button('drawClear',()=>{if(idle()&&confirm('Очистить рисунок?')){checkpoint();ctx.clearRect(0,0,512,512);}});
+  function restoreSnapshot(entry){baseLayer=entry.base;ctx.putImageData(entry.top,0,0);restoring=false;layerBackground();scheduleDraft();}
+  button('drawUndo',()=>{if(idle()&&undo.length){redo.push({top:snap(),base:baseLayer});restoreSnapshot(undo.pop());}});
+  button('drawRedo',()=>{if(idle()&&redo.length){undo.push({top:snap(),base:baseLayer});if(undo.length>12)undo.shift();restoreSnapshot(redo.pop());}});
+  button('drawClear',()=>{if(idle()&&confirm('Очистить активный слой?')){checkpoint();ctx.clearRect(0,0,512,512);}});
   button('drawAddText',()=>{if(idle()){$('drawText').blur();choose('text');}});
   function layerBackground(){
     const surface=['repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 0 0/24px 24px','#111827','#fff'][bg];
@@ -654,11 +676,11 @@ function openEditor(initialId=null){
     $('layerState').textContent=baseLayer?'2 слоя · верхний активен':'1 слой';
     $('drawLayer').disabled=!!baseLayer;$('drawMerge').disabled=!baseLayer;
   }
-  button('drawBg',()=>{bg=(bg+1)%3;layerBackground();});
+  button('drawBg',()=>{bg=(bg+1)%3;layerBackground();if(!restoring)scheduleDraft();});
   function canvasCopy(){const copy=document.createElement('canvas');copy.width=copy.height=512;copy.getContext('2d').drawImage(c,0,0);return copy;}
   function compositeCanvas(){if(!baseLayer)return c;const merged=document.createElement('canvas');merged.width=merged.height=512;const mc=merged.getContext('2d');mc.drawImage(baseLayer,0,0);mc.drawImage(c,0,0);return merged;}
-  button('drawLayer',()=>{if(!idle()||baseLayer)return;baseLayer=canvasCopy();ctx.clearRect(0,0,512,512);undo=[];redo=[];dirty=true;restoring=false;layerBackground();notice('Нижний слой зафиксирован');});
-  button('drawMerge',()=>{if(!idle()||!baseLayer)return;const merged=compositeCanvas();baseLayer=null;ctx.clearRect(0,0,512,512);ctx.drawImage(merged,0,0);undo=[];redo=[];dirty=true;layerBackground();notice('Слои объединены');});
+  button('drawLayer',()=>{if(!idle()||baseLayer)return;checkpoint();baseLayer=canvasCopy();ctx.clearRect(0,0,512,512);layerBackground();notice('Нижний слой зафиксирован');});
+  button('drawMerge',()=>{if(!idle()||!baseLayer)return;const merged=compositeCanvas();checkpoint();baseLayer=null;ctx.clearRect(0,0,512,512);ctx.drawImage(merged,0,0);layerBackground();notice('Слои объединены');});
   function scaleMove(factor,dx=0,dy=0){if(!idle())return;const copy=canvasCopy();checkpoint();ctx.clearRect(0,0,512,512);ctx.drawImage(copy,(512-512*factor)/2+dx,(512-512*factor)/2+dy,512*factor,512*factor);}
   button('drawScaleUp',()=>scaleMove(1.15));button('drawScaleDown',()=>scaleMove(.87));
   document.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{const [dx,dy]=b.dataset.move.split(',').map(Number);scaleMove(1,dx,dy);});
@@ -683,20 +705,51 @@ function openEditor(initialId=null){
   button('photoBright',()=>correctPhoto('bright'));button('photoContrast',()=>correctPhoto('contrast'));button('photoBW',()=>correctPhoto('bw'));button('photoSaturation',()=>correctPhoto('saturate'));
 
   button('drawOutline',()=>{if(!idle())return;const copy=canvasCopy(),mask=canvasCopy(),mc=mask.getContext('2d');checkpoint();mc.globalCompositeOperation='source-in';mc.fillStyle='#fff';mc.fillRect(0,0,512,512);ctx.clearRect(0,0,512,512);const radius=Math.max(2,Math.min(12,Math.round(Number($('drawSize').value)/4)));for(let i=0;i<16;i++){const a=i*Math.PI/8;ctx.drawImage(mask,Math.round(Math.cos(a)*radius),Math.round(Math.sin(a)*radius));}ctx.drawImage(copy,0,0);});
+  // Fit the opaque bounds into the 512px canvas, without resampling outside the active layer.
+  button('drawFit',()=>{if(!idle())return;const data=snap().data;let l=512,t=512,r=-1,b=-1;for(let y=0;y<512;y++)for(let x=0;x<512;x++)if(data[(y*512+x)*4+3]>8){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}if(r<l)return notice('Активный слой пуст');const w=r-l+1,h=b-t+1,scale=Math.min(464/w,464/h),copy=canvasCopy();checkpoint();ctx.clearRect(0,0,512,512);ctx.drawImage(copy,l,t,w,h,(512-w*scale)/2,(512-h*scale)/2,w*scale,h*scale);});
+  // Conservative contiguous edge background removal for flat backgrounds. No AI or network.
+  button('drawAutoCut',()=>{
+    if(!idle())return;const original=snap(),data=original.data,corners=[0,511,512*511,512*512-1];
+    const color=i=>Array.from(data.subarray(i*4,i*4+4));
+    const similar=(i,ref)=>data[i*4+3]>220&&[0,1,2].every(k=>Math.abs(data[i*4+k]-ref[k])<=34);
+    const base=corners.map(color).find(ref=>ref[3]>220&&corners.filter(i=>similar(i,ref)).length>=3);
+    if(!base)return notice('Нужен однотонный непрозрачный фон по краям активного слоя. Для другого фона используйте ручное удаление.');
+    const out=snap(),seen=new Uint8Array(512*512),queue=new Int32Array(512*512);let head=0,tail=0,removed=0;
+    const add=i=>{if(i>=0&&i<seen.length&&!seen[i]){seen[i]=1;if(similar(i,base))queue[tail++]=i;}};
+    for(let i=0;i<512;i++){add(i);add(511*512+i);add(512*i);add(512*i+511);}
+    while(head<tail){const i=queue[head++];out.data[i*4+3]=0;removed++;if(i%512)add(i-1);if(i%512!==511)add(i+1);add(i-512);add(i+512);}
+    if(removed<16||removed>512*512*.97)return notice('Не удалось безопасно выделить фон. Попробуйте ручное удаление.');
+    checkpoint(original);ctx.putImageData(out,0,0);notice('Однотонный фон удалён. Можно отменить.');
+  });
   button('drawLocal',()=>saveDraft());
-  try{const saved=initialId?null:localStorage.getItem(draftKey);if(saved&&saved.startsWith('data:image/png;base64,')&&saved.length<2000000){const im=new Image();im.onload=()=>{if(c.isConnected&&restoring)ctx.drawImage(im,0,0,512,512);restoring=false;};im.src=saved;}else restoring=false;}catch{restoring=false;}
+  function draftImage(data){return new Promise((resolve,reject)=>{if(typeof data!=='string'||!data.startsWith('data:image/png;base64,')||data.length>1500000)return reject(Error('Invalid draft'));const im=new Image();im.onload=()=>im.width===512&&im.height===512?resolve(im):reject(Error('Invalid draft size'));im.onerror=reject;im.src=data;});}
+  if(!initialId){
+    try{
+      const saved=localStorage.getItem(draftKey);
+      if(!saved||saved.length>3200000)restoring=false;
+      else{
+        const d=saved.startsWith('data:image/png;base64,')?{top:saved,base:null}:JSON.parse(saved);
+        Promise.all([draftImage(d.top),d.base?draftImage(d.base):Promise.resolve(null)]).then(([top,bottom])=>{
+          if(!c.isConnected||!restoring)return;
+          ctx.drawImage(top,0,0);if(bottom){baseLayer=document.createElement('canvas');baseLayer.width=baseLayer.height=512;baseLayer.getContext('2d').drawImage(bottom,0,0);}
+          if([0,1,2].includes(d.bg))bg=d.bg;if(typeof d.title==='string')$('drawingName').value=d.title.slice(0,80);
+          restoring=false;layerBackground();draftMessage('Черновик восстановлен · '+(baseLayer?'2 слоя':'1 слой'));
+        }).catch(()=>{if(c.isConnected&&restoring){restoring=false;draftMessage('Не удалось восстановить черновик.');}});
+      }
+    }catch{restoring=false;}
+  }else restoring=false;
   button('drawImportBtn',()=>{if(idle())$('drawImport').click();});
   $('drawImport').onchange=async function(){const f=this.files?.[0];this.value='';if(!f||!idle())return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8*1024*1024)return notice('Выберите PNG, JPEG или WebP до 8 МБ');
     const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();if(!c.isConnected||!idle())return;if(im.width*im.height>20000000)throw Error('Изображение слишком большое');checkpoint();ctx.clearRect(0,0,512,512);const scale=Math.min(512/im.width,512/im.height);ctx.drawImage(im,(512-im.width*scale)/2,(512-im.height*scale)/2,im.width*scale,im.height*scale);aiPanel.hidden=false;updateAiButton();}catch(e){notice(e.message||'Не удалось открыть фото');}finally{URL.revokeObjectURL(url);}
   };
   if(initialId){const asset=state.assets.find(a=>a.asset_id===initialId);if(asset&&!asset.is_watermarked&&!state.user?.is_frozen){
-    const initialCanvas=c;restoring=true;api('/api/assets/'+encodeURIComponent(initialId)+'/image',undefined,true).then(async blob=>{const url=URL.createObjectURL(blob);try{const im=new Image();im.src=url;await im.decode();if(initialCanvas.isConnected&&restoring){ctx.drawImage(im,0,0,512,512);$('drawingName').value=asset.prompt.slice(0,80);dirty=true;} }finally{URL.revokeObjectURL(url);restoring=false;}}).catch(e=>{restoring=false;notice(e.message);});
+    const initialCanvas=c;restoring=true;api('/api/assets/'+encodeURIComponent(initialId)+'/image',undefined,true).then(async blob=>{const url=URL.createObjectURL(blob);try{const im=new Image();im.src=url;await im.decode();if(initialCanvas.isConnected&&restoring){ctx.drawImage(im,0,0,512,512);$('drawingName').value=asset.prompt.slice(0,80);restoring=false;draftMessage('Исходник открыт. Изменения будут сохранены в черновик.');} }finally{URL.revokeObjectURL(url);restoring=false;}}).catch(e=>{restoring=false;notice(e.message);});
   }}
   let aiMode='enhance',aiAsset=null;
   const aiHints={enhance:'Улучшает свет, цвет и детали. AI может немного изменить изображение.',sticker:'Создаёт стикер по фото с узнаваемыми чертами.',cartoon:'Перерисовывает фото в мультяшном стиле.',background:'Упрощает фон, сохраняя главный объект. Не гарантирует прозрачность.',custom:'Опишите изменения своими словами.'};
   const aiRun=$('drawAiRun'),aiStatus=$('drawAiStatus'),aiPanel=$('drawAiPanel');
   function aiAvailability(){
-    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?aiBudgetMessage():state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Дневная квота фото исчерпана. Обновится в 00:00 UTC.'):'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
+    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?aiBudgetMessage():state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Дневная квота фото исчерпана. Обновится: '+nextQuotaLabel()+'.'):'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
   }
   function updateAiButton(){
     if(!aiRun.isConnected)return;
@@ -778,20 +831,22 @@ function aiBudgetMessage(){
   return '';
 }
 function pageHeading(title,sub='',side=''){return '<div class="page-heading"><div><h1>'+h(title)+'</h1>'+(sub?'<p>'+h(sub)+'</p>':'')+'</div>'+side+'</div>';}
+function nextQuotaLabel(){const d=new Date();d.setUTCHours(24,0,0,0);return dateLabel(d.toISOString());}
 function studio(){
   if(state.user?.restriction?.mode==='full')return restrictedCard();
   const available=state.features.generation&&state.features.generation_available!==false;
   const shown=state.stylesExpanded?presets:[...presets.slice(0,6),...presets.slice(6).filter(p=>p[0]===state.preset)];
-  const reason=!state.token?'Откройте Aura в Telegram, чтобы использовать AI.':state.user?.is_frozen?'Аккаунт ограничен.':aiBudgetMessage()||(!state.user?.free_quota_left?(pendingAiMessage('text')||'Личная квота обновится в 00:00 UTC.'):'Фото имеет отдельную квоту; обе функции используют общий AI-бюджет.');
+  const reason=!state.token?'Откройте Aura в Telegram, чтобы использовать AI.':state.user?.is_frozen?'Аккаунт ограничен.':aiBudgetMessage()||(!state.user?.free_quota_left?(pendingAiMessage('text')||'Личная квота обновится: '+nextQuotaLabel()+'.'):'Фото имеет отдельную квоту; обе функции используют общий AI-бюджет.');
   return pageHeading('Создайте стикер','Ваша идея — ваш стикер.',state.user?'<span class="tag">'+h(state.user.free_quota_left)+' AI сегодня</span>':'<span class="tag neutral">Тест</span>')+
     '<div class="create-methods"><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Без AI-квоты</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фотографии</strong><small>'+(state.user?'Фото · '+h(state.user.photo_quota_left??0)+' AI сегодня':'Фото и AI-редактор')+'</small></button></div>'+
     '<section class="card create-card"><div class="create-top"><span class="feature-mark" aria-hidden="true">✦</span><div><div class="title-md">Из текста</div><div class="muted">AI сгенерирует изображение</div></div></div>'+
-    '<label class="prompt-label" for="prompt"><strong>Что нарисовать?</strong><span id="promptCount">'+state.prompt.length+'/300</span></label><textarea id="prompt" rows="3" maxlength="300" placeholder="Например, смешной кот в космосе">'+h(state.prompt)+'</textarea>'+
+    '<label class="prompt-label" for="prompt"><strong>Что нарисовать?</strong><span id="promptCount">'+state.prompt.length+'/300</span></label><textarea id="prompt" rows="3" maxlength="300" placeholder="Например, смешной кот в космосе">'+h(state.prompt)+'</textarea><button id="promptDetails" type="button" class="btn btn-ghost btn-sm" style="align-self:flex-start">+ Уточнить описание</button>'+
     '<div class="style-pick"><strong>Стиль</strong><button id="toggleStyles" class="text-btn" aria-expanded="'+state.stylesExpanded+'">'+(state.stylesExpanded?'Свернуть':'Все '+presets.length+' →')+'</button></div>'+
     (state.stylesExpanded?'<input id="styleSearch" class="field preset-search" placeholder="Найти стиль" maxlength="50" value="'+h(state.styleQuery)+'">':'')+
     '<div class="presets '+(state.stylesExpanded?'expanded':'')+'">'+shown.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" aria-pressed="'+(p[0]===state.preset)+'" data-preset="'+p[0]+'" '+(state.stylesExpanded&&state.styleQuery&&!p[2].toLowerCase().includes(state.styleQuery.toLowerCase())?'hidden':'')+'><span class="preset-emoji" aria-hidden="true">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
     '<button id="generate" class="btn btn-primary primary-action" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen||!state.prompt.trim()?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.token?'Войдите через Telegram':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':!state.user?.free_quota_left?'Квота исчерпана':'Создать бесплатно')+'</button>'+
-    '<div class="quota-line"><div class="muted" role="status">'+h(reason)+'</div><button id="quotaRefresh" class="text-btn" '+(!state.token||state.busy?'disabled':'')+'>↻ Квоты</button></div></section>'+demoAd('studio')+
+    '<div class="quota-line"><div class="muted" role="status">'+h(reason)+'</div><button id="quotaRefresh" class="text-btn" '+(!state.token||state.busy?'disabled':'')+'>↻ Квоты</button></div></section>'+
+    '<button class="method character-method" id="openCharacter"><span class="method-icon" aria-hidden="true">✺</span><strong>Aura Character</strong><small>Один персонаж · 8 эмоций · коллекция</small></button>'+demoAd('studio')+
     '<section class="card menu-card"><button class="quick-link" id="goGallery"><span><strong>Моя галерея</strong><small>'+h(state.assets.length)+' сохранённых работ</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="myPacks"><span><strong>Наборы стикеров</strong><small>Собрать свои PNG в ZIP</small></span><span aria-hidden="true">›</span></button></section>';
 }
 function galleryScreen(){
@@ -803,7 +858,7 @@ function galleryScreen(){
     (marked&&!state.user?.is_frozen&&(state.user?.clean_credits||state.features.payments)?'<button id="unlock" class="btn btn-gold">'+(state.user?.clean_credits?'Снять знак · 1 HD':'Снять знак · 35 ★')+'</button>':'')+(!marked?'<button id="editSaved" class="btn btn-ghost">Редактировать PNG</button>':'')+'<span class="muted">512 × 512 · отправка в личный чат с ботом</span></section>':
     '<section class="card empty-state"><span class="feature-mark" aria-hidden="true">▦</span><strong class="title-md">Пока здесь пусто</strong><p>'+(state.token?'Создайте первый стикер или сохраните рисунок.':'Персональная галерея доступна в Telegram.')+'</p><button id="emptyCreate" class="btn btn-primary">Создать стикер</button></section>')+
     (state.assets.length?'<section class="card form-stack"><div class="row-between"><h2 class="section-title">Все работы</h2><span class="tag neutral">'+state.assets.length+'</span></div><input id="gallerySearch" class="field" maxlength="80" placeholder="Поиск в галерее" value="'+h(state.galleryQuery||'')+'"><div class="gallery">'+state.assets.map(x=>'<button class="thumb '+(x.asset_id===state.active?'active':'')+'" data-asset="'+h(x.asset_id)+'" aria-pressed="'+(x.asset_id===state.active)+'" '+(state.galleryQuery&&!((x.prompt||'')+' '+(x.preset_code||'')).toLowerCase().includes(state.galleryQuery.toLowerCase())?'hidden':'')+'><div class="thumb-art" data-thumb-img="'+h(x.asset_id)+'">…</div><div class="thumb-lbl">'+h(x.prompt.slice(0,25))+'</div></button>').join('')+'</div></section>':'')+demoAd('gallery')+
-    '<section class="card menu-card"><button class="quick-link" id="myPacks"><span><strong>Мои наборы</strong><small>Сохранить коллекцию в ZIP</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="creatorMarket"><span><strong>Опубликовать работу</strong><small>Кабинет автора и модерация</small></span><span aria-hidden="true">›</span></button></section>'+
+    '<section class="card menu-card"><button class="quick-link" id="openCharacter"><span><strong>Aura Character</strong><small>Сделать набор эмоций</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="myPacks"><span><strong>Мои наборы</strong><small>Сохранить коллекцию в ZIP</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="creatorMarket"><span><strong>Опубликовать работу</strong><small>Кабинет автора и модерация</small></span><span aria-hidden="true">›</span></button></section>'+
     (state.features.payments?'<div class="row-gap"><button id="bundle5" class="btn btn-ghost flex1">5 HD · 149 ★</button><button id="bundle15" class="btn btn-ghost flex1">15 HD · 399 ★</button></div>':'');
 }
 const categoryLabels={animals:'Животные',memes:'Мемы',anime:'Аниме',fantasy:'Фэнтези',emotions:'Эмоции',gaming:'Игры',holidays:'Праздники',romance:'Романтика',food:'Еда и напитки',sports:'Спорт',space:'Космос и sci-fi',nature:'Природа',retro:'Ретро',pixel:'Пиксель-арт',comic:'Комиксы',kawaii:'Кавай и чиби',typography:'Надписи',abstract:'Абстракция',music:'Музыка',work:'Работа и учёба',travel:'Путешествия',other:'Другое'};
@@ -998,7 +1053,7 @@ function profile(){
     '<section class="card form-stack"><div class="profile-intro"><span class="profile-avatar" aria-hidden="true">'+h(state.user?.username?.[0]?.toUpperCase()||'A')+'</span><div><div class="title-md">'+h(username)+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен':state.user?'Вход через Telegram':'Войдите через @AuraIA261bot')+'</div></div></div>'+
     '<div class="grid3"><div class="stat"><div class="stat-val">'+h(state.assets.length)+'</div><div class="stat-lbl">Работы</div></div><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">AI сегодня</div></div></div>'+
     (state.user?'<details><summary class="filter-summary">Данные аккаунта</summary><div class="row-between"><div><div class="muted">Telegram ID</div><code id="profileTelegramId" style="user-select:all;font-size:15px">'+h(state.user.telegram_id)+'</code></div><button id="copyTelegramId" class="btn btn-ghost">Копировать</button></div></details>':'')+'</section>'+
-    '<section class="card menu-card"><h2 class="section-title">Творчество</h2>'+menuLink('goGallery','Галерея','Все ваши работы')+menuLink('myPacks','Наборы стикеров','Коллекции и экспорт')+menuLink('creatorMarket','Кабинет автора','Публикации и финансовый реестр')+menuLink('creatorAnalytics','Статистика и приглашения','Просмотры, подписчики и рефералы')+'</section>'+
+    '<section class="card menu-card"><h2 class="section-title">Творчество</h2>'+menuLink('goGallery','Галерея','Все ваши работы')+menuLink('myPacks','Наборы стикеров','Коллекции и экспорт')+menuLink('openCharacter','Aura Character','Коллекции эмоций')+menuLink('creatorMarket','Кабинет автора','Публикации и финансовый реестр')+menuLink('creatorAnalytics','Статистика и приглашения','Просмотры, подписчики и рефералы')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Сообщество</h2>'+menuLink('myActivity','Задания и достижения')+menuLink('brandCabinet','Для брендов','Заявки на сотрудничество')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Помощь</h2>'+menuLink('myReportsBtn','Жалобы и обращения')+menuLink('support','Поддержка')+(state.user?.is_admin?menuLink('adminOpen','Администрирование','Жалобы, модерация и ограничения'):'')+'</section>';
 }
@@ -1096,6 +1151,8 @@ function render(){
   if($('gallerySearch'))$('gallerySearch').oninput=function(){state.galleryQuery=this.value;const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-asset]').forEach(b=>{const a=state.assets.find(x=>x.asset_id===b.dataset.asset);b.hidden=!!q&&!((a?.prompt||'').toLowerCase().includes(q)||(a?.preset_code||'').toLowerCase().includes(q));});};
   button('copyTelegramId',async()=>{if(!state.user)return;try{await navigator.clipboard.writeText(String(state.user.telegram_id));notice('Telegram ID скопирован');}catch{const el=$('profileTelegramId');if(el){const range=document.createRange();range.selectNodeContents(el);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}notice('Скопируйте выделенный Telegram ID');}});
   button('quotaRefresh',async()=>{const b=$('quotaRefresh');b.disabled=true;try{await refresh();notice('Квоты обновлены');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
+  button('promptDetails',()=>{const field=$('prompt');if(!field)return;const suffix='Выразительная эмоция, чёткий контур, простой фон.';let value=field.value.trim()||presets.find(p=>p[0]===state.preset)[3];if(value.includes(suffix))return notice('Детали уже добавлены');if(value.length+suffix.length+2>300)return notice('Сократите описание: максимум 300 символов');field.value=value.replace(/[.\s]+$/,'')+'. '+suffix;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();});
+  button('openCharacter',()=>openCharacterHub(state.tab==='gallery'?state.active:null));
   button('goStudio',()=>navigate('studio'));button('emptyCreate',()=>navigate('studio'));button('goGallery',()=>navigate('gallery'));document.querySelectorAll('[data-community-tab]').forEach(x=>x.onclick=()=>navigate(x.dataset.communityTab));button('openEditor',()=>openEditor());button('myPacks',openPacks);button('myActivity',openActivity);button('creatorAnalytics',openAnalytics);button('brandCabinet',openBrands);button('editSaved',()=>openEditor(state.active));
   button('openPhotoEditor',()=>{openEditor();$('drawAiToggle')?.click();$('drawImport')?.click();});
   button('creatorMarket',creatorMarket);
@@ -1140,6 +1197,55 @@ function sheet(title,body,back=null){
 function saveBlob(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+const characterEmotions=[['joy','😊','Радость'],['love','💚','Любовь'],['anger','😤','Злость'],['sad','😢','Грусть'],['surprise','😮','Удивление'],['sleep','😴','Усталость'],['win','🏆','Победа'],['thanks','🙏','Спасибо']];
+function characterAvailability(){
+  return !state.token?'Откройте Aura в Telegram.':state.user?.restriction||state.user?.is_frozen?'Функция недоступна при ограничении аккаунта.':!state.features.character?'AI для персонажей пока не подключён.':state.features.photo_edit_available===false?aiBudgetMessage()||'AI временно недоступен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Лимит фото обновится: '+nextQuotaLabel()+'.'):'Доступна 1 фото-AI-попытка. Новая эмоция использует её и общий лимит.';
+}
+function characterReady(){return !!(state.token&&state.features.character&&state.features.photo_edit_available!==false&&state.user?.photo_quota_left&&!state.user?.restriction&&!state.user?.is_frozen&&!state.busy);}
+async function openCharacterHub(preselect=null){
+  sheet('Aura Character','<section class="character-intro"><div class="character-emblem" aria-hidden="true">✺</div><h2>Один персонаж, много эмоций</h2><p>Выберите свою работу из галереи. На её основе создавайте новые реакции по одной, сохраняя их в набор.</p></section><div id="characterPanel" class="form-stack">Загрузка…</div>');
+  const p=$('characterPanel');
+  if(!state.token){p.innerHTML='<div class="card form-stack"><p class="muted">Создание коллекций доступно в Telegram.</p><a href="https://t.me/AuraIA261bot" class="btn btn-primary" style="text-decoration:none;text-align:center">Открыть Aura</a></div>';return;}
+  if(state.user?.restriction||state.user?.is_frozen){p.textContent='Функция недоступна при ограничении аккаунта.';return;}
+  try{
+    const d=await api('/api/packs');if(!p.isConnected)return;
+    p.innerHTML='<div class="card form-stack"><strong>Новая коллекция</strong>'+(state.assets.length?'<label class="muted" for="characterTitle">Название персонажа</label><input id="characterTitle" class="field" maxlength="60" placeholder="Например, непоседливый лис" value=""><label class="muted" for="characterBase">Исходный стикер</label><select id="characterBase" class="field">'+state.assets.map(a=>'<option value="'+h(a.asset_id)+'" '+(a.asset_id===preselect?'selected':'')+'>'+h(a.prompt.slice(0,75))+'</option>').join('')+'</select><button id="characterCreate" class="btn btn-primary" '+(d.items.length>=6?'disabled':'')+'>Создать коллекцию</button><span class="field-note">Без AI и Stars. Первый стикер станет постоянным референсом; до 6 наборов по 12 изображений.</span>':'<p class="muted">Сначала создайте стикер или сохраните рисунок.</p><button id="characterFirst" class="btn btn-primary">В студию</button>')+'</div>'+
+      '<h3 class="section-title">Ваши наборы</h3>'+(d.items.length?d.items.map(x=>'<button class="character-pack" data-character-pack="'+h(x.pack_id)+'"><span class="feature-mark" aria-hidden="true">✺</span><span><strong>'+h(x.title)+'</strong><small>'+h(x.asset_ids.length)+' / 12 изображений</small></span><span aria-hidden="true">›</span></button>').join(''):'<p class="muted">Наборов пока нет.</p>');
+    button('characterFirst',()=>{closeModal();navigate('studio');});
+    button('characterCreate',async()=>{const b=$('characterCreate'),title=$('characterTitle').value.trim(),aid=$('characterBase').value;if(title.length<2||!aid)return notice('Укажите название от 2 символов и исходник');b.disabled=true;try{const x=await api('/api/packs',{title,asset_ids:[aid]});if(p.isConnected)openCharacterPack(x.pack_id);}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
+    p.querySelectorAll('[data-character-pack]').forEach(b=>b.onclick=()=>openCharacterPack(b.dataset.characterPack));
+  }catch(e){if(p.isConnected)p.textContent=e.message;}
+}
+async function openCharacterPack(pid,resultId=null){
+  sheet('Эмоции персонажа','<div id="characterPackPanel" class="form-stack">Загрузка…</div>',()=>openCharacterHub());
+  const p=$('characterPackPanel');
+  try{
+    const d=await api('/api/packs');if(!p.isConnected)return;const pack=d.items.find(x=>x.pack_id===pid);if(!pack)throw Error('Набор не найден');
+    const source=pack.asset_ids[0],full=pack.asset_ids.length>=12;
+    p.innerHTML='<div class="card form-stack"><div class="row-between"><strong class="title-md">'+h(pack.title)+'</strong><span class="tag neutral">'+pack.asset_ids.length+' / 12</span></div><div class="character-reference"><img id="characterRef" alt="Исходный стикер" hidden><span id="characterRefStatus" class="muted">Загрузка исходника…</span></div><span class="field-note">Первый стикер — референс. AI старается сохранить его черты, стиль и цвета; полное сходство не гарантировано.</span></div>'+
+      (resultId?'<div class="card form-stack" role="status"><strong class="owned">Новая эмоция сохранена ✓</strong><button id="characterResult" class="btn btn-primary">Посмотреть в галерее</button></div>':'')+
+      '<div class="card form-stack"><strong>Выберите эмоцию</strong><div class="character-emotions">'+characterEmotions.map(([k,emoji,label])=>'<button class="preset '+(k==='joy'?'active':'')+'" data-emotion="'+k+'" aria-pressed="'+(k==='joy')+'"><span class="preset-emoji">'+emoji+'</span>'+label+'</button>').join('')+'</div><label class="field-note"><input type="checkbox" id="characterConsent"> Разрешаю отправить исходный стикер в Cloudflare AI. У меня есть права на него.</label><div id="characterQuota" role="status" class="field-note"></div><button id="characterGenerate" class="btn btn-primary" disabled>Создать эмоцию · 1 фото-AI</button><button id="characterRefresh" class="btn btn-ghost">↻ Обновить квоту</button></div>'+
+      '<div class="card form-stack"><strong>Работы в наборе</strong>'+pack.asset_ids.map((aid,i)=>'<button class="quick-link" data-character-view="'+h(aid)+'"><span>'+h(state.assets.find(a=>a.asset_id===aid)?.prompt||('Стикер '+(i+1)))+(i===0?'<small>Референс</small>':'')+'</span><span>›</span></button>').join('')+'<button id="characterZip" class="btn btn-ghost">Скачать ZIP</button></div>';
+    let emotion='joy';const generate=$('characterGenerate');
+    const update=()=>{if(!generate.isConnected)return;generate.disabled=full||!characterReady()||!$('characterConsent').checked;$('characterQuota').textContent=full?'Набор заполнен (12 изображений).':characterAvailability();};
+    p.querySelectorAll('[data-emotion]').forEach(b=>b.onclick=()=>{emotion=b.dataset.emotion;p.querySelectorAll('[data-emotion]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b));});});
+    function view(aid){if(!state.assets.some(a=>a.asset_id===aid))return notice('Работа вне последних 100 в галерее. Она доступна в ZIP.');state.active=aid;closeModal();navigate('gallery');}
+    p.querySelectorAll('[data-character-view]').forEach(b=>b.onclick=()=>view(b.dataset.characterView));
+    button('characterResult',()=>view(resultId));
+    button('characterZip',async()=>{const b=$('characterZip');b.disabled=true;try{saveBlob(await api('/api/packs/'+encodeURIComponent(pid)+'/download',undefined,true),'aura-character.zip');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
+    button('characterRefresh',async()=>{try{await refresh();update();}catch(e){notice(e.message);}});
+    $('characterConsent').onchange=update;update();
+    button('characterGenerate',async()=>{
+      if(generate.disabled||!characterReady())return;state.busy=true;generate.disabled=true;generate.textContent='Создаём эмоцию…';$('characterQuota').textContent='Обрабатывается один стикер. Результат сохранится в галерее.';
+      let created=null,added=false;
+      try{const r=await api('/api/studio/character',{pack_id:pid,emotion,consent:true});created=r.asset.asset_id;added=r.pack_added;state.active=created;notice(added?'Эмоция добавлена в набор ✓':'Эмоция сохранена в галерее');await refresh();}
+      catch(e){notice(e.message);try{if(state.token)await refresh();}catch{}}
+      finally{state.busy=false;render();if(p.isConnected){if(created&&added)openCharacterPack(pid,created);else{generate.textContent='Создать эмоцию · 1 фото-AI';$('characterConsent').checked=false;update();}}}
+    });
+    try{const blob=await api('/api/assets/'+encodeURIComponent(source)+'/image',undefined,true);if(!p.isConnected)return;const u=URL.createObjectURL(blob);modalImages.push(u);$('characterRef').src=u;$('characterRef').hidden=false;$('characterRefStatus').hidden=true;}
+    catch(e){if(p.isConnected)$('characterRefStatus').textContent='Превью недоступно.';}
+  }catch(e){if(p.isConnected)p.textContent=e.message;}
+}
 async function openPacks(){
   if(!state.token)return notice('Откройте Aura через Telegram');
   sheet('Мои наборы','<div id="packPanel">Загрузка…</div>');
@@ -1148,8 +1254,9 @@ async function openPacks(){
     const d=await api('/api/packs');if(!panel.isConnected)return;
     panel.innerHTML='<div class="card form-stack"><strong>Создать набор</strong><div class="muted">До 12 стикеров из галереи. ZIP сохраняет текущее качество и водяные знаки. Это не опубликованный набор Telegram.</div>'+
       (state.assets.length?'<input id="packTitle" class="field" maxlength="60" placeholder="Название набора"><div class="form-stack" style="max-height:250px;overflow-y:auto">'+state.assets.map(a=>'<label class="row-gap" style="align-items:center"><input type="checkbox" data-pack-asset="'+h(a.asset_id)+'"><span>'+h(a.prompt.slice(0,70))+'</span></label>').join('')+'</div><button id="packSave" class="btn btn-primary">Сохранить набор</button>':'<div class="muted">Сначала создайте хотя бы один стикер.</div>')+'</div>'+
-      (d.items.length?d.items.map(x=>'<div class="card form-stack"><strong>'+h(x.title)+'</strong><span class="muted">'+x.asset_ids.length+' PNG</span><button class="btn btn-sky" data-pack-download="'+h(x.pack_id)+'">Скачать ZIP</button><button class="btn btn-ghost" data-pack-remove="'+h(x.pack_id)+'">Удалить набор</button></div>').join(''):'<div class="muted">Пока нет наборов.</div>');
+      (d.items.length?d.items.map(x=>'<div class="card form-stack"><strong>'+h(x.title)+'</strong><span class="muted">'+x.asset_ids.length+' PNG</span><button class="btn btn-ghost" data-character-pack="'+h(x.pack_id)+'">Эмоции персонажа</button><button class="btn btn-sky" data-pack-download="'+h(x.pack_id)+'">Скачать ZIP</button><button class="btn btn-ghost" data-pack-remove="'+h(x.pack_id)+'">Удалить набор</button></div>').join(''):'<div class="muted">Пока нет наборов.</div>');
     button('packSave',async()=>{const b=$('packSave'),title=$('packTitle').value.trim(),asset_ids=Array.from(panel.querySelectorAll('[data-pack-asset]:checked')).map(x=>x.dataset.packAsset);if(title.length<2||!asset_ids.length||asset_ids.length>12)return notice('Название и от 1 до 12 стикеров');b.disabled=true;try{await api('/api/packs',{title,asset_ids});openPacks();}catch(e){notice(e.message);b.disabled=false;}});
+    panel.querySelectorAll('[data-character-pack]').forEach(b=>b.onclick=()=>openCharacterPack(b.dataset.characterPack));
     panel.querySelectorAll('[data-pack-download]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{saveBlob(await api('/api/packs/'+b.dataset.packDownload+'/download',undefined,true),'aura-pack.zip');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
     panel.querySelectorAll('[data-pack-remove]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить набор? Стикеры останутся в галерее.'))return;b.disabled=true;try{await api('/api/packs/'+b.dataset.packRemove+'/remove',{});openPacks();}catch(e){notice(e.message);b.disabled=false;}});
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
@@ -1197,8 +1304,9 @@ async function openAdminOverview(){
   if(!state.user?.is_admin)return;
   sheet('Статистика Aura','<div id="overviewPanel">Загрузка…</div>',()=>adminPanel());
   const p=$('overviewPanel');try{const d=await api('/api/admin/overview');if(!p.isConnected)return;
-    const stats={'users':'Участники','new_users':'Новые за 24 ч','assets':'Стикеры','ai_24h':'AI попытки / 24 ч','ai_total':'AI попытки всего','pending':'На модерации','approved':'Одобрено','reports':'Жалобы','tickets':'Тикеты','banned':'Ограничения','guilds':'Гильдии','paid_orders':'Оплаченные заказы','paid_xtr':'Оплачено XTR','payment_exceptions':'Платежи к сверке','brands':'Заявки B2B'};
-    p.innerHTML='<div class="card grid2">'+Object.entries(stats).map(([k,v])=>'<div class="stat"><div class="stat-val">'+h(d[k])+'</div><div class="stat-lbl">'+h(v)+'</div></div>').join('')+'</div><div class="card"><strong>Изображения: '+(Number(d.storage_bytes)/1048576).toFixed(2)+' МБ / 150 МБ</strong><div class="muted">Сумма PNG в базе, без индексов и служебных данных. AI-попытки включают ошибки. Stars — только подтверждённые заказы без возвратов, не прибыль.</div></div>';
+    const stats={'users':'Участники','new_users':'Новые за 24 ч','creators_24h':'Создавали за 24 ч','creators_7d':'Создавали за 7 дней','assets':'Стикеры','packs':'Наборы','unique_listing_opens':'Уникальные открытия товаров','ai_24h':'AI попытки / 24 ч','ai_total':'AI попытки всего','ai_completed':'AI успешно','ai_failed':'AI сбои / прервано','ai_running':'AI выполняется','pending':'На модерации','approved':'Одобрено','reports':'Жалобы','tickets':'Тикеты','banned':'Ограничения','guilds':'Гильдии','paid_orders':'Оплаченные заказы','paid_xtr':'Оплачено XTR','payment_exceptions':'Платежи к сверке','brands':'Заявки B2B'};
+    const remaining=Math.max(0,Math.min(Number(d.ai_daily_cap)-Number(d.ai_24h),Number(d.ai_total_cap)-Number(d.ai_total)));
+    p.innerHTML='<div class="card form-stack"><strong>Защита AI-бюджета</strong><div class="row-between"><span>Доступно общих попыток сейчас</span><strong>'+h(remaining)+'</strong></div><span class="muted">За 24 ч: '+h(d.ai_24h)+' / '+h(d.ai_daily_cap)+' · всего: '+h(d.ai_total)+' / '+h(d.ai_total_cap)+'</span><span class="muted">Платежи: '+(d.payments_enabled?'включены':'выключены')+' · внешние расходы и рекламная выручка здесь не измеряются.</span></div><div class="card grid2">'+Object.entries(stats).map(([k,v])=>'<div class="stat"><div class="stat-val">'+h(d[k])+'</div><div class="stat-lbl">'+h(v)+'</div></div>').join('')+'</div><div class="card"><strong>Изображения: '+(Number(d.storage_bytes)/1048576).toFixed(2)+' МБ / 150 МБ</strong><div class="muted">Сумма PNG в базе, без индексов и служебных данных. AI-попытки включают ошибки. Stars — только подтверждённые заказы без возвратов, не прибыль.</div></div>';
   }catch(e){if(p.isConnected)p.textContent=e.message;}
 }
 async function openAdminWork(kind,closed=false,offset=0){

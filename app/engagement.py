@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from app.admin import is_admin, ensure_action
+from app.config import settings
 from app.market import payments_open
 from app.security import enforce_sliding_window
 
@@ -259,7 +260,15 @@ def install(app,get_user,get_db,get_cache,lock_user):
             r=await conn.fetchrow("""SELECT
               (SELECT count(*) FROM users) users,(SELECT count(*) FROM users WHERE created_at>now()-interval '24 hours') new_users,
               (SELECT count(*) FROM assets) assets,(SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours') ai_24h,
-              (SELECT count(*) FROM image_attempts) ai_total,(SELECT count(*) FROM creator_submissions WHERE status='pending') pending,
+              (SELECT count(*) FROM image_attempts) ai_total,
+              (SELECT count(*) FROM image_attempts WHERE state='completed') ai_completed,
+              (SELECT count(*) FROM image_attempts WHERE state IN ('failed','abandoned')) ai_failed,
+              (SELECT count(*) FROM image_attempts WHERE state='running') ai_running,
+              (SELECT count(DISTINCT owner_id) FROM assets WHERE created_at>now()-interval '24 hours') creators_24h,
+              (SELECT count(DISTINCT owner_id) FROM assets WHERE created_at>now()-interval '7 days') creators_7d,
+              (SELECT count(*) FROM sticker_packs) packs,
+              (SELECT count(*) FROM market_views) unique_listing_opens,
+              (SELECT count(*) FROM creator_submissions WHERE status='pending') pending,
               (SELECT count(*) FROM creator_submissions WHERE status='approved') approved,
               (SELECT count(*) FROM abuse_reports WHERE status IN ('open','reviewing')) reports,
               (SELECT count(*) FROM support_tickets WHERE status IN ('open','escalated')) tickets,
@@ -269,7 +278,9 @@ def install(app,get_user,get_db,get_cache,lock_user):
               (SELECT count(*) FROM payment_exceptions) payment_exceptions,
               (SELECT count(*) FROM brand_requests WHERE status='pending') brands,
               (SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets) storage_bytes""")
-        return dict(r)
+        return dict(r)|{"ai_daily_cap":min(5,max(0,settings.image_daily_global_limit)),
+                        "ai_total_cap":min(300,max(0,settings.image_total_limit)),
+                        "payments_enabled":settings.payments_enabled}
 
     @app.get("/api/admin/support")
     async def support_queue(resolved:bool=False,offset:int=0,uid=Depends(get_user)):
