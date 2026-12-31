@@ -85,3 +85,24 @@ def test_photo_reference_validation_and_multipart(monkeypatch):
     clean,marked=asyncio.run(images.edit_image(ref,"custom","purple background"))
     assert clean!=marked
     assert Image.open(BytesIO(marked)).size==(512,512)
+
+def test_klein_text_multipart_and_single_call(monkeypatch):
+    monkeypatch.setattr(images.settings,"image_generation_enabled",True)
+    monkeypatch.setattr(images.settings,"cloudflare_account_id","0"*32)
+    monkeypatch.setattr(images.settings,"cloudflare_api_token","test-only")
+    b=BytesIO()
+    Image.new("RGB",(32,32),"purple").save(b,format="PNG")
+    actual_client=httpx.AsyncClient
+    calls=[]
+    def response(request):
+        calls.append(request)
+        assert request.url.path.endswith("/@cf/black-forest-labs/flux-2-klein-4b")
+        assert request.headers["Content-Type"].startswith("multipart/form-data;")
+        assert b'name="prompt"' in request.content and b"cosmic goat" in request.content
+        assert b'name="width"' in request.content and b'name="height"' in request.content
+        assert b"512" in request.content and b"input_image_0" not in request.content
+        return httpx.Response(200,json={"success":True,"result":{"image":base64.b64encode(b.getvalue()).decode()}})
+    monkeypatch.setattr(images.httpx,"AsyncClient",lambda **kw:actual_client(transport=httpx.MockTransport(response),**kw))
+    clean,marked=asyncio.run(images.generate_klein("space","cosmic goat"))
+    assert len(calls)==1 and clean!=marked
+    assert Image.open(BytesIO(marked)).size==(512,512)

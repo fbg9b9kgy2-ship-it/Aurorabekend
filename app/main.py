@@ -28,7 +28,7 @@ from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstand
 from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
-from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, edit_image, prepare_reference, telegram_sticker
+from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -74,12 +74,13 @@ async def lifespan(_: FastAPI):
         await cache.ping()
         await seed_test_wallet(cache)
         log.warning("AURA_GENERATOR_CONFIG enabled=%s account_valid=%s token_present=%s daily_limit=%s total_limit=%s", settings.image_generation_enabled, bool(re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)), bool(settings.cloudflare_api_token.strip()), settings.image_daily_global_limit, settings.image_total_limit)
+        await sync_staging_bot_menu()
         yield
     finally:
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.21.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.22.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -271,6 +272,7 @@ def features():
     configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "character":configured and settings.image_edit_enabled,
+            "image_engines":["flux_schnell","flux_klein"] if configured and not settings.payments_enabled and settings.public_base_url.rstrip("/")==STAGING_BASE else (["flux_schnell"] if configured else []),
             "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True}
 
@@ -394,6 +396,7 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
     return {"sent": True}
 
 class GenerateRequest(BaseModel):
+    engine: Literal["auto","flux_schnell","flux_klein"] = "auto"
     use_paid: bool = False
     preset_code: str = "cyber_cat"
     prompt: str = Field(min_length=1,max_length=1000)
@@ -404,8 +407,12 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
         raise HTTPException(503,"Image generation is not enabled")
     if body.preset_code not in PRESETS or not body.prompt.strip():
         raise HTTPException(400,"Invalid preset or prompt")
+    engine = "flux_schnell" if body.engine=="auto" else body.engine
+    if engine not in features()["image_engines"]:
+        raise HTTPException(503,"Selected AI engine unavailable")
+    provider = generate_klein if engine=="flux_klein" else generate_image
     return await run_image_job(uid, "/api/studio/generate", body.preset_code, body.prompt.strip(),
-                               lambda: generate_image(body.preset_code, body.prompt.strip()), use_paid=body.use_paid)
+                               lambda: provider(body.preset_code, body.prompt.strip()), use_paid=body.use_paid)
 
 class EditRequest(BaseModel):
     use_paid: bool = False
@@ -590,6 +597,35 @@ async def tg_call(method,payload,timeout=5):
     except Exception:
         # Never log the URL or propagate an exception holding the token.
         raise HTTPException(502,"Telegram API unavailable") from None
+
+STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.22"
+
+async def sync_staging_bot_menu():
+    """Fix the default chat menu only for the explicitly identified staging bot.
+    Main Mini App is a separate BotFather setting; never change it here.
+    Failure is nonfatal and logs no credentials or unexpected destination URLs.
+    """
+    if (settings.railway_environment_name != "staging" or settings.public_base_url.rstrip("/") != STAGING_BASE
+            or settings.payments_enabled or not settings.bot_token):
+        return
+    try:
+        identity = await tg_call("getMe",{})
+        if not isinstance(identity,dict) or str(identity.get("username","")).lower()!="auraia261bot":
+            log.warning("AURA_STAGING_MENU skipped: unexpected bot identity")
+            return
+        desired={"type":"web_app","text":"AURA","web_app":{"url":STAGING_MENU_URL}}
+        current=await tg_call("getChatMenuButton",{})
+        if current!=desired:
+            if await tg_call("setChatMenuButton",{"menu_button":desired}) is not True:
+                raise ValueError("Menu change not confirmed")
+        confirmed=await tg_call("getChatMenuButton",{})
+        if confirmed==desired:
+            log.warning("AURA_STAGING_MENU verified version=2.22")
+        else:
+            log.warning("AURA_STAGING_MENU verification failed")
+    except Exception:
+        log.warning("AURA_STAGING_MENU unavailable")
 
 class InvoiceRequest(BaseModel):
     product_code: str
@@ -900,7 +936,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                     "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
                 payload={"chat_id":uid,"text":message}
                 if command=="/start" and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
-                    payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":settings.public_base_url.rstrip("/")+"/preview"}}]]}
+                    payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":STAGING_MENU_URL}}]]}
                 await tg_call("sendMessage",payload)
     return {"ok":True}
 

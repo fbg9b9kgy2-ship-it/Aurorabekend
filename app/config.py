@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     redis_url: str = ""
     frontend_origin: str = "https://fbg9b9kgy2-ship-it.github.io"
     public_base_url: str = ""
+    railway_environment_name: str = ""
     init_data_max_age_seconds: int = 300
     session_ttl_seconds: int = 3600
     openai_api_key: str = ""

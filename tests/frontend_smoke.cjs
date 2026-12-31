@@ -10,7 +10,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let free=1,photo=1,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
- let calls=[],postCalls=[],externalCalls=[],agentLeft=4;
+ let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[];
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
@@ -22,7 +22,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
   else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
@@ -38,7 +38,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   else if(url.pathname==='/api/admin/growth')result={registrations:2,active:2,activation_mature:1,activation_mature_success:1,d1_returned:0,d1_eligible:0,template_users:1,share_users:0,send_users:1,published_packs:0,ai_attempts:1,ai_completed:1,tracking_since:'2026-12-31',campaigns:['beta','community','creator','social','telegram_ads'],sources:[{source:'community',registrations:2,eligible:1,activated_mature:1,sent:1,buyers:0}]};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
-  else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
+  else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
   else if(url.pathname==='/api/market')result={items,payments_enabled:false,price_tiers:wallet.price_tiers,offset:0,has_more:false};
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=true;result={enabled:true};}
@@ -63,14 +63,18 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  await page.goto(testUrl);
  if(!guest)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
  function noOverflow(){return page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);}
- return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow};
+ return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls};
 }
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
-  const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow}=await setup(browser,width,height);
+  const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
+  const nav=await page.locator('.nav button').evaluateAll(nodes=>nodes.map(n=>({tab:n.dataset.tab,x:n.getBoundingClientRect().x,center:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2,y:n.getBoundingClientRect().bottom})));
+  assert.equal(nav.length,5);assert.equal(nav[2].tab,'studio');assert(Math.abs(nav[2].center-width/2)<2);
+  assert(nav.every(n=>Math.abs(n.y-nav[2].y)<2),'all tabs must share one row');
+
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await noOverflow(),'Light UI overflow');
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
@@ -140,8 +144,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('#vPromptUse').click();assert((await page.locator('#prompt').inputValue()).startsWith('Кот на Луне'));assert((await page.locator('#prompt').inputValue()).includes('чёткий контур'));assert((await page.locator('#prompt').inputValue()).includes('Неоновый'));assert.equal(postCalls.length,beforeBuilder);
   await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),2);await page.locator('#closeModal').click();
   await page.locator('#prompt').fill('Кот на Луне');
+  const beforeEngine=postCalls.length;
+  await page.locator('[data-engine="flux_klein"]').click();
+  assert.equal(await page.locator('[data-engine="flux_klein"]').getAttribute('aria-pressed'),'true');
+  assert.equal(postCalls.length,beforeEngine,'engine selection must not call provider');
   if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
-  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
+
+  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
   await page.locator('[data-gallery-filter="clean"]').click();assert.equal(await page.locator('[data-asset]:visible').count(),1);
   await page.locator('[data-gallery-filter="drawing"]').click();assert(await page.locator('#galleryEmpty').isVisible());

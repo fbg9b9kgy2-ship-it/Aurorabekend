@@ -397,7 +397,23 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 .hero-note{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);line-height:1.4}
 .hero-note span{width:8px;height:8px;flex:none;border-radius:50%;background:#51c5a5}
 @media(max-width:350px){.create-methods .method{padding:9px;grid-template-columns:30px minmax(0,1fr);gap:3px 5px}.create-methods .method-icon{width:30px;height:30px}.create-methods .method strong{font-size:12px}.create-methods .method small{font-size:10px}.quick-actions button{font-size:11px;padding:6px}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.21</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Студия</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Активность</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+
+/* v2.22: a single, safe-area-aware bottom bar; Studio is the central primary action. */
+.nav{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;grid-template-rows:1fr!important;align-items:end;gap:2px;padding:5px 6px max(7px,env(safe-area-inset-bottom));overflow:visible}
+.nav button{width:100%;min-width:0;max-width:100%;min-height:56px;justify-content:center;gap:4px;padding:4px 0;white-space:nowrap;font-size:clamp(9px,2.7vw,12px);line-height:1.15;letter-spacing:-.18px}
+.nav button .nav-ico{font-size:21px}
+.nav .nav-studio{position:relative;background:transparent!important;gap:3px;font-weight:800;color:var(--accent-ink);border:0!important}
+.nav .nav-studio .nav-ico{display:grid;place-items:center;width:49px;height:49px;border:3px solid var(--nav-bg);margin-top:-18px;border-radius:19px;background:var(--accent);color:var(--on-accent);font-size:26px;box-shadow:0 4px 16px #0003}
+:root[data-theme=dark] .nav .nav-studio .nav-ico{background:#dbfa82;color:#222331}
+.nav .nav-studio.active .nav-ico{outline:1px solid var(--accent);outline-offset:1px}
+.content{padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+.engine-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.engine-choice{min-width:0;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:10px 8px;font-size:12px;min-height:63px;white-space:normal;overflow-wrap:anywhere}
+.engine-choice strong{font-size:12px;line-height:1.2}.engine-choice small{font-weight:500;font-size:10px;color:var(--muted)}
+.engine-choice[aria-pressed=true]{background:var(--accent-soft)!important;border-color:var(--accent)!important;color:var(--accent-ink)}
+.engine-choice:disabled{opacity:.55}
+@media(max-width:350px){.nav{gap:1px;padding-inline:4px}.nav button{font-size:9px;letter-spacing:-.35px}.nav .nav-studio .nav-ico{width:45px;height:45px}.engine-choice{padding:9px 6px}}
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.22</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span><span>Активность</span></button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span><span>Маркет</span></button><button data-tab="studio" class="nav-studio"><span class="nav-ico" aria-hidden="true">✦</span><span>Студия</span></button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span><span>Работы</span></button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span><span>Профиль</span></button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -440,7 +456,7 @@ const presets = [
   ["travel", "🌍", "Путешествия", "Чемодан с наклейками и улыбкой"]
 ];
 const state = {tab:'studio',user:null,features:{},assets:[],active:null,preset:presets[0][0],
-  prompt:'',stylesExpanded:false,styleQuery:'',busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null,community:null,communityLoading:false,communityBusy:false,communityError:"",dropUrls:new Map()};
+  prompt:'',engine:'auto',stylesExpanded:false,styleQuery:'',busy:false,sending:false,token:'',messages:[],urls:new Map(),order:null,community:null,communityLoading:false,communityBusy:false,communityError:"",dropUrls:new Map()};
 const textDraftKey='aura:text-draft:v1:'+accountScope;
 let draftReady=false,draftSaved=false;
 function loadTextDraft(){
@@ -551,7 +567,8 @@ async function api(path, data, binary=false){
     'Payment already pending; check order status':'Уже есть ожидающий заказ. Проверьте его статус.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
-     'Studio agent unavailable; attempt counted':'AI не ответил. Попытка учтена; квота изображений не затронута.',
+     'Selected AI engine unavailable':'Этот движок временно недоступен. Выберите AURA Auto или FLUX.1.',
+    'Studio agent unavailable; attempt counted':'AI не ответил. Попытка учтена; квота изображений не затронута.',
     'Studio agents not configured':'AI-агенты пока недоступны.',
     'Studio agent quota exhausted':'Лимит запросов к AI-агентам исчерпан.',
     'Studio agent request already used':'Этот запрос уже принят. Проверьте лимит.',
@@ -1074,8 +1091,17 @@ function savedPrompts(){
   try{const x=JSON.parse(localStorage.getItem(promptHistoryKey)||'[]');return Array.isArray(x)?x.filter(v=>typeof v==='string'&&v.length<=1000).slice(0,10):[];}catch{return [];}
 }
 function rememberPrompt(value){try{localStorage.setItem(promptHistoryKey,JSON.stringify([value,...savedPrompts().filter(v=>v!==value)].slice(0,10)));}catch{}}
+const imageEngines=[['auto','AURA Auto','Быстрый выбор'],['flux_schnell','FLUX.1','Текст · быстрый'],['flux_klein','FLUX.2','Текст · эксперимент']];
+function engineAllowed(id){
+  const engines=state.features.image_engines||(state.features.generation?['flux_schnell']:[]);
+  return id==='auto'?engines.includes('flux_schnell'):engines.includes(id);
+}
+function engineChoice(){
+  if(!engineAllowed(state.engine))state.engine='auto';
+  return '<div class="engine-switch">'+imageEngines.map(([id,title,desc])=>'<button class="btn btn-ghost engine-choice" data-engine="'+id+'" aria-pressed="'+(state.engine===id)+'" '+(!engineAllowed(id)||state.busy?'disabled':'')+'><strong>'+h(title)+'</strong><small>'+h(!engineAllowed(id)?'Недоступен':desc)+'</small></button>').join('')+'</div>';
+}
 function openVibeModels(){
-  sheet('AI-модели','<section class="card form-stack"><strong>FLUX · текст</strong><div class="muted">'+(state.features.generation?'Доступен через Cloudflare, в пределах квоты.':'Сейчас выключен или не настроен.')+'</div><strong>FLUX · фото</strong><div class="muted">'+(state.features.photo_edit?'Доступна обработка фото в редакторе.':'Сейчас недоступен.')+'</div><button id="modelPhoto" class="btn btn-ghost">Открыть редактор фото</button></section><section class="card form-stack"><strong>Nano Banana · GPT Image · Stable Diffusion</strong><div class="muted">Пока не подключены. Платных вызовов и имитации результата нет.</div></section>');
+  sheet('AI-движки','<section class="card form-stack"><strong>AURA Auto</strong><div class="muted">Для текста использует FLUX.1; для фото и эмоций — FLUX.2. Одна операция = одна попытка.</div><strong>FLUX.1 Schnell</strong><div class="muted">'+(engineAllowed('flux_schnell')?'Подключён для генерации из текста.':'Недоступен.')+'</div><strong>FLUX.2 Klein 4B</strong><div class="muted">'+(engineAllowed('flux_klein')?'Подключён для генерации из текста и тестируется.':'Генерация из текста недоступна.')+' '+(state.features.photo_edit?'Обработка фото доступна.':'Обработка фото недоступна.')+'</div><button id="modelPhoto" class="btn btn-ghost">Открыть AI-редактор фото</button></section><section class="card form-stack"><strong>Nano Banana · GPT Image · Stable Diffusion</strong><div class="muted">Не подключены. Новые ключи, подписки и платные вызовы не активированы.</div></section>');
   button('modelPhoto',()=>openEditor(null,null,true));
 }
 async function openStudioAgents(){
@@ -1159,14 +1185,14 @@ function studio(){
   const shown=state.stylesExpanded?presets:[...presets.slice(0,6),...presets.slice(6).filter(p=>p[0]===state.preset)];
   const reason=!state.token?'Для генерации откройте Aura в Telegram.':state.user?.is_frozen?'Аккаунт ограничен.':quotaHint('text');
   return pageHeading('Создай свою эмоцию','AI, фото и собственное творчество.',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
-    '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>Правки без AI</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Мемы и шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
+    '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>'+(state.features.photo_edit?'AI и ручные правки':'Ручные правки')+'</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Мемы и шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
      '<div class="quick-actions"><button id="homeGallery" class="btn btn-ghost">▦ Мои работы</button><button id="homeMarket" class="btn btn-ghost">◇ Магазин</button><button id="homeChallenge" class="btn btn-ghost">🏆 Конкурсы</button></div>'+
     '<button id="studioAgents" class="btn btn-ghost" style="width:100%;text-align:left;padding:14px"><strong>✦ AI-агенты</strong><span class="muted" style="display:block;margin-top:4px">Идея, промпт, стиль и серия стикеров</span></button>'+
     '<div class="hero-note"><span></span>Рисование и шаблоны доступны без AI-кредитов.</div>'+
     '<section class="card create-card" id="textStudio"><div class="create-top"><span class="feature-mark" aria-hidden="true">✦</span><div><div class="title-md">Из текста</div><div class="muted">'+(source==='paid'?'1 AI-кредит':source==='free'?'Бесплатная попытка':'AI-генерация')+'</div></div>'+(state.user?'<button id="aiPlans" class="btn btn-sm btn-ghost" style="margin-left:auto">Квоты и цены</button>':'')+'</div>'+
     (state.user?'<div class="ai-quick-balance"><span>Текст бесплатно: <b>'+h(state.user.free_quota_left??0)+'</b></span><span>Фото: <b>'+h(state.user.photo_quota_left??0)+'</b></span><span>AI-кредиты: <b>'+h(state.user.ai_credits_left??0)+'</b></span></div>':'')+
     '<label class="prompt-label" for="prompt"><strong>Что нарисовать?</strong><span id="promptCount">'+state.prompt.length+'/1000</span></label><textarea id="prompt" rows="3" maxlength="1000" placeholder="Например, смешной кот в космосе">'+h(state.prompt)+ '</textarea><div class="prompt-draft"><span id="textDraftStatus" role="status">'+(draftSaved?'Черновик сохранён на устройстве':'')+'</span><button id="clearTextDraft" class="text-btn" type="button">Очистить</button></div><div class="prompt-tools" aria-label="Идеи для стикера">'+promptIdeas.map(([label,idea],i)=>'<button type="button" data-prompt-idea="'+i+'">'+h(label)+'</button>').join('')+'<button id="promptDetails" class="text-btn" type="button">Конструктор запроса</button></div>'+
-    '<div class="vibe-quick"><div class="row-between"><strong>Движок AI</strong><button id="vibeModels" class="text-btn">Модели →</button></div><div class="muted">'+(state.features.generation?'FLUX · реальная генерация':'FLUX · генерация временно недоступна')+' · формат стикера 512×512</div></div>'+
+    '<div class="vibe-quick"><div class="row-between"><strong>Творческий движок</strong><button id="vibeModels" class="text-btn">Модели →</button></div>'+engineChoice()+'<div class="muted">'+(state.features.generation?'Cloudflare · один запрос, общий лимит AI':'AI сейчас недоступен')+' · 512×512</div></div>'+
     '<div class="style-pick"><strong>Стиль</strong><button id="toggleStyles" class="text-btn" aria-expanded="'+state.stylesExpanded+'">'+(state.stylesExpanded?'Свернуть':'Все '+presets.length+' →')+'</button></div>'+
     (state.stylesExpanded?'<input id="styleSearch" class="field preset-search" placeholder="Найти стиль" maxlength="50" value="'+h(state.styleQuery)+'">':'')+
     '<div class="presets '+(state.stylesExpanded?'expanded':'')+'">'+shown.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" aria-pressed="'+(p[0]===state.preset)+'" data-preset="'+p[0]+'" '+(state.stylesExpanded&&state.styleQuery&&!p[2].toLowerCase().includes(state.styleQuery.toLowerCase())?'hidden':'')+'><span class="preset-emoji" aria-hidden="true">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
@@ -1561,6 +1587,7 @@ function render(){
   button('quotaRefresh',async()=>{const b=$('quotaRefresh');b.disabled=true;try{await refresh();notice('Квоты обновлены');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
   button('clearTextDraft',()=>{state.prompt='';persistTextDraft();render();$('prompt')?.focus();});
   button('homeGallery',()=>navigate('gallery'));button('homeMarket',()=>navigate('market'));button('homeChallenge',()=>state.token?creativeChallenge():notice('Откройте Aura в Telegram'));
+  document.querySelectorAll('[data-engine]').forEach(b=>b.onclick=()=>{if(state.busy||!engineAllowed(b.dataset.engine))return;state.engine=b.dataset.engine;render();});
   button('studioAgents',openStudioAgents);button('promptDetails',openPromptBuilder);button('vibeModels',openVibeModels);button('vibeLab',()=>openVibeLab('feed'));
   button('openCharacter',()=>openCharacterHub(state.tab==='gallery'?state.active:null));
   button('goStudio',()=>navigate('studio'));button('emptyCreate',()=>navigate('studio'));button('goGallery',()=>navigate('gallery'));document.querySelectorAll('[data-community-tab]').forEach(x=>x.onclick=()=>navigate(x.dataset.communityTab));button('openEditor',()=>openEditor());button('heroTemplates',openTemplates);button('openTemplates',openTemplates);button('openTextStudio',()=>{$('textStudio')?.scrollIntoView({block:'start',behavior:'smooth'});$('prompt')?.focus({preventScroll:true});});if($('heroTemplate'))paintTemplate($('heroTemplate').getContext('2d'),localTemplates[0]);button('myPacks',openPacks);button('myActivity',openActivity);button('creatorAnalytics',openAnalytics);button('brandCabinet',openBrands);button('editSaved',()=>openEditor(state.active));
@@ -1568,7 +1595,7 @@ function render(){
   button('creatorMarket',creatorMarket);
   button('creativeChallenge',creativeChallenge);
   button('generate',async()=>{if(state.busy||!state.prompt.trim())return;state.busy=true;render();try{
-    const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt,use_paid:quotaSource('text')==='paid'});
+    const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt,engine:state.engine,use_paid:quotaSource('text')==='paid'});
     state.active=result.asset.asset_id;state.galleryFilter='all';state.galleryQuery='';state.tab='gallery';await refresh();window.scrollTo(0,0);notice('Стикер готов!');
   }catch(e){notice(e.message);try{await refresh()}catch{}}finally{state.busy=false;render();}});
   const active=state.assets.find(a=>a.asset_id===state.active);

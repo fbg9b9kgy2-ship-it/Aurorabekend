@@ -97,6 +97,29 @@ async def generate_image(preset, prompt):
     return await asyncio.to_thread(prepare_sticker, raw)
 
 
+async def generate_klein(preset, prompt):
+    """One text-only FLUX.2 call; use the same bounded image budget as FLUX.1."""
+    account = settings.cloudflare_account_id
+    if not settings.image_generation_enabled or not settings.cloudflare_api_token or len(account)!=32 or any(c not in "0123456789abcdef" for c in account):
+        raise RuntimeError("Image generation not configured")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    instruction = "Single original sticker, bold outline, centered subject, plain background. " + PRESETS[preset] + ". Subject: " + prompt
+    async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
+        # files=(None, value) forces multipart even without an uploaded reference.
+        response = await client.post(url, headers={"Authorization":"Bearer "+settings.cloudflare_api_token},
+                      files={"prompt":(None,instruction),"width":(None,"512"),"height":(None,"512")})
+        if not response.is_success:
+            logging.getLogger("aura").warning("AURA_KLEIN_PROVIDER_ERROR status=%s",response.status_code)
+            raise RuntimeError("Image provider error")
+        result=response.json()
+        if not result.get("success"):
+            raise RuntimeError("Image provider error")
+        encoded=result["result"]["image"]
+        if len(encoded)>34*1024*1024:
+            raise ValueError("Image too large")
+        raw=base64.b64decode(encoded,validate=True)
+    return await asyncio.to_thread(prepare_sticker,raw)
+
 def telegram_sticker(png: bytes) -> bytes:
     """Encode an already-authorized preview or HD PNG as a Telegram static sticker."""
     with Image.open(io.BytesIO(png)) as im:
