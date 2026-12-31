@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 from app.admin import is_admin, restriction
 from app.security import enforce_sliding_window
 
-PRICE_TIERS = ((0,49),(10,69),(50,99),(150,149),(500,199))
-BASE_PRICE=49
-MAX_PRICE=199
+PRICE_TIERS = ((0,29),(10,39),(50,49),(150,69),(500,99))
+BASE_PRICE=PRICE_TIERS[0][1]
+MAX_PRICE=PRICE_TIERS[-1][1]
 
 def market_price(settled_buyers: int) -> int:
     return next(price for minimum,price in reversed(PRICE_TIERS) if max(0,settled_buyers)>=minimum)

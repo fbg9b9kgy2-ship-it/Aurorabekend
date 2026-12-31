@@ -15,7 +15,7 @@ from app.ai_quota import storage_reserve, STORAGE_CAP
 from app.admin import is_admin, ensure_action
 from app.images import watermark_png
 from app.security import enforce_sliding_window
-from app.economy import market_price, flag_sale, PRICE_TIERS
+from app.economy import market_price, flag_sale, PRICE_TIERS, BASE_PRICE
 
 CATEGORIES = "^(animals|memes|anime|fantasy|emotions|gaming|holidays|romance|food|sports|space|nature|retro|pixel|comic|kawaii|typography|abstract|music|work|travel|other)$"
 FIELDS = """submission_id,asset_id,title,category,similarity_flag,status,reason,published_at,created_at"""
@@ -69,10 +69,25 @@ def fingerprints(raw):
             bits=(bits<<1)|int(p[y*9+x]>p[y*9+x+1])
     return hashlib.sha256(rgba.tobytes()).hexdigest(), f"{bits:016x}"
 
+AUTHOR_PERCENT=60
+PLATFORM_PERCENT=25
+REFERRAL_PERCENT=5
+RESERVE_PERCENT=10
+FREE_PUBLICATION_LIMIT=3
+PASS_PUBLICATION_LIMIT=10
+CREATOR_PASS_PRICE=49
+
 def split_sale(gross, has_ref):
     # Exact hundredths of XTR; no floating-point and no invented transferable balance.
-    return {"author_cents": gross*25, "platform_cents":gross*(60 if has_ref else 65),
-            "referral_cents":gross*(5 if has_ref else 0), "reserve_cents":gross*10}
+    return {"author_cents": gross*AUTHOR_PERCENT,
+            "platform_cents":gross*(PLATFORM_PERCENT if has_ref else PLATFORM_PERCENT+REFERRAL_PERCENT),
+            "referral_cents":gross*(REFERRAL_PERCENT if has_ref else 0), "reserve_cents":gross*RESERVE_PERCENT}
+
+async def free_publications(conn,uid):
+    # Active approved listings only; rejection frees a slot. No fee to start.
+    return await conn.fetchval("""SELECT count(*) FROM creator_submissions
+        WHERE owner_id=$1 AND status='approved' AND published_at IS NOT NULL
+        AND publication_order IS NULL""",uid)
 
 async def current_pass(conn,uid):
     return await conn.fetchrow("""SELECT order_id,paid_at+interval '7 days' AS expires_at
@@ -171,6 +186,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             p=await current_pass(conn,uid)
             rows=await conn.fetch("SELECT "+FIELDS+" FROM creator_submissions WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 30",uid)
             used=await conn.fetchval("SELECT count(*) FROM creator_submissions WHERE publication_order=$1",p["order_id"]) if p else 0
+            free_used=await free_publications(conn,uid)
             sales=await conn.fetch("""SELECT s.order_id,c.title,s.gross_xtr,
                 CASE WHEN s.author_id=$1 THEN s.author_cents ELSE s.referral_cents END AS amount_cents,
                 CASE WHEN s.author_id=$1 THEN 'sale' ELSE 'referral' END AS kind,
@@ -191,9 +207,13 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 LEFT JOIN market_sale_reviews r USING(order_id) WHERE author_id=$1 OR referral_id=$1""",uid)
         raw=await get_cache().get("creator:review:"+str(uid))
         legacy=json.loads(raw) if raw else None
-        return {"active":bool(p),"expires_at":p["expires_at"] if p else None,"pass_price_xtr":99,"pass_days":7,
-                "publication_limit":10,"published_this_pass":used,"market_enabled":payments_open(),"is_moderator":moderator(uid),
-                "shares_percent":{"platform":60,"author":25,"referral":5,"reserve":10},
+        return {"active":bool(p),"expires_at":p["expires_at"] if p else None,"pass_price_xtr":CREATOR_PASS_PRICE,"pass_days":7,
+                "publication_limit":PASS_PUBLICATION_LIMIT,"published_this_pass":used,"market_enabled":payments_open(),"is_moderator":moderator(uid),
+                "free_publication_limit":FREE_PUBLICATION_LIMIT,"free_publications_used":free_used,
+                "free_publications_left":max(0,FREE_PUBLICATION_LIMIT-free_used),
+                "can_publish":free_used<FREE_PUBLICATION_LIMIT or bool(p and used<PASS_PUBLICATION_LIMIT),
+                "base_price_xtr":BASE_PRICE,
+                "shares_percent":{"platform":PLATFORM_PERCENT,"author":AUTHOR_PERCENT,"referral":REFERRAL_PERCENT,"reserve":RESERVE_PERCENT},
                 "submissions":[dict(r) for r in rows],"ledger":[dict(r) for r in sales],"legacy_draft":legacy,**dict(totals),
                 "earned_xtr":int(totals["earned_cents"])/100,
                 "matured_cents":int(totals["earned_cents"])+int(totals["referral_cents"])-int(totals["held_cents"]),
@@ -268,21 +288,28 @@ def install(app, get_user, get_db, get_cache, lock_user):
 
     @app.post("/api/creator/{sid}/publish")
     async def publish(sid:UUID,uid=Depends(get_user)):
-        if not payments_open():
-            raise HTTPException(503,"Marketplace payments disabled")
+        # Publication is not a payment. Free slots work even with real checkout disabled.
+        # An active paid pass, if any, is honored even after new sales are paused.
+        await enforce_sliding_window(get_cache(),uid,8,60,"creator-publish")
         async with get_db().acquire() as conn, conn.transaction():
             await lock_user(conn,uid)
             await unfrozen(conn,uid)
-            p=await current_pass(conn,uid)
-            if not p:
-                raise HTTPException(403,"Creator Pass required")
-            if await conn.fetchval("SELECT count(*) FROM creator_submissions WHERE publication_order=$1",p["order_id"])>=10:
-                raise HTTPException(429,"Pass publication limit reached")
+            if not await conn.fetchval("""SELECT 1 FROM creator_submissions
+                WHERE submission_id=$1 AND owner_id=$2 AND status='approved' AND published_at IS NULL""",sid,uid):
+                raise HTTPException(409,"Listing not eligible")
+            source=None
+            if await free_publications(conn,uid)>=FREE_PUBLICATION_LIMIT:
+                p=await current_pass(conn,uid)
+                if not p:
+                    raise HTTPException(403,"Free publication slots used; Creator Pass required")
+                if await conn.fetchval("SELECT count(*) FROM creator_submissions WHERE publication_order=$1",p["order_id"])>=PASS_PUBLICATION_LIMIT:
+                    raise HTTPException(429,"Pass publication limit reached")
+                source=p["order_id"]
             row=await conn.fetchrow("""UPDATE creator_submissions SET publication_order=$3,published_at=now()
-                WHERE submission_id=$1 AND owner_id=$2 AND status='approved' AND published_at IS NULL RETURNING """+FIELDS,sid,uid,p["order_id"])
+                WHERE submission_id=$1 AND owner_id=$2 AND status='approved' AND published_at IS NULL RETURNING """+FIELDS,sid,uid,source)
             if not row:
                 raise HTTPException(409,"Listing not eligible")
-        return dict(row)
+        return dict(row)|{"publication_kind":"pass" if source else "free","payments_enabled":payments_open()}
 
     @app.get("/api/market")
     async def market(q:str="",category:str="",scope:str="all",sort:str="new",author:UUID|None=None,

@@ -12,16 +12,16 @@ from redis.exceptions import WatchError
 from app.config import settings
 from app.ai_quota import AI_PRODUCTS, PAID_USER_DAILY_LIMIT
 from app.admin import restriction
-from app.market import split_sale
-from app.economy import PRICE_TIERS, market_price, price_for_listing
+from app.market import split_sale, CREATOR_PASS_PRICE
+from app.economy import BASE_PRICE, PRICE_TIERS, market_price, price_for_listing
 
 STAGING_ID = "cb8b6838-1cb5-4fb4-8b50-192ee7539041"
 PRODUCTS = {
     "remove_watermark_35": {"price": 35, "title": "Снятие водяного знака"},
     "bundle_5_hd": {"price": 149, "title": "5 HD-кредитов"},
     "pack_15_hd": {"price": 399, "title": "15 HD-кредитов"},
-    "creator_pass_7d": {"price": 99, "title": "Creator Pass — 7 дней"},
-    "market_sticker_49": {"price": 49, "title": "Покупка стикера"},
+    "creator_pass_7d": {"price": CREATOR_PASS_PRICE, "title": "Creator Pass — 7 дней"},
+    "market_sticker_49": {"price": BASE_PRICE, "title": "Покупка стикера"},
     "use_hd": {"price": 0, "title": "Использование 1 HD-кредита"},
     "use_ai": {"price": 0, "title": "Симуляция 1 AI-попытки"},
     **AI_PRODUCTS,

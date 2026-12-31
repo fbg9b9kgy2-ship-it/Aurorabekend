@@ -33,8 +33,8 @@ def test_wallet_isolation_and_arithmetic(sandbox,monkeypatch):
     spend(w,Purchase(product_code="creator_pass_7d",request_id=uuid4()),100)
     assert w["pass_expires"]==100+7*86400
     spend(w,Purchase(product_code="market_sticker_49",request_id=uuid4()),100,True)
-    assert sum(w["receipts"][-1]["split"].values())==4900
-    assert w["receipts"][-1]["split"]["author_cents"]==1225 and w["balance"]==4703
+    assert sum(w["receipts"][-1]["split"].values())==2900
+    assert w["receipts"][-1]["split"]["author_cents"]==1740 and w["balance"]==4773
     w["balance"]=0
     with pytest.raises(HTTPException) as e:
         spend(w,Purchase(product_code="bundle_5_hd",request_id=uuid4()),100)

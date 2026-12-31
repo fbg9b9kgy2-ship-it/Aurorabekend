@@ -11,8 +11,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let free=1,photo=1,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[];
- const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,49],[10,69],[50,99],[150,149],[500,199]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:99,title:'Creator Pass'}}};
- const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:49,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
+ const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
+ const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
   if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
@@ -30,12 +30,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
     ai_pack_50:{title:'50 AI',price:199,units:50,days:90,hd:0,kind:'pack',status:'disabled'},
     sub_vip_monthly:{title:'Aura VIP',price:849,units:60,days:30,hd:45,kind:'vip',status:'disabled'}}};
   else if(url.pathname==='/api/test-wallet')result=wallet;
-  else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,199);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=199;wallet.receipts.push({title:'Покупка стикера',amount:199,balance:wallet.balance,created_at:1767000000,split:{platform_cents:12935,author_cents:4975,referral_cents:0,reserve_cents:1990}});result=wallet;}
+  else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,99);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=99;wallet.receipts.push({title:'Покупка стикера',amount:99,balance:wallet.balance,created_at:1767000000,split:{platform_cents:2970,author_cents:5940,referral_cents:0,reserve_cents:990}});result=wallet;}
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
-  else if(url.pathname==='/api/market')result={items,payments_enabled:false,offset:0,has_more:false};
+  else if(url.pathname==='/api/market')result={items,payments_enabled:false,price_tiers:wallet.price_tiers,offset:0,has_more:false};
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=true;result={enabled:true};}
   else if(url.pathname==='/api/community')result={guild:null,drops:[],leaderboard:[]};
   else if(url.pathname==='/api/contests')result={theme:'Тестовая тема',ends:'2026-12-31',joined:false,items:[],previous:[]};
@@ -52,7 +52,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   }
   else if(url.pathname==='/api/reports')result={items:[]};
   else if(url.pathname==='/api/activity')result={xp:0,level:1,tasks:[],badges:[],stats:{}};
-  else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,ledger:[],submissions:[],sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0};
+  else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,free_publication_limit:3,free_publications_left:3,can_publish:true,pass_price_xtr:49,publication_limit:10,base_price_xtr:29,shares_percent:{platform:25,author:60,referral:5,reserve:10},ledger:[],submissions:[],sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0};
   return route.fulfill({json:result,headers});
  });
  await page.goto(testUrl);
@@ -143,15 +143,15 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('#characterGenerate').click();await page.locator('#characterResult').waitFor();assert.equal(postCalls.filter(x=>x==='/api/studio/character').length,1);assert(await page.locator('#characterGenerate').isDisabled());assert(await page.getByText('2 / 12',{exact:true}).isVisible());
   await page.locator('#characterResult').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('.preview-caption').textContent(),'Aura Character · Любовь');
   await page.locator('[data-tab="market"]').click();await page.locator('#marketGrid').waitFor();assert(await noOverflow(),'Market overflow');
-  assert(await page.getByText('49 ★',{exact:true}).isVisible());
+  assert(await page.getByText('29 ★',{exact:true}).isVisible());
   assert(await ad('market').isVisible());
   await page.locator('[data-ad-open="market"]').click();assert(await ad('market').getByText('Это образец рекламной карточки',{exact:false}).isVisible());
   if(width===390)await page.screenshot({path:'/tmp/aura-market-new.png'});
-  await page.locator('[data-market-buy]').click();assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());assert(await page.getByRole('button',{name:'Оплатить 49 ★'}).isDisabled());assert.equal(await page.locator('#modal [data-ad-slot]').count(),0,'no ads during checkout');await page.locator('#closeModal').click();
+  await page.locator('[data-market-buy]').click();assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());assert(await page.getByRole('button',{name:'Оплатить 29 ★'}).isDisabled());assert.equal(await page.locator('#modal [data-ad-slot]').count(),0,'no ads during checkout');await page.locator('#closeModal').click();
   await page.locator('[data-favorite]').click();await page.waitForFunction(()=>document.querySelector('[data-favorite]')?.getAttribute('aria-pressed')==='true');
   await page.locator('#marketFilters summary').click();await page.locator('#marketCategory').selectOption('animals');await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'animals');await ad('market').waitFor({state:'detached'});
   await page.locator('[data-tab="raids"]').click();await page.locator('#createGuild').waitFor();assert(await ad('raids').isVisible());await page.locator('[data-community-tab="drops"]').click();assert.equal(await page.locator('[data-tab="raids"]').getAttribute('aria-current'),'page');assert(await page.getByText('Коллекция Aura').isVisible());assert(await ad('drops').isVisible());await page.locator('#creativeChallenge').click();await page.locator('#challengePanel').getByText('Тестовая тема').waitFor();assert(await ad('contests').isVisible());await page.locator('[data-ad-open="contests"]').click();assert(await ad('contests').getByText('Тестовое размещение',{exact:false}).isVisible());await page.locator('#closeModal').click();
-  await page.locator('[data-tab="profile"]').click();assert(await page.locator('#adminOpen').isVisible());assert(await noOverflow(),'Profile overflow');await page.locator('#creatorMarket').click();await page.locator('#creatorWorksTab').waitFor();assert(await page.locator('#creatorSaveDraft').isVisible());assert(await ad('creator').isVisible());await page.locator('#creatorIncomeTab').click();assert(await page.getByText('Финансовый реестр',{exact:true}).isVisible());assert(!(await ad('creator').isVisible()),'no ad in financial ledger');await page.locator('#closeModal').click();
+  await page.locator('[data-tab="profile"]').click();assert(await page.locator('#adminOpen').isVisible());assert(await noOverflow(),'Profile overflow');await page.locator('#creatorMarket').click();await page.locator('#creatorWorksTab').waitFor();assert(await page.locator('#creatorSaveDraft').isVisible());assert(await page.getByText('Начните бесплатно',{exact:true}).isVisible());assert(await page.getByText('60%',{exact:true}).isVisible());assert(await ad('creator').isVisible());await page.locator('#creatorIncomeTab').click();assert(await page.getByText('Финансовый реестр',{exact:true}).isVisible());assert(!(await ad('creator').isVisible()),'no ad in financial ledger');await page.locator('#closeModal').click();
   assert.equal(errors.length,0,errors.join('\n'));assert.equal(externalCalls.length,0,externalCalls.join(','));assert(!postCalls.some(x=>x.includes('/ads/')||x.includes('rewarded')));assert(!calls.some(x=>x.includes('create-invoice')));assert(!calls.some(x=>x.includes('/studio/edit')));
   console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
  }
@@ -178,9 +178,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  {
    const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844,false,true);
    await page.locator('#testWalletTop').click();await page.locator('#testPriceTier').waitFor();
-   await page.locator('#testPriceTier').selectOption('500');assert(await page.getByRole('button',{name:'Тест покупки · 199 T★'}).isVisible());
+   await page.locator('#testPriceTier').selectOption('500');assert(await page.getByRole('button',{name:'Тест покупки · 99 T★'}).isVisible());
    await page.locator('#testPriceBuy').click();await page.locator('#testConfirm').click();
-   await page.waitForFunction(()=>document.querySelector('#testWalletTop')?.textContent==='4801 T★');
+   await page.waitForFunction(()=>document.querySelector('#testWalletTop')?.textContent==='4901 T★');
    await page.locator('#testPriceTier').waitFor();assert(await page.getByText('Журнал тестовых операций',{exact:true}).isVisible());
    assert(await noOverflow());assert(!postCalls.includes('/api/billing/create-invoice'));
    await page.locator('#closeModal').click();await page.locator('[data-tab="profile"]').click();await page.locator('#adminOpen').click();await page.locator('#adminEconomy').click();

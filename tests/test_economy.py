@@ -14,24 +14,24 @@ from app.test_wallet import Purchase, spend
 from tests.test_security import signed_init,TOKEN
 from tests.test_market import art
 
-@pytest.mark.parametrize("buyers,price",[(0,49),(9,49),(10,69),(49,69),(50,99),(149,99),(150,149),(499,149),(500,199),(50000,199)])
+@pytest.mark.parametrize("buyers,price",[(0,29),(9,29),(10,39),(49,39),(50,49),(149,49),(150,69),(499,69),(500,99),(50000,99)])
 def test_price_tiers_and_integer_splits(buyers,price):
     assert market_price(buyers)==price
     for has_ref in (True,False):
         assert sum(split_sale(price,has_ref).values())==price*100
-        assert split_sale(price,has_ref)["author_cents"]==price*25
+        assert split_sale(price,has_ref)["author_cents"]==price*60
 
 def test_wallet_price_demo_no_live_mutation():
     w={"balance":5000,"hd":0,"pass_expires":0,"unlocked":[],"listings":[],"receipts":[]}
-    for n,price in [(0,49),(10,69),(50,99),(150,149),(500,199)]:
+    for n,price in [(0,29),(10,39),(50,49),(150,69),(500,99)]:
         p=Purchase(product_code="market_sticker_49",request_id=uuid4(),demo_sales=n,expected_price_xtr=price)
         assert spend(w,p,100)
         assert not spend(w,p,100)
         assert w["receipts"][-1]["amount"]==price
-    assert w["balance"]==4435 and not w["listings"]
+    assert w["balance"]==4715 and not w["listings"]
     with pytest.raises(HTTPException) as e:
-        spend(w,Purchase(product_code="market_sticker_49",request_id=uuid4(),demo_sales=500,expected_price_xtr=49),100)
-    assert e.value.status_code==409 and w["balance"]==4435
+        spend(w,Purchase(product_code="market_sticker_49",request_id=uuid4(),demo_sales=500,expected_price_xtr=29),100)
+    assert e.value.status_code==409 and w["balance"]==4715
 
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh PostgreSQL and Redis")
 def test_market_pricing_and_review(monkeypatch):
@@ -78,14 +78,14 @@ def test_market_pricing_and_review(monkeypatch):
                 return first
         first=c.portal.call(fixture_orders)
         item=next(x for x in get("/api/market?q=Economy")["items"] if x["submission_id"]==str(sid))
-        assert item["price_sales"]==10 and item["price_xtr"]==69 and item["sales"]==11,item
+        assert item["price_sales"]==10 and item["price_xtr"]==39 and item["sales"]==11,item
         for _ in range(2):
             v=post(f"/api/market/{sid}/view",b,{})
             assert v.status_code==200
         assert not v.json()["tracked"]
         assert post(f"/api/market/{sid}/favorite",b,{"enabled":True}).status_code==200
         item=get("/api/market?q=Economy&sort=popular")["items"][0]
-        assert item["price_xtr"]==69 and item["trend7"]==4,item
+        assert item["price_xtr"]==39 and item["trend7"]==4,item
         assert c.get("/api/admin/economy",headers=b).status_code==403
         monkeypatch.setattr(main.settings,"payments_enabled",True)
         monkeypatch.setattr(main.settings,"market_payments_enabled",True)
@@ -94,33 +94,33 @@ def test_market_pricing_and_review(monkeypatch):
         monkeypatch.setattr(main.settings,"cloudflare_api_token","test-only")
         def invoice(h,price):
             return post("/api/billing/create-invoice",h,{"product_code":"market_sticker_49","listing_id":str(sid),"expected_price_xtr":price})
-        assert invoice(a,69).status_code==404
-        assert invoice(b,49).status_code==409 and not calls
-        inv=invoice(b,69);assert inv.status_code==200,inv.text
-        assert calls[-1][1]["prices"][0]["amount"]==69
+        assert invoice(a,39).status_code==404
+        assert invoice(b,29).status_code==409 and not calls
+        inv=invoice(b,39);assert inv.status_code==200,inv.text
+        assert calls[-1][1]["prices"][0]["amount"]==39
         oid=inv.json()["order_id"]
         # Refund/loss of one verified sale drops the next price, but old quote stays 69.
         async def fixture_refund():
             async with main.db.acquire() as conn:
                 await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",first)
         c.portal.call(fixture_refund)
-        assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==49
+        assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==29
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
-        query={"id":"econ-quote","invoice_payload":oid,"from":{"id":shopper},"currency":"XTR","total_amount":69}
+        query={"id":"econ-quote","invoice_payload":oid,"from":{"id":shopper},"currency":"XTR","total_amount":39}
         assert post("/api/tg/webhook",wh,{"update_id":9330001,"pre_checkout_query":query}).status_code==200
         assert calls[-1][1]["ok"]
         # A directly referred buyer can buy, but the resulting sale is explicitly flagged.
-        inv2=invoice(l,49);assert inv2.status_code==200,inv2.text
+        inv2=invoice(l,29);assert inv2.status_code==200,inv2.text
         linked_oid=inv2.json()["order_id"]
-        q=query|{"id":"econ-ref","invoice_payload":linked_oid,"from":{"id":linked},"total_amount":49}
+        q=query|{"id":"econ-ref","invoice_payload":linked_oid,"from":{"id":linked},"total_amount":29}
         assert post("/api/tg/webhook",wh,{"update_id":9330002,"pre_checkout_query":q}).status_code==200
         assert calls[-1][1]["ok"]
-        pay={"currency":"XTR","total_amount":49,"invoice_payload":linked_oid,"telegram_payment_charge_id":"econ-ref-paid"}
+        pay={"currency":"XTR","total_amount":29,"invoice_payload":linked_oid,"telegram_payment_charge_id":"econ-ref-paid"}
         assert post("/api/tg/webhook",wh,{"update_id":9330003,"message":{"from":{"id":linked},"successful_payment":pay}}).status_code==200
         review=next(x for x in get("/api/admin/economy",m)["items"] if x["order_id"]==linked_oid)
         assert review["flags"]==["referral_link"] and review["can_review"]
         status=get("/api/creator/status",a)
-        assert status["review_cents"]==1225
+        assert status["review_cents"]==1740
         assert next(x for x in status["ledger"] if x["order_id"]==linked_oid)["status"]=="risk_review"
         assert post(f"/api/admin/economy/{linked_oid}/decision",b,{"decision":"cleared","reason":"checked"}).status_code==403
         assert post(f"/api/admin/economy/{linked_oid}/decision",m,{"decision":"cleared","reason":"Manual fixture review"}).status_code==200
@@ -128,6 +128,6 @@ def test_market_pricing_and_review(monkeypatch):
         assert get("/api/creator/status",a)["payouts_enabled"] is False
         assert post("/api/tg/webhook",wh,{"update_id":9330004,"message":{"refunded_payment":pay}}).status_code==200
         assert get("/api/creator/status",a)["review_cents"]==0
-        assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==49
+        assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==29
         # Keep the shared integration database's public catalog isolated from later tests.
         assert post(f"/api/moderation/{sid}/review",m,{"approve":False,"reason":"End of isolated pricing fixture"}).status_code==200

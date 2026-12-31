@@ -77,7 +77,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.16.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.17.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -635,7 +635,7 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     AND status='pending' AND created_at<now()-interval '15 minutes'""",uid)
                 if await conn.fetchval("SELECT 1 FROM orders WHERE user_id=$1 AND product_code='creator_pass_7d' AND status IN ('pending','checkout')",uid):
                     raise HTTPException(409,"Payment already pending; check order status")
-            price_xtr=product["price_xtr"]
+            price_xtr=CREATOR_PASS_PRICE if body.product_code=="creator_pass_7d" else product["price_xtr"]
             if body.product_code in AI_PRODUCTS and price_xtr != AI_PRODUCTS[body.product_code]["price"]:
                 raise HTTPException(409,"AI catalog price mismatch")
             if not body.listing_id and body.expected_price_xtr is not None and body.expected_price_xtr != price_xtr:
@@ -955,7 +955,7 @@ install_community(app, get_user, lambda:db, lambda:cache, lock_user,
 
 
 
-from app.market import install as install_market, current_pass, record_sale
+from app.market import install as install_market, current_pass, record_sale, CREATOR_PASS_PRICE
 install_market(app, get_user, lambda:db, lambda:cache, lock_user)
 
 install_admin(app,get_user,lambda:db,lambda:cache,lock_user)

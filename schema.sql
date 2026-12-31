@@ -199,8 +199,8 @@ CREATE TABLE IF NOT EXISTS creator_submissions (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_creator_pixel_live ON creator_submissions(pixel_hash) WHERE status IN ('pending','approved');
 CREATE INDEX IF NOT EXISTS idx_creator_review ON creator_submissions(status,created_at);
 INSERT INTO products(product_code,title,price_xtr,credits,is_active) VALUES
-('creator_pass_7d','Creator Pass — 7 дней',99,0,true),
-('market_sticker_49','Aura Market — стикер',49,0,true)
+('creator_pass_7d','Creator Pass — 7 дней',49,0,true),
+('market_sticker_49','Aura Market — стикер',29,0,true)
 ON CONFLICT(product_code) DO NOTHING;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS listing_id uuid REFERENCES creator_submissions(submission_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_market_buyer_live ON orders(user_id,listing_id)

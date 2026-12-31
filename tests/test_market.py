@@ -28,7 +28,7 @@ def test_drawing_canonical_and_split():
     assert fingerprints(clean)[0]==digest
     for has_ref in (True,False):
         result=split_sale(49,has_ref)
-        assert sum(result.values())==4900 and result["author_cents"]==1225
+        assert sum(result.values())==4900 and result["author_cents"]==2940
         assert result["referral_cents"]==(245 if has_ref else 0)
     b=BytesIO();Image.new("RGBA",(512,512)).save(b,format="PNG")
     with pytest.raises(ValueError):normalize_drawing(b.getvalue())
@@ -104,7 +104,27 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert c.get("/api/market?scope=invalid",headers=buyer).status_code==400
         assert c.get(f"/api/market/{sid}/image",headers=buyer).content==normalize_drawing(art())[1]
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
-        assert post(f"/api/creator/{sid}/publish",author).status_code==503
+        assert get("/api/creator/status",author)["free_publications_left"]==3
+        assert post(f"/api/creator/{sid}/publish",buyer).status_code==409
+        pub=post(f"/api/creator/{sid}/publish",author)
+        assert pub.status_code==200 and pub.json()["publication_kind"]=="free" and not pub.json()["payments_enabled"]
+        assert post(f"/api/creator/{sid}/publish",author).status_code==409
+        assert get("/api/creator/status",author)["free_publications_left"]==2
+        async def more_approved():
+            # Additional approved fixtures; existing test above covers genuine moderation.
+            async with main.db.acquire() as conn,conn.transaction():
+                ids=[]
+                for i in range(3):
+                    a=await conn.fetchval("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
+                        VALUES(9201,'manual_drawing',$1,$2,$2) RETURNING asset_id""","Free-slot fixture "+str(i),art("#245cab","triangle"))
+                    ids.append(str(await conn.fetchval("""INSERT INTO creator_submissions(owner_id,asset_id,title,category,pixel_hash,perceptual_hash,status)
+                        VALUES(9201,$1,$2,'other',$3,'0000000000000000','approved') RETURNING submission_id""",a,"Free slot fixture "+str(i),"free-slot-fixture-"+str(i))))
+                return ids
+        more=c.portal.call(more_approved)
+        for extra in more[:2]:
+            assert post(f"/api/creator/{extra}/publish",author).json()["publication_kind"]=="free"
+        assert post(f"/api/creator/{more[2]}/publish",author).status_code==403
+        assert get("/api/creator/status",author)["free_publications_left"]==0
         assert post("/api/billing/create-invoice",author,{"product_code":"creator_pass_7d"}).status_code==503
         assert post("/api/contests/enter",buyer,{"submission_id":sid}).status_code==403
         entry=post("/api/contests/enter",author,{"submission_id":sid})
@@ -130,8 +150,8 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         monkeypatch.setattr(main.settings,"cloudflare_api_token","test")
         assert post("/api/billing/create-invoice",author,{"product_code":"creator_pass_7d"}).status_code==503
         monkeypatch.setattr(main.settings,"market_payments_enabled",True)
-        assert get("/api/market?category=animals",buyer)["items"]==[]
-        assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==404
+        assert get("/api/market?category=animals",buyer)["items"][0]["submission_id"]==sid
+        assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==200
         assert c.get(f"/api/contests/{eid}/image",headers=buyer).status_code==200
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
         def pay(h,uid,code,amount,charge,base,listing_id=None):
@@ -148,9 +168,10 @@ def test_creator_market_contest_and_ledger(monkeypatch):
             assert post("/api/tg/webhook",wh,event).status_code==200
             assert post("/api/tg/webhook",wh,event|{"update_id":base+2}).status_code==200
             return sp
-        pp=pay(author,9201,"creator_pass_7d",99,"creator-test-pass",92001)
+        pp=pay(author,9201,"creator_pass_7d",49,"creator-test-pass",92001)
         assert get("/api/creator/status",author)["active"]
-        assert post(f"/api/creator/{sid}/publish",author).status_code==200
+        assert post(f"/api/creator/{more[2]}/publish",author).json()["publication_kind"]=="pass"
+        assert get("/api/creator/status",author)["published_this_pass"]==1
         assert post("/api/billing/create-invoice",author,{"product_code":"market_sticker_49","listing_id":sid}).status_code==404
         # Simulate expiry without refund. Previously published goods remain purchasable.
         async def expire():
@@ -158,14 +179,15 @@ def test_creator_market_contest_and_ledger(monkeypatch):
                 await conn.execute("UPDATE orders SET paid_at=now()-interval '8 days' WHERE order_id=$1",UUID(pp["invoice_payload"]))
         c.portal.call(expire)
         assert not get("/api/creator/status",author)["active"]
+        assert any(x["submission_id"]==more[2] and x["published_at"] for x in get("/api/creator/status",author)["submissions"])
         assert get("/api/market?category=animals",buyer)["items"][0]["submission_id"]==sid
-        sp=pay(buyer,9202,"market_sticker_49",49,"creator-test-sale",92011,sid)
+        sp=pay(buyer,9202,"market_sticker_49",29,"creator-test-sale",92011,sid)
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).content==normalize_drawing(art())[0]
         assert c.get(f"/api/market/{sid}/purchased",headers=ref).status_code==404
         d=get("/api/creator/status",author)
-        assert d["sales"]==1 and d["earned_cents"]==1225 and d["held_cents"]==1225 and len(d["ledger"])==1
-        assert get("/api/creator/status",ref)["referral_cents"]==245
-        assert post("/api/billing/create-invoice",buyer,{"product_code":"market_sticker_49","listing_id":sid,"expected_price_xtr":49}).status_code==409
+        assert d["sales"]==1 and d["earned_cents"]==1740 and d["held_cents"]==1740 and len(d["ledger"])==1
+        assert get("/api/creator/status",ref)["referral_cents"]==145
+        assert post("/api/billing/create-invoice",buyer,{"product_code":"market_sticker_49","listing_id":sid,"expected_price_xtr":29}).status_code==409
         assert post("/api/tg/webhook",wh,{"update_id":92020,"message":{"refunded_payment":sp}}).status_code==200
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
         d=get("/api/creator/status",author)
@@ -174,3 +196,11 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":False,"reason":"Policy violation"}).status_code==200
         assert get("/api/market?category=animals",buyer)["items"]==[]
         assert get("/api/contests",buyer)["items"]==[]
+
+        # Pass refund revokes only pass-funded publication, not free works or existing sales.
+        assert post("/api/tg/webhook",wh,{"update_id":92021,"message":{"refunded_payment":pp}}).status_code==200
+        st=get("/api/creator/status",author)
+        assert not next(x for x in st["submissions"] if x["submission_id"]==more[2])["published_at"]
+        assert all(next(x for x in st["submissions"] if x["submission_id"]==extra)["published_at"] for extra in more[:2])
+        for extra in more:
+            assert post(f"/api/moderation/{extra}/review",admin,{"approve":False,"reason":"End of fixture"}).status_code==200
