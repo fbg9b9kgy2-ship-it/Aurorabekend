@@ -22,7 +22,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
   else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
@@ -38,6 +38,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   else if(url.pathname==='/api/admin/launch-readiness')result={version:'2.24.0-staging',counts:{attempts_7d:10,completed_7d:8,moderation_pending:3,published:4,reports_open:0,support_open:1,checkout_pending:0,checkout_stale:0,payment_exceptions:0,risk_pending:0},flags:{generation_configured:true,payments_enabled:false,market_payments_enabled:false,ai_sales_enabled:false},capacity:{total_cap:30,total_left:20,free_daily_cap:5,free_daily_left:3,paid_daily_cap:15,paid_daily_left:15,outstanding_ai:0,storage_remaining_bytes:104857600,storage_cap_bytes:157286400}};
   else if(url.pathname==='/api/admin/growth')result={registrations:2,active:2,activation_mature:1,activation_mature_success:1,d1_returned:0,d1_eligible:0,template_users:1,share_users:0,send_users:1,published_packs:0,ai_attempts:1,ai_completed:1,tracking_since:'2026-12-31',campaigns:['beta','community','creator','social','telegram_ads'],sources:[{source:'community',registrations:2,eligible:1,activated_mature:1,sent:1,buyers:0}]};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
+  else if(url.pathname.endsWith('/export'))return route.fulfill({body:png,contentType:url.searchParams.get('format')==='webm'?'video/webm':'image/webp',headers});
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
@@ -122,6 +123,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   assert.equal(await page.evaluate(()=>localStorage.getItem('aura:text-draft:v1:12345')),null);
   await page.locator('[data-prompt-idea="0"]').click();
   await page.locator('#homeGallery').click();await page.locator('#galleryPreview').waitFor();
+  await page.locator('#exportSticker').click();await page.locator('[data-export-fx="wiggle"]').click();assert.equal(await page.locator('#exportImage').getAttribute('data-effect'),'wiggle');await page.locator('#exportVideo').click();await page.waitForFunction(()=>document.getElementById('exportStatus')?.textContent.includes('Файл готов.'));assert(calls.some(p=>p.endsWith('/export')));assert(await noOverflow(),'Export modal overflow');await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
   const beforePlans=postCalls.length;
   await page.locator('#aiPlans').click();await page.locator('[data-ai-buy="ai_pack_30"]').waitFor();

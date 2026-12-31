@@ -30,6 +30,7 @@ from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker
+from app.exports import whatsapp_webp, video_webm, video_available
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -82,7 +83,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.25.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.26.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -326,7 +327,7 @@ def features():
             "character":configured and settings.image_edit_enabled,
             "image_engines":["flux_schnell","flux_klein"] if configured and not settings.payments_enabled and settings.public_base_url.rstrip("/")==STAGING_BASE else (["flux_schnell"] if configured else []),
             "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
-            "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True}
+            "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True,"webp_export":True,"video_export":video_available()}
 
 async def generation_budget(conn, paid=False):
     counts = await conn.fetchrow("""SELECT count(*) AS total,
@@ -464,6 +465,28 @@ async def asset_image_response(asset_id, uid):
 @app.get("/api/assets/{asset_id}/image")
 async def asset_image(asset_id: UUID, uid=Depends(get_user)):
     return await asset_image_response(asset_id, uid)
+
+# One encoder per process plus persistent global/user request caps.
+export_lock = asyncio.Lock()
+
+@app.get("/api/assets/{asset_id}/export")
+async def export_asset(asset_id:UUID, format:Literal["webp","webm"]="webp",
+                       effect:Literal["pulse","float","wiggle"]="pulse",uid=Depends(get_user)):
+    await enforce_sliding_window(cache,uid,3,60,"sticker-export")
+    await enforce_sliding_window(cache,uid,10,86400,"sticker-export-daily")
+    await enforce_sliding_window(cache,0,40,86400,"sticker-export-global")
+    raw=await owned_image(asset_id,uid)
+    if format=="webm" and not video_available():
+        raise HTTPException(503,"Video export unavailable")
+    if export_lock.locked():
+        raise HTTPException(429,"Export busy; try again shortly")
+    async with export_lock:
+        try:
+            output=await video_webm(raw,effect) if format=="webm" else await asyncio.to_thread(whatsapp_webp,raw)
+        except (ValueError, RuntimeError, TimeoutError):
+            raise HTTPException(422,"Export could not fit format limits") from None
+    return Response(output,media_type="video/webm" if format=="webm" else "image/webp",
+        headers={"Content-Disposition":f'attachment; filename="aura.{format}"',"Cache-Control":"private, no-store"})
 
 async def send_sticker_to_chat(uid: int, webp: bytes):
     if not settings.bot_token:
@@ -701,7 +724,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.25"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.26"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -730,7 +753,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.25")
+                log.warning("AURA_STAGING_MENU verified version=2.26")
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None

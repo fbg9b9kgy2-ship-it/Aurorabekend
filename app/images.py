@@ -2,6 +2,7 @@ import base64
 import io
 import asyncio
 import logging
+from collections import deque
 import httpx
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from app.config import settings
@@ -37,13 +38,53 @@ PRESETS = {
 
 }
 
-def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
+def remove_plain_background(art: Image.Image) -> Image.Image:
+    """Conservative edge-connected cutout, only for pale near-uniform backgrounds.
+    Never remove disconnected subject pixels or erase a mostly background-colored image.
+    """
+    if art.size != (512,512) or art.getchannel("A").getextrema() != (255,255):
+        return art
+    data=bytearray(art.tobytes())
+    corners=[0,511,511*512,512*512-1]
+    def rgb(i): return tuple(data[i*4:i*4+3])
+    base=next((rgb(i) for i in corners if min(rgb(i))>=210 and
+        max(rgb(i))-min(rgb(i))<=34 and
+        sum(max(abs(a-b) for a,b in zip(rgb(j),rgb(i)))<=24 for j in corners)>=3),None)
+    if base is None: return art
+    seen=bytearray(512*512); queue=deque()
+    def add(i):
+        if not seen[i]:
+            seen[i]=1
+            if max(abs(data[i*4+k]-base[k]) for k in range(3))<=26:
+                queue.append(i)
+    for x in range(512):
+        add(x);add(511*512+x);add(x*512);add(x*512+511)
+    removed=0
+    while queue:
+        i=queue.popleft();data[i*4+3]=0;removed+=1
+        if i%512:add(i-1)
+        if i%512!=511:add(i+1)
+        if i>=512:add(i-512)
+        if i<511*512:add(i+512)
+    if not 512*512*.03<=removed<=512*512*.88:return art
+    return Image.frombytes("RGBA",art.size,bytes(data))
+
+def sticker_instruction(preset, prompt):
+    return ("Make ONE original expressive chat sticker. " + PRESETS[preset] +
+        ". Single large centered subject; clean readable silhouette; full subject inside frame, "
+        "generous margin all sides. Use a uniform pale off-white backdrop, no scenery or cast shadow. "
+        "No frame, mockup, watermark, logo or unintended lettering. Preserve requested short lettering exactly if any. "
+        "Subject and details: " + prompt)
+
+def prepare_sticker(raw: bytes, cutout: bool=False) -> tuple[bytes, bytes]:
     if len(raw) > 25 * 1024 * 1024:
         raise ValueError("Image too large")
     with Image.open(io.BytesIO(raw)) as im:
         if im.width * im.height > 20_000_000:
             raise ValueError("Image too large")
         art = ImageOps.contain(im.convert("RGBA"), (512, 512))
+    if cutout:
+        art = remove_plain_background(art)
     canvas = Image.new("RGBA", (512, 512))
     canvas.alpha_composite(art, ((512-art.width)//2, (512-art.height)//2))
     clean = io.BytesIO()
@@ -82,8 +123,7 @@ async def generate_image(preset, prompt):
     async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
         response = await client.post(url,
             headers={"Authorization": "Bearer " + settings.cloudflare_api_token},
-            json={"prompt": "Single original sticker, bold outline, centered subject, plain background. "
-                            + PRESETS[preset] + ". Subject: " + prompt,
+            json={"prompt": sticker_instruction(preset, prompt),
                   "steps": 4})
         if not response.is_success:
             raise RuntimeError("Image provider error")
@@ -94,7 +134,7 @@ async def generate_image(preset, prompt):
         if len(encoded) > 34 * 1024 * 1024:
             raise ValueError("Image too large")
         raw = base64.b64decode(encoded, validate=True)
-    return await asyncio.to_thread(prepare_sticker, raw)
+    return await asyncio.to_thread(prepare_sticker, raw, True)
 
 
 async def generate_klein(preset, prompt):
@@ -103,7 +143,7 @@ async def generate_klein(preset, prompt):
     if not settings.image_generation_enabled or not settings.cloudflare_api_token or len(account)!=32 or any(c not in "0123456789abcdef" for c in account):
         raise RuntimeError("Image generation not configured")
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
-    instruction = "Single original sticker, bold outline, centered subject, plain background. " + PRESETS[preset] + ". Subject: " + prompt
+    instruction = sticker_instruction(preset, prompt)
     async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
         # files=(None, value) forces multipart even without an uploaded reference.
         response = await client.post(url, headers={"Authorization":"Bearer "+settings.cloudflare_api_token},
@@ -118,7 +158,7 @@ async def generate_klein(preset, prompt):
         if len(encoded)>34*1024*1024:
             raise ValueError("Image too large")
         raw=base64.b64decode(encoded,validate=True)
-    return await asyncio.to_thread(prepare_sticker,raw)
+    return await asyncio.to_thread(prepare_sticker,raw,True)
 
 def telegram_sticker(png: bytes) -> bytes:
     """Encode an already-authorized preview or HD PNG as a Telegram static sticker."""
@@ -148,9 +188,9 @@ CHARACTER_EMOTIONS = {
 PHOTO_MODES = {
     "character": "Make one NEW reaction sticker of the SAME original character from the reference. Preserve facial identity, distinctive colors, silhouette, costume, art style and species. Change only expression and gesture to convey the specified emotion. Single centered character, clear silhouette, simple light background, no letters or logos. This is a variation, not a new character.",
     "enhance": "Improve clarity, lighting, colors and crisp details. Keep the identity, composition and subject recognizable.",
-    "sticker": "Turn the reference into a single expressive sticker with a bold clean outline, centered subject and simple plain background. Keep distinctive features recognizable.",
+    "sticker": "Turn the reference into a single expressive sticker with a bold clean outline, centered subject and uniform pale off-white background with no cast shadow, clear margin. Keep distinctive features recognizable.",
     "cartoon": "Transform the reference into a playful original cartoon illustration while preserving the recognizable subject and pose.",
-    "background": "Keep the main subject and simplify the surrounding background into a plain light color.",
+    "background": "Keep the main subject and replace the surrounding background with a uniform pale off-white color, no texture or shadow, keeping a clear subject silhouette.",
     "custom": "Edit the reference according to the requested changes, preserving parts that are not requested to change.",
 }
 
@@ -211,4 +251,4 @@ async def edit_image(reference: bytes, mode: str, prompt: str):
         if len(encoded) > 34 * 1024 * 1024:
             raise ValueError("Image too large")
         raw = base64.b64decode(encoded, validate=True)
-    return await asyncio.to_thread(prepare_sticker, raw)
+    return await asyncio.to_thread(prepare_sticker, raw, mode in {"sticker","character","background"})

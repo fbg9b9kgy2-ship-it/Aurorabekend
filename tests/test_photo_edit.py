@@ -72,6 +72,12 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
         assert me(a)["user"]["photo_quota_left"]==0
         assert c.get(asset["preview_url"],headers=a).content==pngs[1]
         assert c.get(asset["preview_url"],headers=b).status_code==404
+        export_path=f'/api/assets/{asset["asset_id"]}/export?format=webp'
+        assert c.get(export_path).status_code==401
+        assert c.get(export_path,headers=b).status_code==404
+        exported=c.get(export_path,headers=a)
+        assert exported.status_code==200 and exported.headers["content-type"]=="image/webp"
+        assert len(exported.content)<=100000
         assert c.post("/api/studio/edit",json=body,headers=a).status_code==403
         assert c.post("/api/studio/edit",json=body|{"prompt":"fail"},headers=b).status_code==502
         assert me(b)["user"]["free_quota_left"]==1
