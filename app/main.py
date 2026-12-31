@@ -83,7 +83,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.28.0-qa", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.28.1-qa", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -415,6 +415,30 @@ async def launch_readiness(uid=Depends(get_user)):
                "outstanding_ai":outstanding_credits,"storage_remaining_bytes":storage["remaining_bytes"],
                "storage_cap_bytes":STORAGE_CAP},
             "manual_launch_review_required":True}
+
+@app.get("/api/admin/payment-reconciliation")
+async def payment_reconciliation(kind:Literal["checkout","exception"]="checkout",offset:int=0,uid=Depends(get_user)):
+    """Owner-only, bounded read-only queue. Never assumes that a stale order was unpaid."""
+    if not is_admin(uid):
+        raise HTTPException(403,"Administrator access required")
+    if not 0<=offset<=5000:
+        raise HTTPException(400,"Invalid offset")
+    await enforce_sliding_window(cache,uid,10,60,"payment-reconciliation")
+    async with db.acquire() as conn,conn.transaction(isolation="repeatable_read",readonly=True):
+        if await restriction(conn,uid) or await conn.fetchval(
+                "SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Administrator access required")
+        if kind=="checkout":
+            # Age is only a review signal; late successful_payment can still arrive.
+            rows=await conn.fetch("""SELECT order_id,product_code,expected_xtr AS amount_xtr,created_at
+                FROM orders WHERE status='checkout' AND created_at<now()-interval '1 hour'
+                ORDER BY created_at,order_id LIMIT 26 OFFSET $1""",offset)
+        else:
+            rows=await conn.fetch("""SELECT charge_id,order_id,amount_xtr,reason,created_at
+                FROM payment_exceptions WHERE refunded_at IS NULL
+                ORDER BY created_at,charge_id LIMIT 26 OFFSET $1""",offset)
+    return {"kind":kind,"items":[dict(r) for r in rows[:25]],"has_more":len(rows)>25,
+            "read_only":True,"manual_reconciliation_required":True}
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):

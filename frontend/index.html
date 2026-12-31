@@ -781,8 +781,26 @@ async function openLaunchReadiness(){
       section('AI и ресурсы',[['Движок настроен',f.generation_configured?'Да':'Нет'],['Бесплатно за 24 ч, осталось',q.free_daily_left+' / '+q.free_daily_cap],['Платные попытки, осталось',q.paid_daily_left+' / '+q.paid_daily_cap],['Общий остаток попыток',q.total_left+' / '+q.total_cap],['Недоставленные AI-кредиты',q.outstanding_ai],['Свободное место с резервами',mb(q.storage_remaining_bytes)+' / '+mb(q.storage_cap_bytes)],['Успешных за 7 дней',c.completed_7d+' / '+c.attempts_7d]])+
       section('Сообщество',[['Опубликовано',c.published],['На модерации',c.moderation_pending],['Открытые жалобы',c.reports_open],['Поддержка',c.support_open]])+
       section('Платежи',[['Stars',f.payments_enabled?'Включены':'Отключены'],['Маркет',f.market_payments_enabled?'Включён':'Отключён'],['AI-квоты',f.ai_sales_enabled?'Включены':'Отключены'],['Незавершённые checkout',c.checkout_pending],['Checkout с заказом старше часа',c.checkout_stale],['Финансовые исключения',c.payment_exceptions],['Проверка риска',c.risk_pending]])+
+      '<button id="launchReconcile" class="btn btn-ghost">Очередь сверки платежей</button>'+
       '<section class="card form-stack"><strong>Проверить вручную до запуска</strong><ul class="muted"><li>iOS и Android, новые аккаунты</li><li>Расходы и возвраты</li><li>Правила, приватность, права авторов</li><li>Резервное копирование и поддержка</li><li>Согласование рекламы и оплаты</li></ul><button id="launchGrowth" class="btn btn-primary">Рост и каналы привлечения →</button></section></div>';
-    button('launchGrowth',openGrowth);
+    button('launchGrowth',openGrowth);button('launchReconcile',()=>openPaymentReconciliation());
+  }catch(e){if(p.isConnected)p.textContent=e.message;}
+}
+
+async function openPaymentReconciliation(kind='checkout',offset=0){
+  if(!state.user?.is_admin)return;
+  sheet('Сверка платежей','<div class="row-gap"><button id="reconcileCheckout" class="btn '+(kind==='checkout'?'btn-primary':'btn-ghost')+'">Checkout</button><button id="reconcileException" class="btn '+(kind==='exception'?'btn-primary':'btn-ghost')+'">Исключения</button></div><div id="reconcilePanel" class="form-stack" role="status">Загрузка…</div>',openLaunchReadiness);
+  button('reconcileCheckout',()=>openPaymentReconciliation('checkout'));
+  button('reconcileException',()=>openPaymentReconciliation('exception'));
+  const p=$('reconcilePanel');
+  try{
+    const d=await api('/api/admin/payment-reconciliation?kind='+encodeURIComponent(kind)+'&offset='+offset);
+    if(!p.isConnected)return;
+    p.innerHTML='<p class="muted">Только просмотр. Зависший заказ не означает, что он не оплачен. Сверьте с Telegram перед любым возвратом.</p>'+
+      (d.items.length?d.items.map(x=>'<section class="card form-stack"><div class="row-between"><strong>'+h(x.amount_xtr)+' XTR</strong><span class="muted">'+h(new Date(x.created_at).toLocaleString('ru-RU'))+'</span></div><span>'+h(x.product_code||x.reason||'Платёж')+'</span><small class="muted" style="overflow-wrap:anywhere">Заказ: '+h(x.order_id||'—')+'</small>'+(x.charge_id?'<small class="muted" style="overflow-wrap:anywhere">Charge: '+h(x.charge_id)+'</small>':'')+'</section>').join(''):'<div class="card muted">Нет записей для сверки.</div>')+
+      '<div class="row-gap">'+(offset>0?'<button id="reconcilePrev" class="btn btn-ghost">Назад</button>':'')+(d.has_more?'<button id="reconcileNext" class="btn btn-ghost">Ещё</button>':'')+'</div>';
+    button('reconcilePrev',()=>openPaymentReconciliation(kind,Math.max(0,offset-25)));
+    button('reconcileNext',()=>openPaymentReconciliation(kind,offset+25));
   }catch(e){if(p.isConnected)p.textContent=e.message;}
 }
 

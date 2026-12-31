@@ -16,13 +16,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
   if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
-  if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){},disableVerticalSwipes(){},enableVerticalSwipes(){}}}'});
+  if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){},disableVerticalSwipes(){},enableVerticalSwipes(){},openTelegramLink(url){(window.__qaTelegramLinks??=[]).push(url)}}}'});
   if(url.hostname!=='aura-api-staging-f1206148.up.railway.app'){externalCalls.push(url.hostname);return route.abort();}
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
   else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
@@ -36,6 +36,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/admin/users')result={items:[{telegram_id:34567,username:'beta_tester',open_reports:0,protected:false,is_frozen:false}]};
   else if(url.pathname==='/api/admin/testers/34567'){if(route.request().method()==='POST')betaActive=route.request().postDataJSON().action==='grant';result={active:betaActive,expires_at:betaActive?1799000000:0,initial_balance:3000,max_active:10};}
   else if(url.pathname==='/api/admin/launch-readiness')result={version:'2.24.0-staging',counts:{attempts_7d:10,completed_7d:8,moderation_pending:3,published:4,reports_open:0,support_open:1,checkout_pending:0,checkout_stale:0,payment_exceptions:0,risk_pending:0},flags:{generation_configured:true,payments_enabled:false,market_payments_enabled:false,ai_sales_enabled:false},capacity:{total_cap:30,total_left:20,free_daily_cap:5,free_daily_left:3,paid_daily_cap:15,paid_daily_left:15,outstanding_ai:0,storage_remaining_bytes:104857600,storage_cap_bytes:157286400}};
+  else if(url.pathname==='/api/admin/payment-reconciliation')result={kind:url.searchParams.get('kind'),read_only:true,manual_reconciliation_required:true,has_more:false,items:url.searchParams.get('kind')==='checkout'?[{order_id:id,product_code:'bundle_5_hd',amount_xtr:149,created_at:'2026-12-31T10:00:00Z'}]:[]};
   else if(url.pathname==='/api/admin/growth')result={registrations:2,active:2,activation_mature:1,activation_mature_success:1,d1_returned:0,d1_eligible:0,template_users:1,share_users:0,send_users:1,published_packs:0,ai_attempts:1,ai_completed:1,tracking_since:'2026-12-31',campaigns:['beta','community','creator','social','telegram_ads'],sources:[{source:'community',registrations:2,eligible:1,activated_mature:1,sent:1,buyers:0}]};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/export'))return route.fulfill({body:png,contentType:url.searchParams.get('format')==='webm'?'video/webm':'image/webp',headers});
@@ -51,6 +52,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/packs'){
    if(route.request().method()==='POST'){let d=route.request().postDataJSON();packs.push({pack_id:pid,title:d.title,asset_ids:d.asset_ids});result={pack_id:pid};}
    else result={items:packs};
+  }
+  else if(url.pathname==='/api/packs/'+pid+'/publish'){
+    assert.equal(route.request().postDataJSON().rights_confirmed,true);packs[0].published_name='aura_fixture_by_AuraIA261bot';packs[0].publication_status='published';result={name:packs[0].published_name,url:'https://t.me/addstickers/'+packs[0].published_name};
   }
   else if(url.pathname==='/api/packs/'+pid+'/add'){
     const d=route.request().postDataJSON();const exists=packs[0].asset_ids.includes(d.asset_id);if(!exists)packs[0].asset_ids.push(d.asset_id);result={added:!exists,asset_count:packs[0].asset_ids.length};
@@ -236,6 +240,17 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();await page.locator('#addToPack').click();
   await page.locator('[data-pack-add]').click();await page.locator('#packPanel').getByText('2 PNG',{exact:true}).waitFor();
   assert(postCalls.includes('/api/packs/'+pid+'/add'));assert(!postCalls.includes('/api/studio/edit'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
+  page.once('dialog',d=>d.accept());
+  await page.locator('[data-pack-publish]').click();
+  await page.locator('[data-pack-install]').waitFor();
+  assert(postCalls.includes('/api/packs/'+pid+'/publish'));
+  await page.locator('[data-pack-install]').click();
+  await page.locator('[data-pack-share]').click();
+  const links=await page.evaluate(()=>window.__qaTelegramLinks);
+  assert.equal(links[0],'https://t.me/addstickers/aura_fixture_by_AuraIA261bot');
+  assert.equal(new URL(links[1]).searchParams.get('url'),links[0]);
+  assert.equal(errors.length,0,errors.join('\n'));
+  console.log('PASS native publication, install and share links (Telegram fixture)');
   console.log('PASS quick pack, existing collection, photo-first workflow');await ctx.close();
  }
 
@@ -251,7 +266,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('[data-lab-tab="duel"]').click();await page.locator('[data-lab-kind="crew"]').click();await page.locator('#labTeam').fill('Neon Crew');await page.locator('[data-lab-duel="0"]').click();await page.locator('#labEnter').click();assert(await page.locator('#labCreate').isVisible());
   await page.locator('#labCreate').click();assert((await page.locator('#prompt').inputValue()).includes('Город будущего'));assert.equal(postCalls.length,before);
   await page.locator('[data-tab="profile"]').click();await page.locator('#betaGuide').click();await page.locator('#betaFeedback').click();assert((await page.locator('#reportMessage').inputValue()).includes('Шаги:'));await page.locator('#closeModal').click();
-  await page.locator('#adminLaunch').click();await page.locator('#launchPanel').getByText('Общий остаток попыток').waitFor();assert(await page.locator('#launchPanel').getByText('20 / 30',{exact:true}).isVisible());assert(await noOverflow());await page.locator('#launchGrowth').click();await page.locator('#growthPanel [data-campaign-link]').first().waitFor();assert.equal(await page.locator('[data-campaign-link]').count(),5);
+  await page.locator('#adminLaunch').click();await page.locator('#launchPanel').getByText('Общий остаток попыток').waitFor();assert(await page.locator('#launchPanel').getByText('20 / 30',{exact:true}).isVisible());assert(await noOverflow());await page.locator('#launchReconcile').click();await page.locator('#reconcilePanel').getByText('149 XTR',{exact:true}).waitFor();await page.locator('#reconcileException').click();await page.locator('#reconcilePanel').getByText('Нет записей для сверки.').waitFor();assert(await noOverflow());assert(!postCalls.includes('/api/admin/payment-reconciliation'));await page.locator('#closeModal').click();await page.locator('#adminLaunch').click();await page.locator('#launchGrowth').click();await page.locator('#growthPanel [data-campaign-link]').first().waitFor();assert.equal(await page.locator('[data-campaign-link]').count(),5);
   assert(await page.locator('[data-campaign-link="https://t.me/AuraIA261bot?start=src_community"]').isVisible());
   assert((await page.locator('#growthPanel').textContent()).includes('2 новых'));assert(await noOverflow());await page.locator('#closeModal').click();
   await page.locator('#adminOpen').click();await page.locator('#adminUsers').click();await page.locator('[data-beta="34567"]').click();await page.locator('#betaApply').waitFor();

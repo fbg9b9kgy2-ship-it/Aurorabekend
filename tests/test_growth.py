@@ -179,3 +179,89 @@ def test_first_touch_campaign_is_verified_and_immutable(monkeypatch):
         assert stats["community"]["registrations"]>=1 and stats["creator"]["registrations"]>=1
         assert "telegram_id" not in json.dumps(d["sources"])
         assert sent==[984002,984002,984003]
+
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_native_pack_recovery_and_preflight(monkeypatch):
+    """All Telegram calls are fixtures: success lost on wire, missing set, bad local image."""
+    from fastapi import HTTPException
+    from uuid import UUID
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    remote_sets={}
+    calls=[]
+    attempt_count={}
+    lost_success_users={"981521"}
+    async def fake_tg(method,data=None,files=None,missing_ok=False):
+        calls.append(method)
+        if method=="getMe":
+            return {"username":"AuraIA261bot"}
+        name=data["name"]
+        if method=="getStickerSet":
+            assert missing_ok
+            return remote_sets.get(name)
+        assert method=="createNewStickerSet"
+        attempt_count[name]=attempt_count.get(name,0)+1
+        assert files and len(files)==1
+        # First attempt either succeeds remotely but response is lost, or never arrives.
+        if attempt_count[name]==1:
+            if data["user_id"] in lost_success_users:
+                remote_sets[name]={"name":name,"stickers":[{"file_id":"fixture"}]}
+            raise HTTPException(502,"Synthetic Telegram uncertainty")
+        remote_sets[name]={"name":name,"stickers":[{"file_id":"fixture"}]}
+        return True
+    monkeypatch.setattr(growth,"pack_bot_call",fake_tg)
+    with TestClient(main.app) as c:
+        def setup(uid,color):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            auth={"Authorization":"Bearer "+r.json()["access_token"]}
+            r=c.post("/api/studio/drawing?title=Recovery",headers=auth|{"Content-Type":"image/png"},content=art(color,"triangle"))
+            assert r.status_code==200,r.text
+            aid=r.json()["asset"]["asset_id"]
+            r=c.post("/api/packs",headers=auth,json={"title":"BOT recovery fixture","asset_ids":[aid]})
+            assert r.status_code==200,r.text
+            pid=r.json()["pack_id"]
+            return auth,UUID(aid),UUID(pid)
+        def publish(auth,pid):
+            return c.post(f"/api/packs/{pid}/publish",headers=auth,json={"rights_confirmed":True})
+        async def state(pid):
+            async with main.db.acquire() as conn:
+                row=await conn.fetchrow("SELECT status,name FROM pack_publications WHERE pack_id=$1",pid)
+                return dict(row) if row else None
+        async def age(pid,aid=None):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE pack_publications SET updated_at=now()-interval '91 seconds' WHERE pack_id=$1",pid)
+                if aid:
+                    # Existing entitlement changed; remote name must still reconcile.
+                    await conn.execute("UPDATE assets SET is_watermarked=true WHERE asset_id=$1",aid)
+        auth,aid,pid=setup(981521,"#5869d1")
+        with monkeypatch.context() as m:
+            def bad_image(_):
+                raise ValueError("Synthetic encoding failure")
+            m.setattr(growth,"telegram_sticker",bad_image)
+            assert publish(auth,pid).status_code==422
+        assert c.portal.call(state,pid) is None
+        assert calls==["getMe"]  # no remote create and no reserved publication slot
+        assert publish(auth,pid).status_code==502
+        pending=c.portal.call(state,pid)
+        assert pending["status"]=="pending"
+        assert c.post(f"/api/packs/{pid}/remove",headers=auth,json={}).status_code==409
+        c.portal.call(age,pid,aid)
+        r=publish(auth,pid)
+        assert r.status_code==200,r.text
+        assert r.json()["name"]==pending["name"]
+        assert attempt_count[pending["name"]]==1
+        assert c.portal.call(state,pid)["status"]=="published"
+
+        # A genuinely missing external set can be retried once using unchanged bytes.
+        auth2,_,pid2=setup(981522,"#91c7c3")
+        assert publish(auth2,pid2).status_code==502
+        pending2=c.portal.call(state,pid2)
+        assert publish(auth2,pid2).status_code==409  # fresh lease, no repeat request
+        assert attempt_count[pending2["name"]]==1
+        c.portal.call(age,pid2)
+        r=publish(auth2,pid2)
+        assert r.status_code==200,r.text
+        assert attempt_count[pending2["name"]]==2
+        assert r.json()["url"]=="https://t.me/addstickers/"+pending2["name"]

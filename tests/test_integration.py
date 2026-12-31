@@ -176,3 +176,53 @@ def test_unmatched_payment_refund_reconciliation(monkeypatch):
         assert event(987001,"refunded_payment",payment).status_code==200
         assert event(987002,"refunded_payment",payment).status_code==200
         assert c.portal.call(timestamp)==first
+
+
+def test_payment_reconciliation_is_private_and_read_only(monkeypatch):
+    from uuid import uuid4
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"aura_admin_ids","989001")
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    old,fresh,paid=uuid4(),uuid4(),uuid4()
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        admin,user=auth(989001),auth(989002)
+        async def seed():
+            async with main.db.acquire() as conn:
+                for oid,status,age in ((old,"checkout",2),(fresh,"checkout",0),(paid,"paid",3)):
+                    await conn.execute("""INSERT INTO orders(order_id,user_id,product_code,expected_xtr,status,created_at)
+                        VALUES($1,989002,'bundle_5_hd',149,$2,now()-$3*interval '1 hour')""",oid,status,age)
+                await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason,refunded_at)
+                    VALUES('qa-open', $1,989002,29,'fixture',NULL),('qa-closed',$2,989002,29,'fixture',now())""",uuid4(),uuid4())
+        c.portal.call(seed)
+        path="/api/admin/payment-reconciliation"
+        assert c.get(path).status_code==401
+        assert c.get(path,headers=user).status_code==403
+        assert c.get(path+"?kind=invalid",headers=admin).status_code==422
+        r=c.get(path+"?kind=checkout",headers=admin)
+        assert r.status_code==200,r.text
+        assert r.json()["read_only"] and r.json()["manual_reconciliation_required"]
+        items=r.json()["items"]
+        assert str(old) in {x["order_id"] for x in items}
+        assert str(fresh) not in {x["order_id"] for x in items}
+        assert str(paid) not in {x["order_id"] for x in items}
+        assert all("user_id" not in x and "telegram_id" not in x for x in items)
+        r=c.get(path+"?kind=exception",headers=admin)
+        assert r.status_code==200,r.text
+        assert "qa-open" in {x["charge_id"] for x in r.json()["items"]}
+        assert "qa-closed" not in {x["charge_id"] for x in r.json()["items"]}
+        assert all("payer_id" not in x for x in r.json()["items"])
+        async def confirm():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT status FROM orders WHERE order_id=$1",old)
+        assert c.portal.call(confirm)=="checkout"
+        assert c.post(path,headers=admin,json={}).status_code==405
+        # Keep the test suite's shared fixture database isolated from later cases.
+        async def clean():
+            async with main.db.acquire() as conn:
+                await conn.execute("DELETE FROM orders WHERE order_id=ANY($1::uuid[])",[old,fresh,paid])
+                await conn.execute("DELETE FROM payment_exceptions WHERE charge_id IN ('qa-open','qa-closed')")
+        c.portal.call(clean)

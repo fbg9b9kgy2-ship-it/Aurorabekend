@@ -231,6 +231,8 @@ def install(app,get_user,get_db,get_cache,lock_user):
         await rate(uid,"pack",8)
         async with get_db().acquire() as conn,conn.transaction():
             await write_guard(conn,uid,f"/api/packs/{pid}/remove")
+            if await conn.fetchval("SELECT 1 FROM pack_publications WHERE pack_id=$1 AND owner_id=$2 AND status='pending'",pid,uid):
+                raise HTTPException(409,"Publication outcome is pending; retry before removing the pack")
             if not await conn.fetchval("DELETE FROM sticker_packs WHERE pack_id=$1 AND owner_id=$2 RETURNING 1",pid,uid):
                 raise HTTPException(404,"Pack not found")
         return {"removed":True}

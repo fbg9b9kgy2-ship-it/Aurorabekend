@@ -60,6 +60,14 @@ async def pack_bot_call(method, data=None, files=None, missing_ok=False):
     raise HTTPException(502, "Telegram did not confirm the pack; open the bot chat and retry later")
 
 
+async def encode_pack(rows):
+    """Prepare all stickers locally; no Telegram call or publication reservation."""
+    try:
+        return await asyncio.to_thread(lambda:[telegram_sticker(bytes(r["image"])) for r in rows])
+    except (ValueError,OSError):
+        raise HTTPException(422,"Sticker cannot be exported") from None
+
+
 def install(app, get_user, get_db, get_cache, lock_user):
     @app.post("/api/growth/event")
     async def event(body: EventIn, uid=Depends(get_user)):
@@ -143,6 +151,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}",username) or "__" in username:
                 raise HTTPException(503,"Bot username is not compatible with sticker pack names")
             name="aura"+pid.hex[:20]+"_by_"+username
+        pngs=None
         async with get_db().acquire() as conn,conn.transaction():
             await lock_user(conn,uid)
             await ensure_action(conn,uid,"POST",f"/api/packs/{pid}/publish")
@@ -166,30 +175,49 @@ def install(app, get_user, get_db, get_cache, lock_user):
                     return {"name":name,"url":"https://t.me/addstickers/"+name}
                 if reservation["busy"]:
                     raise HTTPException(409,"Pack publication is being checked; retry in 90 seconds")
-                if reservation["fingerprint"]!=fingerprint:
-                    raise HTTPException(409,"Pack changed since publication attempt; create a new pack")
-                await conn.execute("UPDATE pack_publications SET updated_at=now() WHERE pack_id=$1",pid)
+                # Claim the retry before reconciliation; compare image bytes only if
+                # Telegram confirms that the stable name is still absent.
+                lease=await conn.fetchval("UPDATE pack_publications SET updated_at=now() WHERE pack_id=$1 RETURNING updated_at",pid)
             else:
+                # Validate every sticker before allocating a durable publication slot.
+                # User lock/pack row lock keep this snapshot stable while encoding.
+                pngs=await encode_pack(rows)
                 await conn.execute("SELECT pg_advisory_xact_lock(61426,15)")
                 if await conn.fetchval("SELECT count(*) FROM pack_publications")>=100 or await conn.fetchval("SELECT count(*) FROM pack_publications WHERE owner_id=$1",uid)>=6:
                     raise HTTPException(429,"Beta native pack limit reached")
-                await conn.execute("INSERT INTO pack_publications(pack_id,owner_id,name,fingerprint) VALUES($1,$2,$3,$4)",pid,uid,name,fingerprint)
+                lease=await conn.fetchval("INSERT INTO pack_publications(pack_id,owner_id,name,fingerprint) VALUES($1,$2,$3,$4) RETURNING updated_at",pid,uid,name,fingerprint)
         # On uncertain previous result, reconcile the stable name before attempting creation.
         existing=await pack_bot_call("getStickerSet",{"name":name},missing_ok=True) if reservation else None
         if existing is not None:
             if not isinstance(existing,dict) or existing.get("name","").lower()!=name.lower() or not existing.get("stickers"):
                 raise HTTPException(502,"Telegram returned an unexpected pack")
         else:
-            try:
-                pngs=await asyncio.to_thread(lambda:[telegram_sticker(bytes(r["image"])) for r in rows])
-            except (ValueError,OSError):
-                raise HTTPException(422,"Sticker cannot be exported") from None
+            if reservation and reservation["fingerprint"]!=fingerprint:
+                # A previous attempt may have reached Telegram with other bytes. Do
+                # not silently replace that snapshot under the same public name.
+                raise HTTPException(409,"Pack changed since publication attempt; create a new pack")
+            if pngs is None:
+                pngs=await encode_pack(rows)
+            # Re-check current ownership and the exact lease before external creation.
+            async with get_db().acquire() as conn,conn.transaction():
+                await lock_user(conn,uid)
+                await ensure_action(conn,uid,"POST",f"/api/packs/{pid}/publish")
+                if not await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",uid):
+                    raise HTTPException(403,"Account frozen")
+                if not await conn.fetchval("""SELECT 1 FROM pack_publications n JOIN sticker_packs p USING(pack_id)
+                    WHERE n.pack_id=$1 AND n.owner_id=$2 AND p.owner_id=$2 AND n.updated_at=$3 AND n.status='pending'""",pid,uid,lease):
+                    raise HTTPException(409,"Pack publication changed; retry later")
             items=[{"sticker":f"attach://s{i}","format":"static","emoji_list":["✨"]} for i in range(len(pngs))]
             files={f"s{i}":(f"aura-{i}.webp",p,"image/webp") for i,p in enumerate(pngs)}
             ok=await pack_bot_call("createNewStickerSet",{"user_id":str(uid),"name":name,"title":pack["title"],"stickers":json.dumps(items)},files)
             if ok is not True:
                 raise HTTPException(502,"Pack publication not confirmed")
         async with get_db().acquire() as conn,conn.transaction():
-            await conn.execute("UPDATE pack_publications SET status='published',updated_at=now() WHERE pack_id=$1",pid)
-            await record(conn,uid,"pack_published")
+            # A delayed request must never overwrite a newer attempt's state.
+            confirmed=await conn.fetchval("""UPDATE pack_publications SET status='published',updated_at=now()
+                WHERE pack_id=$1 AND owner_id=$2 AND updated_at=$3 AND status='pending' RETURNING 1""",pid,uid,lease)
+            if confirmed:
+                await record(conn,uid,"pack_published")
+            elif not await conn.fetchval("SELECT 1 FROM pack_publications WHERE pack_id=$1 AND owner_id=$2 AND status='published'",pid,uid):
+                raise HTTPException(409,"Telegram may have published the pack; retry for confirmation")
         return {"name":name,"url":"https://t.me/addstickers/"+name}
