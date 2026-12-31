@@ -9,7 +9,7 @@ const testUrl='https://aura-ui.test/';
 async function setup(browser,width,height,guest=false,walletEnabled=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let free=1,photo=1,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
+ let free=1,photo=1,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[];
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
@@ -22,7 +22,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/billing/ai-plans')result={payments_enabled:false,daily_limit:10,products:{
     ai_pack_10:{title:'10 AI',price:49,units:10,days:90,hd:0,kind:'pack',status:'disabled'},
@@ -31,6 +31,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
     sub_vip_monthly:{title:'Aura VIP',price:849,units:60,days:30,hd:45,kind:'vip',status:'disabled'}}};
   else if(url.pathname==='/api/test-wallet')result=wallet;
   else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,99);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=99;wallet.receipts.push({title:'Покупка стикера',amount:99,balance:wallet.balance,created_at:1767000000,split:{platform_cents:2970,author_cents:5940,referral_cents:0,reserve_cents:990}});result=wallet;}
+  else if(url.pathname==='/api/admin/users')result={items:[{telegram_id:34567,username:'beta_tester',open_reports:0,protected:false,is_frozen:false}]};
+  else if(url.pathname==='/api/admin/testers/34567'){if(route.request().method()==='POST')betaActive=route.request().postDataJSON().action==='grant';result={active:betaActive,expires_at:betaActive?1799000000:0,initial_balance:3000,max_active:10};}
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
@@ -105,7 +107,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('[data-preset="space"]').click();await page.locator('#toggleStyles').click();
   await page.locator('#prompt').fill('Кот на Луне');await page.locator('[data-preset="cute_pet"]').click();
   assert.equal(await page.locator('#prompt').inputValue(),'Кот на Луне','prompt should survive style change');
-  await page.locator('#promptDetails').click();assert((await page.locator('#prompt').inputValue()).startsWith('Кот на Луне.'));assert((await page.locator('#prompt').inputValue()).includes('чёткий контур'));await page.locator('#prompt').fill('Кот на Луне');
+  const beforeBuilder=postCalls.length;
+  await page.locator('#promptDetails').click();await page.locator('#vScene').fill('чёткий контур');await page.locator('#vLight').selectOption('Неоновый');await page.locator('#vAvoid').fill('буквы');
+  assert(await noOverflow(),'Prompt builder overflow');
+  await page.locator('#vPromptUse').click();assert((await page.locator('#prompt').inputValue()).startsWith('Кот на Луне'));assert((await page.locator('#prompt').inputValue()).includes('чёткий контур'));assert((await page.locator('#prompt').inputValue()).includes('Неоновый'));assert.equal(postCalls.length,beforeBuilder);
+  await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),1);await page.locator('#closeModal').click();
+  await page.locator('#prompt').fill('Кот на Луне');
   if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
   await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
@@ -173,6 +180,25 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('[data-pack-add]').click();await page.locator('#packPanel').getByText('2 PNG',{exact:true}).waitFor();
   assert(postCalls.includes('/api/packs/'+pid+'/add'));assert(!postCalls.includes('/api/studio/edit'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS quick pack, existing collection, photo-first workflow');await ctx.close();
+ }
+
+ // VIBE Lab stays local and beta enrollment is admin-only.
+ {
+  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
+  await page.locator('[data-tab="raids"]').click();await page.locator('#vibeLab').click();
+  const before=postCalls.length;
+  await page.locator('[data-lab-like="0"]').click();assert((await page.locator('[data-lab-like="0"]').textContent()).includes('отмечен'));
+  await page.locator('#labComment0').fill('<img src=x onerror=alert(1)>');await page.locator('[data-lab-comment="0"]').click();assert(await page.getByText('<img src=x onerror=alert(1)>',{exact:true}).isVisible());
+  await page.locator('[data-lab-tab="resale"]').click();assert((await page.locator('#labResult').textContent()).includes('+0.25'));
+  await page.locator('#labPrice').fill('20');assert((await page.locator('#labResult').textContent()).includes('-14.00'));
+  await page.locator('[data-lab-tab="duel"]').click();await page.locator('[data-lab-kind="crew"]').click();await page.locator('#labTeam').fill('Neon Crew');await page.locator('[data-lab-duel="0"]').click();await page.locator('#labEnter').click();assert(await page.locator('#labCreate').isVisible());
+  await page.locator('#labCreate').click();assert((await page.locator('#prompt').inputValue()).includes('Город будущего'));assert.equal(postCalls.length,before);
+  await page.locator('[data-tab="profile"]').click();await page.locator('#betaGuide').click();await page.locator('#betaFeedback').click();assert((await page.locator('#reportMessage').inputValue()).includes('Шаги:'));await page.locator('#closeModal').click();
+  await page.locator('#adminOpen').click();await page.locator('#adminUsers').click();await page.locator('[data-beta="34567"]').click();await page.locator('#betaApply').waitFor();
+  page.once('dialog',d=>d.accept());await page.locator('#betaApply').click();await page.getByText('Отозвать доступ',{exact:true}).waitFor();assert(postCalls.includes('/api/admin/testers/34567'));
+  page.once('dialog',d=>d.accept());await page.locator('#betaApply').click();await page.getByText('Предоставить тестовый доступ',{exact:true}).waitFor();
+  assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));assert(!postCalls.includes('/api/billing/create-invoice'));
+  console.log('PASS VIBE lab isolation, safe comments, beta grants and feedback');await ctx.close();
  }
  // The test-only account can select a high-price tier without creating an invoice.
  {

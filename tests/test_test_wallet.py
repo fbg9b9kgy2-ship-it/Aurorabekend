@@ -68,3 +68,72 @@ def test_staging_wallet_http(sandbox):
         assert c.post("/api/billing/create-invoice",json={"product_code":"bundle_5_hd"},headers=a).status_code>=400
         assert c.get("/api/me",headers=a).json()["user"]["clean_credits"]==p["user"]["clean_credits"]
         assert c.get("/api/test-wallet",headers=a).json()["hd"]==5
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires integration services")
+def test_independent_beta_testers(sandbox,monkeypatch):
+    from app.test_wallet import BETA_ACTIVE, BETA_ALL
+    from concurrent.futures import ThreadPoolExecutor
+    admin_id=sandbox+10
+    monkeypatch.setattr(main.settings,"aura_admin_ids",str(admin_id))
+    monkeypatch.setattr(main.settings,"ai_sales_enabled",False)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            d=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert d.status_code==200,d.text
+            return {"Authorization":"Bearer "+d.json()["access_token"]}
+        admin=auth(admin_id)
+        a=auth(sandbox+11); b=auth(sandbox+12)
+        target=sandbox+11
+        path=f"/api/admin/testers/{target}"
+        def change(h,action="grant"):
+            return c.post(path,headers=h,json={"action":action})
+        assert c.get(path,headers=a).status_code==403
+        assert change(a).status_code==403
+        assert c.get("/api/test-wallet",headers=a).status_code==404
+        assert c.get("/api/me",headers=admin).json()["features"]["beta_management"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            grants=list(pool.map(lambda _:change(admin),range(2)))
+        assert all(x.status_code==200 for x in grants)
+        assert grants[0].json()["expires_at"]==grants[1].json()["expires_at"]
+        assert c.get("/api/me",headers=a).json()["features"]["test_wallet"]
+        assert c.get("/api/test-wallet",headers=b).status_code==404
+        # A deployed database may retain old catalog rows. The server is the canonical pricing source.
+        async def prices(pass_price,sticker_price):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE products SET price_xtr=$1 WHERE product_code='creator_pass_7d'",pass_price)
+                await conn.execute("UPDATE products SET price_xtr=$1 WHERE product_code='market_sticker_49'",sticker_price)
+        c.portal.call(prices,99,49)
+        try:
+            for code,price in (("creator_pass_7d",49),("market_sticker_49",29)):
+                x=c.post("/api/test-wallet/purchase",headers=a,json={"product_code":code,"request_id":str(uuid4()),"expected_price_xtr":price})
+                assert x.status_code==200,x.text
+            assert x.json()["balance"]==2922
+        finally:
+            c.portal.call(prices,49,29)
+        assert c.post("/api/billing/create-invoice",headers=a,json={"product_code":"bundle_5_hd"}).status_code==503
+        assert not c.get("/api/me",headers=a).json()["user"]["is_admin"]
+        assert change(admin,"revoke").status_code==200
+        assert c.get("/api/test-wallet",headers=a).status_code==404
+        assert change(admin).status_code==200
+        assert c.get("/api/test-wallet",headers=a).json()["balance"]==2922
+        # Expiry, staging gate and global cap are independent of the permanent wallet.
+        async def expire():
+            await main.cache.zadd(BETA_ACTIVE,{str(target):1})
+        c.portal.call(expire)
+        assert c.get("/api/test-wallet",headers=a).status_code==404
+        assert change(admin).status_code==200
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","production")
+        assert c.get("/api/test-wallet",headers=a).status_code==404
+        assert change(admin).status_code==404
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+        monkeypatch.setattr(main.settings,"ai_sales_enabled",True)
+        assert c.get("/api/test-wallet",headers=a).status_code==404
+        monkeypatch.setattr(main.settings,"ai_sales_enabled",False)
+        async def fill():
+            now,_=await main.cache.time()
+            await main.cache.zadd(BETA_ACTIVE,{str(99000+i):now+60 for i in range(10)})
+        c.portal.call(fill)
+        assert c.post(f"/api/admin/testers/{sandbox+12}",headers=admin,json={"action":"grant"}).status_code==429
+        async def cleanup():
+            await main.cache.delete(BETA_ACTIVE,BETA_ALL)
+        c.portal.call(cleanup)

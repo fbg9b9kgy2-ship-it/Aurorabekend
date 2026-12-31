@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Aura — AI Sticker Studio</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>AURA VIBE — Creative Studio</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
     :root {
       --bg: #0c0f16;
@@ -363,7 +363,24 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 
 @media(max-width:350px){.topbar .brand{gap:5px;min-width:0}.topbar .logo{width:29px;height:29px;font-size:17px;flex:none}.topbar .brand-title{font-size:18px}.topbar .brand-sub{font-size:9px;white-space:nowrap}.topbar>.row-gap{gap:4px;align-items:center}.topbar #topTheme,.topbar #topSupport{width:34px;min-width:34px;height:40px;min-height:40px;padding:4px}.topbar .star-pill{font-size:10px;padding:6px;white-space:nowrap}}
 .ai-quick-balance{display:flex;flex-wrap:wrap;gap:6px 12px;padding:9px 10px;background:var(--surface-2,var(--card));border:1px solid var(--border);border-radius:12px;font-size:12px;color:var(--muted)}.ai-quick-balance b{color:var(--text)}.ai-plan .btn{min-height:44px}.ai-plan button:disabled{opacity:.7}.ai-plan .row-between{align-items:center}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.17</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+
+/* v2.18 / VIBE — original interface, existing real services and light accessibility preserved. */
+:root{--bg:#f6f4fa;--surface:#fff;--surface-raised:#f3eff8;--card:#fff;--border:#e1dae8;--text:#241c32;--muted:#695f77;--accent:#6940b0;--accent2:#57329a;--accent-soft:#efe5fa;--accent-ink:#5c389e;--input-bg:#fbf8ff;--tile:#f4edf9;--surface-hover:#ebe2f4;--nav-bg:rgba(255,255,255,.97)}
+:root[data-theme=dark]{--bg:#171421;--surface:#251f33;--surface-raised:#30283f;--card:#251f33;--border:#463a56;--text:#faf8ff;--muted:#c3b9d0;--accent:#d9fa78;--accent2:#b4d95c;--on-accent:#171421;--accent-soft:#3d4830;--accent-ink:#e3fcaa;--input-bg:#211b2e;--tile:#342940;--surface-hover:#3b304b;--nav-bg:rgba(32,26,46,.97);--disabled-bg:#3e374e;--disabled-ink:#b7aec4}
+.vibe-word{font-size:11px;letter-spacing:.05em;font-weight:850;color:var(--accent)}
+.vibe-quick{display:grid;gap:7px;border:1px solid var(--border);background:var(--surface-raised);border-radius:14px;padding:11px 12px;margin-top:4px}
+.vibe-quick .muted{font-size:12px;line-height:1.35}
+.vibe-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
+.vibe-form textarea,.vibe-form input,.vibe-form select{min-width:0;width:100%;font-size:15px}
+.vibe-form .grid2{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;text-align:left}
+.vibe-form .grid2 label{min-width:0}
+.vibe-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.vibe-tabs button{flex:none;min-height:40px}
+.vibe-bot{display:grid;align-items:center;grid-template-columns:72px minmax(0,1fr);gap:10px}
+.vibe-bot-art{height:72px;border-radius:15px;font-size:37px;display:grid;place-items:center;background:linear-gradient(145deg,#6940b0,#e99bc4)}
+.vibe-lab-card{display:grid;gap:9px}.vibe-lab-card p{margin:0}.vibe-lab-card .row-gap{flex-wrap:wrap}
+.vibe-history{display:grid;gap:5px;max-height:190px;overflow:auto}.vibe-history button{text-align:left;overflow-wrap:anywhere}
+
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.18</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -371,7 +388,7 @@ const tg = window.Telegram?.WebApp;
 const themeKey='aura-theme-v216';
 let theme='light';
 try{const t=localStorage.getItem(themeKey);if(t==='dark'||t==='light')theme=t;}catch{}
-function applyTheme(value){theme=value==='dark'?'dark':'light';document.documentElement.dataset.theme=theme;try{localStorage.setItem(themeKey,theme);}catch{}try{tg?.setHeaderColor?.(theme==='dark'?'#191b2a':'#ffffff');tg?.setBackgroundColor?.(theme==='dark'?'#141522':'#f4f3f8');}catch{}}
+function applyTheme(value){theme=value==='dark'?'dark':'light';document.documentElement.dataset.theme=theme;try{localStorage.setItem(themeKey,theme);}catch{}try{tg?.setHeaderColor?.(theme==='dark'?'#201a2e':'#ffffff');tg?.setBackgroundColor?.(theme==='dark'?'#171421':'#f6f4fa');}catch{}}
 applyTheme(theme);
 const accountScope=String(tg?.initDataUnsafe?.user?.id||'guest');
 const sessionKey='aura_session:'+accountScope,orderKey='aura_order:'+accountScope;
@@ -685,7 +702,7 @@ function openEditor(initialId=null,template=null,photoFirst=false){
     '<section id="drawAiPanel" class="editor-pane" data-editor-pane="ai" hidden><div class="row-between"><strong>AI-редактор фото</strong><span id="photoQuotaLabel" class="muted">Фото: —/1</span></div>'+
     '<div class="tools" id="aiModes">'+[['enhance','✨ Улучшить'],['sticker','🎨 В стикер'],['cartoon','😎 Мультфильм'],['background','◻ Простой фон'],['custom','✍️ Изменить']].map(([id,label])=>'<button type="button" class="btn btn-ghost tool-button '+(id==='enhance'?'selected':'')+'" data-ai-mode="'+id+'">'+label+'</button>').join('')+'</div>'+
     '<p id="aiModeHint" class="field-note">Улучшает свет, цвет и детали. AI может немного изменить изображение.</p>'+
-    '<textarea id="drawAiPrompt" rows="2" maxlength="300" placeholder="Дополнительно: например, ярче цвета"></textarea>'+
+    '<textarea id="drawAiPrompt" rows="3" maxlength="1000" placeholder="Дополнительно: например, ярче цвета"></textarea>'+
     '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px"><input id="drawAiConsent" type="checkbox">Разрешаю отправить текущее фото или рисунок в Cloudflare AI для обработки. Загружаю только изображения, на которые имею права.</label>'+
     '<div id="drawAiStatus" class="field-note" role="status" aria-live="polite"></div><div id="drawAiError" class="field-note" role="alert" hidden></div><button id="drawAiRefresh" class="btn btn-ghost btn-sm">↻ Обновить лимит</button>'+
     '<button id="drawAiRun" class="btn btn-primary">Обработать фото</button>'+
@@ -998,6 +1015,36 @@ async function openAiPlans(){
   panel.querySelectorAll('[data-ai-buy]').forEach(b=>b.onclick=()=>{const code=b.dataset.aiBuy,p=products[code];if(open&&p.status==='available')offer(code,p.title,p.price);});
 }
 const promptIdeas=[['Реакция','Смешная реакция удивления с большими глазами'],['Кот','Милый кот с сердечком и выразительными глазами'],['Спасибо','Улыбающийся персонаж с сердцем, выражающий благодарность'],['Мем','Забавный персонаж с очень удивлённым выражением лица']];
+
+const promptHistoryKey='aura:vibe:prompts:'+accountScope;
+function savedPrompts(){
+  try{const x=JSON.parse(localStorage.getItem(promptHistoryKey)||'[]');return Array.isArray(x)?x.filter(v=>typeof v==='string'&&v.length<=1000).slice(0,10):[];}catch{return [];}
+}
+function rememberPrompt(value){try{localStorage.setItem(promptHistoryKey,JSON.stringify([value,...savedPrompts().filter(v=>v!==value)].slice(0,10)));}catch{}}
+function openVibeModels(){
+  sheet('AI-модели','<section class="card form-stack"><strong>FLUX · текст</strong><div class="muted">'+(state.features.generation?'Доступен через Cloudflare, в пределах квоты.':'Сейчас выключен или не настроен.')+'</div><strong>FLUX · фото</strong><div class="muted">'+(state.features.photo_edit?'Доступна обработка фото в редакторе.':'Сейчас недоступен.')+'</div><button id="modelPhoto" class="btn btn-ghost">Открыть редактор фото</button></section><section class="card form-stack"><strong>Nano Banana · GPT Image · Stable Diffusion</strong><div class="muted">Пока не подключены. Платных вызовов и имитации результата нет.</div></section>');
+  button('modelPhoto',()=>openEditor(null,null,true));
+}
+function openPromptBuilder(){
+  const previous=savedPrompts();
+  sheet('Конструктор задания','<section class="card form-stack vibe-form"><label for="vPrompt">Основная идея<textarea id="vPrompt" rows="4" maxlength="1000" class="field" placeholder="Кто или что на изображении?">'+h(state.prompt)+'</textarea></label><div class="grid2"><label>Тип<select id="vKind" class="field"><option>Стикер</option><option>Мем-иллюстрация</option><option>Аватар</option><option>Квадратный арт</option></select></label><label>Свет<select id="vLight" class="field"><option value="">Авто</option><option>Мягкий</option><option>Неоновый</option><option>Дневной</option><option>Кинематографичный</option></select></label></div><label>Стиль<select id="vStyle" class="field"><option value="">Текущий стиль</option><option>Фотореализм</option><option>Аниме</option><option>3D</option><option>Комикс</option><option>Пиксель-арт</option><option>Акварель</option></select></label><label>Фон и композиция<input id="vScene" class="field" maxlength="230" placeholder="Например, звёзды, акцент на лице"></label><label>Цвета и настроение<input id="vColors" class="field" maxlength="160" placeholder="Пастель, радость, контраст"></label><label>Что исключить<input id="vAvoid" class="field" maxlength="160" placeholder="Текст, лишние предметы"></label><div class="muted">Формат результата: квадрат 512×512. Поля добавляются к реальному запросу. Лимит 1000 символов, без обрезки.</div><div id="vPromptPreview" class="muted"></div><button id="vPromptUse" class="btn btn-primary">Применить и сохранить версию</button><button id="vPromptPhoto" class="btn btn-ghost">Работа по фото-референсу</button></section>'+
+    (previous.length?'<section class="card form-stack"><strong>История заданий на этом устройстве</strong><div class="vibe-history">'+previous.map((v,i)=>'<button class="btn btn-ghost" data-vprompt-restore="'+i+'">'+h(v.slice(0,95))+(v.length>95?'…':'')+'</button>').join('')+'</div><button id="vPromptClear" class="btn btn-ghost">Очистить историю</button></section>':''));
+  function composed(){
+    const base=$('vPrompt').value.trim(),bits=[];
+    if($('vKind').value!=='Стикер')bits.push('Тип: '+$('vKind').value);
+    for(const [id,label] of [['vStyle','Стиль'],['vLight','Свет'],['vScene','Фон и композиция'],['vColors','Цвет и настроение'],['vAvoid','Избегать']]){
+      const v=$(id).value.trim();if(v)bits.push(label+': '+v);
+    }
+    return base+(base&&bits.length?' · ':'')+bits.join(' · ');
+  }
+  function check(){const v=composed();$('vPromptPreview').textContent=v.length+' / 1000 символов'+(v.length>1000?' — сократите описание':'');$('vPromptUse').disabled=!$('vPrompt').value.trim()||v.length>1000;}
+  ['vPrompt','vKind','vLight','vStyle','vScene','vColors','vAvoid'].forEach(id=>$(id).oninput=check);
+  check();
+  button('vPromptUse',()=>{const v=composed();if(!$('vPrompt').value.trim()||v.length>1000)return;state.prompt=v;rememberPrompt(v);closeModal();if(state.tab!=='studio')navigate('studio');else render();$('textStudio')?.scrollIntoView({block:'start'});notice('Задание готово к генерации');});
+  button('vPromptPhoto',()=>openEditor(null,null,true));
+  button('vPromptClear',()=>{try{localStorage.removeItem(promptHistoryKey);}catch{}openPromptBuilder();});
+  document.querySelectorAll('[data-vprompt-restore]').forEach(b=>b.onclick=()=>{$('vPrompt').value=previous[Number(b.dataset.vpromptRestore)]||'';check();});
+}
 function galleryThumb(x,studio=false){
   return '<button class="thumb '+(!studio&&x.asset_id===state.active?'active':'')+'" '+(studio?'data-recent-asset':'data-asset')+'="'+h(x.asset_id)+'" '+(!studio?'aria-pressed="'+(x.asset_id===state.active)+'"':'')+'><div class="thumb-art" data-thumb-img="'+h(x.asset_id)+'">…</div><div class="thumb-lbl">'+h((x.prompt||'Стикер').slice(0,25))+'</div></button>';
 }
@@ -1006,11 +1053,12 @@ function studio(){
   const available=state.features.generation&&!!quotaSource('text'),source=quotaSource('text');
   const shown=state.stylesExpanded?presets:[...presets.slice(0,6),...presets.slice(6).filter(p=>p[0]===state.preset)];
   const reason=!state.token?'Для генерации откройте Aura в Telegram.':state.user?.is_frozen?'Аккаунт ограничен.':quotaHint('text');
-  return pageHeading('Создать стикер','Выберите, с чего начать.',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
-    '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>Правки без AI</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
+  return pageHeading('Создай свой вайб','Стикеры, мемы, аватары и фото.',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
+    '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>Правки без AI</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Мемы и шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
     '<section class="card create-card" id="textStudio"><div class="create-top"><span class="feature-mark" aria-hidden="true">✦</span><div><div class="title-md">Из текста</div><div class="muted">'+(source==='paid'?'1 AI-кредит':source==='free'?'Бесплатная попытка':'AI-генерация')+'</div></div>'+(state.user?'<button id="aiPlans" class="btn btn-sm btn-ghost" style="margin-left:auto">Квоты и цены</button>':'')+'</div>'+
     (state.user?'<div class="ai-quick-balance"><span>Текст бесплатно: <b>'+h(state.user.free_quota_left??0)+'</b></span><span>Фото: <b>'+h(state.user.photo_quota_left??0)+'</b></span><span>AI-кредиты: <b>'+h(state.user.ai_credits_left??0)+'</b></span></div>':'')+
-    '<label class="prompt-label" for="prompt"><strong>Что нарисовать?</strong><span id="promptCount">'+state.prompt.length+'/300</span></label><textarea id="prompt" rows="2" maxlength="300" placeholder="Например, смешной кот в космосе">'+h(state.prompt)+'</textarea><div class="prompt-tools" aria-label="Идеи для стикера">'+promptIdeas.map(([label,idea],i)=>'<button type="button" data-prompt-idea="'+i+'">'+h(label)+'</button>').join('')+'<button id="promptDetails" class="text-btn" type="button">+ Детали</button></div>'+
+    '<label class="prompt-label" for="prompt"><strong>Что нарисовать?</strong><span id="promptCount">'+state.prompt.length+'/1000</span></label><textarea id="prompt" rows="3" maxlength="1000" placeholder="Например, смешной кот в космосе">'+h(state.prompt)+'</textarea><div class="prompt-tools" aria-label="Идеи для стикера">'+promptIdeas.map(([label,idea],i)=>'<button type="button" data-prompt-idea="'+i+'">'+h(label)+'</button>').join('')+'<button id="promptDetails" class="text-btn" type="button">Конструктор запроса</button></div>'+
+    '<div class="vibe-quick"><div class="row-between"><strong>Движок AI</strong><button id="vibeModels" class="text-btn">Модели →</button></div><div class="muted">'+(state.features.generation?'FLUX · реальная генерация':'FLUX · генерация временно недоступна')+' · формат стикера 512×512</div></div>'+
     '<div class="style-pick"><strong>Стиль</strong><button id="toggleStyles" class="text-btn" aria-expanded="'+state.stylesExpanded+'">'+(state.stylesExpanded?'Свернуть':'Все '+presets.length+' →')+'</button></div>'+
     (state.stylesExpanded?'<input id="styleSearch" class="field preset-search" placeholder="Найти стиль" maxlength="50" value="'+h(state.styleQuery)+'">':'')+
     '<div class="presets '+(state.stylesExpanded?'expanded':'')+'">'+shown.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" aria-pressed="'+(p[0]===state.preset)+'" data-preset="'+p[0]+'" '+(state.stylesExpanded&&state.styleQuery&&!p[2].toLowerCase().includes(state.styleQuery.toLowerCase())?'hidden':'')+'><span class="preset-emoji" aria-hidden="true">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
@@ -1198,10 +1246,12 @@ async function adminPanel(view='reports',q='',status='open',offset=0){
         (d.items.length?d.items.map(x=>'<div class="card admin-card"><div class="row-between"><strong>'+h(x.username?'@'+x.username:'Пользователь')+'</strong><span class="muted">'+h(restrictLabels[x.mode||'none'])+'</span></div><div class="muted">ID: '+h(x.telegram_id)+' · Жалоб: '+x.open_reports+(x.is_frozen?' · Финансовая заморозка':'')+'</div>'+
           (x.mode?'<div>'+h(x.reason)+'</div><div class="muted">До: '+h(dateLabel(x.expires_at))+'</div>':'')+
           (x.protected?'<span class="admin-badge">Защищённый администратор</span>':'<button class="btn btn-ghost" data-restrict="'+h(x.telegram_id)+'">Управлять ограничением</button>')+
+          (state.features.beta_management&&!x.protected?'<button class="btn btn-ghost" data-beta="'+h(x.telegram_id)+'">Доступ тестировщика</button>':'')+
           '<button class="btn btn-ghost" data-audit="'+h(x.telegram_id)+'">История ограничений</button></div>').join(''):'<div class="muted">Пользователи не найдены.</div>');
       button('adminFind',()=>adminPanel('users',$('adminUserSearch').value));$('adminUserSearch').onkeydown=e=>{if(e.key==='Enter')$('adminFind').click();};
       panel.querySelectorAll('[data-restrict]').forEach(b=>b.onclick=()=>adminRestrict(b.dataset.restrict));
       panel.querySelectorAll('[data-audit]').forEach(b=>b.onclick=()=>adminAudit(b.dataset.audit));
+      panel.querySelectorAll('[data-beta]').forEach(b=>b.onclick=()=>adminTester(b.dataset.beta));
       return;
     }
     const d=await api('/api/admin/reports?'+new URLSearchParams({status,offset:String(offset)}));if(!panel.isConnected)return;
@@ -1218,6 +1268,23 @@ async function adminPanel(view='reports',q='',status='open',offset=0){
     panel.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{const card=b.closest('.card'),resolution=card.querySelector('textarea').value.trim();if(b.dataset.decision!=='reviewing'&&resolution.length<3)return notice('Укажите решение (не менее 3 символов)');const buttons=card.querySelectorAll('[data-decision]');buttons.forEach(x=>x.disabled=true);try{await api('/api/admin/reports/'+b.dataset.id+'/decision',{status:b.dataset.decision,resolution});notice('Решение сохранено');adminPanel('reports','',status,offset);}catch(e){notice(e.message);buttons.forEach(x=>x.disabled=false);}});
     loadMarketImages(panel,true);
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
+async function adminTester(target){
+  if(!state.features.beta_management)return notice('Тестовый доступ закрыт');
+  sheet('Независимый тестировщик','<div id="betaStatus" class="card form-stack">Проверяем доступ…</div><button id="betaBack" class="btn btn-ghost">Назад к пользователям</button>');
+  button('betaBack',()=>adminPanel('users',String(target)));
+  const p=$('betaStatus');
+  try{
+    const d=await api('/api/admin/testers/'+encodeURIComponent(target));
+    if(!p.isConnected)return;
+    p.innerHTML='<strong>ID '+h(target)+'</strong><div>'+ (d.active?'Доступ активен до '+h(dateLabel(new Date(d.expires_at*1000).toISOString())):'Тестовый доступ не назначен')+'</div><div class="muted">До 10 независимых тестировщиков одновременно. Доступ на 7 дней, 3 000 T★ при первом подключении. Только симуляция: без переводов, реальных Stars, прав администратора и дополнительных AI-вызовов.</div><button id="betaApply" class="btn '+(d.active?'btn-ghost':'btn-primary')+'">'+(d.active?'Отозвать доступ':'Предоставить тестовый доступ')+'</button>';
+    button('betaApply',async()=>{const b=$('betaApply');if(!confirm((d.active?'Отозвать':'Предоставить')+' тестовый доступ для ID '+target+'?'))return;b.disabled=true;try{await api('/api/admin/testers/'+encodeURIComponent(target),{action:d.active?'revoke':'grant'});notice(d.active?'Доступ отозван':'Доступ назначен на 7 дней');adminTester(target);}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
+  }catch(e){if(p.isConnected)p.textContent=e.message;}
+}
+function openBetaGuide(){
+  sheet('Бета-тест Aura','<section class="card form-stack"><strong>Что проверить</strong><div>1. Откройте студию, создайте рисунок и сохраните его. Проверьте галерею и экспорт.</div><div>2. Откройте магазин, поиск и карточку стикера. Если вы подключены к тестовому кошельку — проверьте покупку T★, VIP и пакеты AI.</div><div>3. Проверьте кабинет автора, модерацию и сообщения об ошибках.</div><div>4. Проверьте интерфейс при слабом интернете и повторном открытии.</div><div class="muted">Не используйте реальные платежи, чужие аккаунты или чужие данные. AI ограничен общим тестовым бюджетом. Не отправляйте пароли и токены.</div></section><button id="betaFeedback" class="btn btn-primary">Сообщить о проблеме</button><button id="betaHistory" class="btn btn-ghost">История обращений</button>');
+  button('betaFeedback',()=>{reportForm(null,'other');const m=$('reportMessage');if(m)m.value='Бета-тест Aura v2.18: \nРаздел: \nШаги: \nОжидание: \nРезультат: \nУстройство: ';});
+  button('betaHistory',reportCenter);
 }
 async function adminRestrict(target,reportId=null){
   modal('<div class="row-between"><div class="title-md">Ограничение аккаунта</div><button id="closeModal" class="btn btn-ghost">✕</button></div><div class="card form-stack"><strong>Telegram ID: '+h(target)+'</strong><div id="restrictionCurrent" class="muted">Загрузка…</div><label>Действие</label><select class="field" id="banMode"><option value="partial">Частичный бан</option><option value="full">Полный бан</option><option value="none">Снять ограничение</option></select><label>Срок</label><select class="field" id="banHours"><option value="24">24 часа</option><option value="168">7 дней</option><option value="720">30 дней</option><option value="0">Бессрочно</option></select><textarea class="field" id="banReason" maxlength="500" rows="3" placeholder="Причина (видна пользователю)"></textarea><div class="muted">Частичный — личная студия остаётся. Полный — только профиль, обжалование, поддержка и финансовый реестр. Деньги и рисунки не удаляются.</div><button id="banApply" class="btn btn-gold">Применить</button></div><button id="adminBack" class="btn btn-ghost">Назад к пользователям</button>');
@@ -1242,10 +1309,44 @@ function profile(){
     (state.features.test_wallet?'<section class="card menu-card">'+menuLink('testWalletProfile','Тестовый кошелёк · '+(state.features.test_wallet_balance??'—')+' T★','Только тестовые операции, без списания Stars')+'</section>':'')+
     '<section class="card menu-card"><h2 class="section-title">Творчество</h2>'+menuLink('goGallery','Галерея','Все ваши работы')+menuLink('myPacks','Наборы стикеров','Коллекции и экспорт')+menuLink('openCharacter','Aura Character','Коллекции эмоций')+menuLink('creatorMarket','Кабинет автора','Публикации и финансовый реестр')+menuLink('creatorAnalytics','Статистика и приглашения','Просмотры, подписчики и рефералы')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Сообщество</h2>'+menuLink('myActivity','Задания и достижения')+(state.token?menuLink('inviteAura','Пригласить друга','Поделиться ссылкой на Aura в Telegram'):'')+menuLink('brandCabinet','Для брендов','Заявки на сотрудничество')+'</section>'+
-    '<section class="card form-stack"><h2 class="section-title">Оформление</h2><div class="theme-options"><button id="themeLight" class="btn btn-ghost" aria-pressed="'+(theme==='light')+'">Светлое</button><button id="themeDark" class="btn btn-ghost" aria-pressed="'+(theme==='dark')+'">Тёмное</button></div></section><section class="card menu-card"><h2 class="section-title">Помощь</h2>'+menuLink('myReportsBtn','Жалобы и обращения')+menuLink('support','Поддержка')+(state.user?.is_admin?menuLink('adminOpen','Администрирование','Жалобы, модерация и ограничения')+menuLink('adminGrowth','Рост и удержание','Активация, возврат, распространение'):'')+'</section>';
+    '<section class="card form-stack"><h2 class="section-title">Оформление</h2><div class="theme-options"><button id="themeLight" class="btn btn-ghost" aria-pressed="'+(theme==='light')+'">Светлое</button><button id="themeDark" class="btn btn-ghost" aria-pressed="'+(theme==='dark')+'">Тёмное</button></div></section><section class="card menu-card"><h2 class="section-title">Помощь</h2>'+menuLink('myReportsBtn','Жалобы и обращения')+menuLink('support','Поддержка')+(state.features.beta_testing?menuLink('betaGuide','Бета-тест и обратная связь','Чек-лист и сообщение об ошибке'):'')+(state.user?.is_admin?menuLink('adminOpen','Администрирование','Жалобы, модерация и ограничения')+menuLink('adminGrowth','Рост и удержание','Активация, возврат, распространение'):'')+'</section>';
+}
+
+const labBots=[['Luna.exe','🌙','Лунный город'],['PixelFox','🦊','Неоновый лис'],['Nova Crew','🪐','Другой мир'],['GhostLab','👻','Призрак будущего']];
+const lab={likes:new Set(),follows:new Set(),comments:{},requests:[],duel:null,kind:'solo',team:'',joined:false};
+function openVibeLab(tab='feed'){
+  const tabs=[['feed','Лента'],['duel','Дуэли'],['orders','Заказы'],['resale','Перепродажа']];
+  let body='<section class="card vibe-lab-card"><strong>VIBE Lab · демонстрация</strong><p class="muted">Синтетические персонажи и локальные сценарии. Нет настоящих пользователей, рейтинга, выплат, обмена лицензий или платных AI-вызовов.</p></section><div class="vibe-tabs">'+tabs.map(([k,v])=>'<button class="btn '+(tab===k?'btn-primary':'btn-ghost')+'" data-lab-tab="'+k+'">'+v+'</button>').join('')+'</div>';
+  if(tab==='feed'){
+    body+=labBots.map((b,i)=>'<section class="card vibe-lab-card"><div class="vibe-bot"><div class="vibe-bot-art">'+b[1]+'</div><div><strong>'+h(b[0])+' · BOT</strong><div class="muted">'+h(b[2])+'</div></div></div><div class="row-gap"><button class="btn btn-ghost flex1" data-lab-like="'+i+'">'+(lab.likes.has(i)?'♥ Лайк отмечен':'♡ Лайк')+'</button><button class="btn btn-ghost flex1" data-lab-follow="'+i+'">'+(lab.follows.has(i)?'Подписан':'Подписаться')+'</button></div>'+(lab.comments[i]?'<div>'+h(lab.comments[i])+'</div>':'')+'<div class="row-gap"><input class="field flex1" id="labComment'+i+'" maxlength="160" placeholder="Тестовый комментарий"><button class="btn btn-ghost" data-lab-comment="'+i+'">Добавить</button></div></section>').join('');
+    body+='<button id="labRealMarket" class="btn btn-primary">Настоящие работы в магазине →</button>';
+  }else if(tab==='duel'){
+    body+='<section class="card vibe-lab-card"><strong>Тема: город будущего</strong><div class="row-gap"><button class="btn '+(lab.kind==='solo'?'btn-primary':'btn-ghost')+' flex1" data-lab-kind="solo">Соло</button><button class="btn '+(lab.kind==='crew'?'btn-primary':'btn-ghost')+' flex1" data-lab-kind="crew">Команда</button></div>'+(lab.kind==='crew'?'<input id="labTeam" class="field" maxlength="24" placeholder="Название тестовой команды" value="'+h(lab.team)+'">':'')+labBots.map((b,i)=>'<button class="btn '+(lab.duel===i?'btn-primary':'btn-ghost')+'" data-lab-duel="'+i+'">'+b[1]+' '+h(b[0])+' · BOT</button>').join('')+'<button id="labEnter" class="btn btn-primary" '+(lab.duel===null?'disabled':'')+'>'+(lab.joined?'Участие смоделировано ✓':'Старт тестового батла')+'</button>'+(lab.joined?'<button id="labCreate" class="btn btn-ghost">Перенести тему в студию</button>':'')+'<p class="muted">Без ставки и призового фонда. Реальные гильдии и конкурсы находятся в клубе.</p></section><button id="labRealContest" class="btn btn-ghost">Реальные конкурсы →</button>';
+  }else if(tab==='orders'){
+    body+='<section class="card vibe-lab-card"><strong>Пример заказа</strong><div>BOT Luna: аватар в стиле неон</div><div>BOT Nova: набор реакций</div><textarea id="labOrder" class="field" rows="3" maxlength="300" placeholder="Описание тестового заказа"></textarea><button id="labOrderAdd" class="btn btn-primary">Сохранить черновик</button>'+lab.requests.map(x=>'<div class="muted">'+h(x)+'</div>').join('')+'<p class="muted">Черновики остаются в этом окне. Нет исполнителя, сделки, оплаты или обещания дохода.</p></section><button id="labBrand" class="btn btn-ghost">Реальная заявка для бренда →</button>';
+  }else{
+    body+='<section class="card vibe-lab-card"><strong>Калькулятор будущей перепродажи</strong><p class="muted">Только гипотеза для оценки экономики. Перепродажа не активирована. Внутренний кошелёк и финансовый реестр не меняются.</p><label for="labCost">Цена покупки, условные Stars</label><input id="labCost" class="field" type="number" inputmode="numeric" min="1" max="9999" value="29"><label for="labPrice">Гипотетическая цена продажи</label><input id="labPrice" class="field" type="number" inputmode="numeric" min="1" max="9999" value="39"><div id="labResult"></div><p class="muted">Пример распределения из VIBE: продавцу 75%, первоначальному автору 10%, Aura 10%, резерву 5%. Не утверждённый тариф. Реального покупателя может не быть.</p></section>';
+  }
+  sheet('Мир Aura VIBE',body);
+  document.querySelectorAll('[data-lab-tab]').forEach(b=>b.onclick=()=>openVibeLab(b.dataset.labTab));
+  for(const [selector,set] of [['[data-lab-like]',lab.likes],['[data-lab-follow]',lab.follows]])document.querySelectorAll(selector).forEach(b=>b.onclick=()=>{const n=Number(b.dataset.labLike??b.dataset.labFollow);if(set.has(n))set.delete(n);else set.add(n);openVibeLab('feed');});
+  document.querySelectorAll('[data-lab-comment]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.labComment),v=$('labComment'+n).value.trim();if(v)lab.comments[n]=v;openVibeLab('feed');});
+  button('labRealMarket',()=>{closeModal();navigate('market');});
+  if($('labTeam'))$('labTeam').oninput=e=>lab.team=e.target.value;
+  document.querySelectorAll('[data-lab-kind]').forEach(b=>b.onclick=()=>{lab.kind=b.dataset.labKind;lab.joined=false;openVibeLab('duel');});
+  document.querySelectorAll('[data-lab-duel]').forEach(b=>b.onclick=()=>{lab.duel=Number(b.dataset.labDuel);lab.joined=false;openVibeLab('duel');});
+  button('labEnter',()=>{if(lab.kind==='crew'&&lab.team.trim().length<3)return notice('Введите название команды');lab.joined=true;openVibeLab('duel');});
+  button('labCreate',()=>{state.prompt='Город будущего, выразительный оригинальный герой, неоновый свет, чёткая композиция';closeModal();navigate('studio');});
+  button('labRealContest',()=>{closeModal();creativeChallenge();});
+  button('labOrderAdd',()=>{const v=$('labOrder').value.trim();if(!v)return;if(lab.requests.length>=10)return notice('Лимит тестовых черновиков');lab.requests.push(v);openVibeLab('orders');});
+  button('labBrand',()=>{closeModal();openBrands();});
+  if($('labCost')){
+    const calc=()=>{const a=Number($('labCost').value),b=Number($('labPrice').value);if(!Number.isInteger(a)||!Number.isInteger(b)||a<1||b<1||a>9999||b>9999){$('labResult').textContent='Введите целые суммы от 1 до 9999.';return;}const fmt=n=>(n/100).toFixed(2);const result=b*75-a*100;$('labResult').innerHTML='<div class="card form-stack"><strong>Продавцу: '+fmt(b*75)+' ★</strong><div>Автору: '+fmt(b*10)+' ★ · Aura: '+fmt(b*10)+' ★ · резерв: '+fmt(b*5)+' ★</div><strong>Результат продавца: '+(result>=0?'+':'')+fmt(result)+' ★</strong><span class="muted">Нужна цена не ниже '+Math.ceil(a*100/75)+' ★, чтобы покрыть покупку, без учёта прочих расходов.</span></div>';};
+    $('labCost').oninput=calc;$('labPrice').oninput=calc;calc();
+  }
 }
 function communityHeading(){
-  return pageHeading('Клуб','Гильдии, рейды и коллекции')+'<div class="community-switch"><button data-community-tab="raids" class="'+(state.tab==='raids'?'active':'')+'" aria-pressed="'+(state.tab==='raids')+'">Гильдии и рейды</button><button data-community-tab="drops" class="'+(state.tab==='drops'?'active':'')+'" aria-pressed="'+(state.tab==='drops')+'">Дропы</button></div><div class="row-gap"><button id="creativeChallenge" class="btn btn-ghost flex1">Конкурсы и игры</button><button id="myActivity" class="btn btn-ghost flex1">Задания</button></div>';
+  return pageHeading('Клуб и батлы','Гильдии, творческие вызовы и коллекции')+'<div class="community-switch"><button data-community-tab="raids" class="'+(state.tab==='raids'?'active':'')+'" aria-pressed="'+(state.tab==='raids')+'">Гильдии и рейды</button><button data-community-tab="drops" class="'+(state.tab==='drops'?'active':'')+'" aria-pressed="'+(state.tab==='drops')+'">Дропы</button></div><div class="row-gap"><button id="creativeChallenge" class="btn btn-ghost flex1">Конкурсы и игры</button><button id="myActivity" class="btn btn-ghost flex1">Задания</button></div><button id="vibeLab" class="btn btn-ghost">VIBE Lab · тестовая лента и дуэли →</button>';
 }
 function communityScreen(){
   if(!state.token)return '<div class="card">Откройте Aura через меню тестового бота @AuraIA261bot.</div>';
@@ -1331,7 +1432,7 @@ function render(){
   $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='gallery'?galleryScreen():state.tab==='profile'?profile():state.tab==='market'?marketScreen():communityHeading()+communityScreen()+demoAd(state.tab);
   $('orderStatus').hidden=!state.order;
   document.querySelectorAll('[data-tab]').forEach(x=>{const selected=x.dataset.tab===state.tab||(x.dataset.tab==='raids'&&state.tab==='drops');x.classList.toggle('active',selected);if(selected)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
-  button('testWalletProfile',()=>openTestWallet());
+  button('testWalletProfile',()=>openTestWallet());button('betaGuide',openBetaGuide);
   button('themeLight',()=>{applyTheme('light');render();});button('themeDark',()=>{applyTheme('dark');render();});
   button('aiPlans',openAiPlans);
   button('adminOpen',()=>adminPanel());button('adminGrowth',openGrowth);button('inviteAura',inviteAura);button('myReportsBtn',reportCenter);button('appealBan',()=>reportForm(null,'appeal'));button('restrictionRefresh',()=>refresh().catch(e=>notice(e.message)));
@@ -1339,7 +1440,7 @@ function render(){
   button('toggleStyles',()=>{state.stylesExpanded=!state.stylesExpanded;if(!state.stylesExpanded)state.styleQuery='';render();});
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{const old=presets.find(p=>p[0]===state.preset);state.preset=x.dataset.preset;if(!state.prompt.trim()||state.prompt===old?.[3])state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
   document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();$('galleryPreview')?.scrollIntoView({block:'start',behavior:'auto'});});
-  const prompt=$('prompt');if(prompt)prompt.oninput=()=>{state.prompt=prompt.value;$('promptCount').textContent=state.prompt.length+'/300';$('generate').disabled=!state.prompt.trim()||!state.features.generation||!quotaSource('text')||state.busy||state.user?.is_frozen;};
+  const prompt=$('prompt');if(prompt)prompt.oninput=()=>{state.prompt=prompt.value;$('promptCount').textContent=state.prompt.length+'/1000';$('generate').disabled=!state.prompt.trim()||!state.features.generation||!quotaSource('text')||state.busy||state.user?.is_frozen;};
   if(state.tab==='market')bindMarket();
   if(state.tab==='gallery'||state.tab==='studio')bindThumbs();
   document.querySelectorAll('[data-recent-asset]').forEach(b=>b.onclick=()=>{state.active=b.dataset.recentAsset;navigate('gallery');});
@@ -1350,7 +1451,7 @@ function render(){
 
   button('copyTelegramId',async()=>{if(!state.user)return;try{await navigator.clipboard.writeText(String(state.user.telegram_id));notice('Telegram ID скопирован');}catch{const el=$('profileTelegramId');if(el){const range=document.createRange();range.selectNodeContents(el);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}notice('Скопируйте выделенный Telegram ID');}});
   button('quotaRefresh',async()=>{const b=$('quotaRefresh');b.disabled=true;try{await refresh();notice('Квоты обновлены');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
-  button('promptDetails',()=>{const field=$('prompt');if(!field)return;const suffix='Выразительная эмоция, чёткий контур, простой фон.';let value=field.value.trim()||presets.find(p=>p[0]===state.preset)[3];if(value.includes(suffix))return notice('Детали уже добавлены');if(value.length+suffix.length+2>300)return notice('Сократите описание: максимум 300 символов');field.value=value.replace(/[.\s]+$/,'')+'. '+suffix;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();});
+  button('promptDetails',openPromptBuilder);button('vibeModels',openVibeModels);button('vibeLab',()=>openVibeLab('feed'));
   button('openCharacter',()=>openCharacterHub(state.tab==='gallery'?state.active:null));
   button('goStudio',()=>navigate('studio'));button('emptyCreate',()=>navigate('studio'));button('goGallery',()=>navigate('gallery'));document.querySelectorAll('[data-community-tab]').forEach(x=>x.onclick=()=>navigate(x.dataset.communityTab));button('openEditor',()=>openEditor());button('heroTemplates',openTemplates);button('openTemplates',openTemplates);button('openTextStudio',()=>{$('textStudio')?.scrollIntoView({block:'start',behavior:'smooth'});$('prompt')?.focus({preventScroll:true});});if($('heroTemplate'))paintTemplate($('heroTemplate').getContext('2d'),localTemplates[0]);button('myPacks',openPacks);button('myActivity',openActivity);button('creatorAnalytics',openAnalytics);button('brandCabinet',openBrands);button('editSaved',()=>openEditor(state.active));
   button('openPhotoEditor',()=>{openEditor(null,null,true);});

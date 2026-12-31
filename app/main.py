@@ -26,7 +26,7 @@ from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstand
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
                           sale_status, PAID_USER_DAILY_LIMIT)
 from app.economy import price_for_listing, install as install_economy
-from app.test_wallet import enabled as test_wallet_enabled, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
+from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, edit_image, prepare_reference, telegram_sticker
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
@@ -77,10 +77,21 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.17.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.18.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
+
+# Authorize the checked-in inline program, not arbitrary injected inline scripts.
+PREVIEW_FILE=Path(__file__).resolve().parents[1] / "frontend" / "index.html"
+def preview_csp():
+    inline=re.findall(r"<script>(.*?)</script>",PREVIEW_FILE.read_text(encoding="utf-8"),re.S)
+    hashes=" ".join("'sha256-"+base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()+"'" for js in inline)
+    return ("default-src 'none'; script-src 'self' https://telegram.org "+hashes+"; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://telegram.org; "
+            "base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org")
+
+PREVIEW_CSP=preview_csp()
 
 class BoundPostBody:
     """Bound actual ASGI bytes, including requests without Content-Length."""
@@ -129,9 +140,8 @@ async def headers(request, call_next):
     res.headers["Referrer-Policy"] = "no-referrer"
     res.headers["Cache-Control"] = "no-store"
     if request.url.path == "/preview":
-        res.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self' https://telegram.org 'unsafe-inline'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://telegram.org; "
-            "base-uri 'none'; object-src 'none'; form-action 'none'")
+        res.headers["Content-Security-Policy"] = PREVIEW_CSP
+        res.headers["Permissions-Policy"] = "microphone=(), geolocation=()"
     return res
 
 async def lock_user(conn, uid):
@@ -298,7 +308,9 @@ async def me(uid=Depends(get_user)):
             f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False,"pack_publish":False,"growth":False})
             if user["restriction"]["mode"]=="full":
                 f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
-        f["test_wallet"] = test_wallet_enabled(uid) and not user["is_frozen"] and not user["restriction"]
+        f["beta_testing"] = beta_open()
+        f["beta_management"] = beta_open() and user["is_admin"] and not user["is_frozen"] and not user["restriction"]
+        f["test_wallet"] = not user["is_frozen"] and not user["restriction"] and await test_wallet_allowed(cache,uid)
         if f["test_wallet"]:
             raw = await cache.get(test_wallet_key(uid))
             f["test_wallet_balance"] = json.loads(raw)["balance"] if raw else None
@@ -368,7 +380,7 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
 class GenerateRequest(BaseModel):
     use_paid: bool = False
     preset_code: str = "cyber_cat"
-    prompt: str = Field(min_length=1,max_length=300)
+    prompt: str = Field(min_length=1,max_length=1000)
 
 @app.post("/api/studio/generate")
 async def generate(body:GenerateRequest, uid=Depends(get_user)):
@@ -382,7 +394,7 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
 class EditRequest(BaseModel):
     use_paid: bool = False
     mode: Literal["enhance","sticker","cartoon","background","custom"]
-    prompt: str = Field(default="",max_length=300)
+    prompt: str = Field(default="",max_length=1000)
     image_png: str = Field(min_length=1,max_length=1480000)
     consent: Literal[True]
 
@@ -401,7 +413,7 @@ async def edit_photo(body: EditRequest, uid=Depends(get_user)):
         raise HTTPException(400,"Invalid or empty editor image") from None
     titles = {"enhance":"AI · Улучшение фото","sticker":"AI · Стикер из фото","cartoon":"AI · Мультфильм","background":"AI · Простой фон","custom":"AI · Изменение фото"}
     return await run_image_job(uid, "/api/studio/edit", "photo_"+body.mode,
-                                (titles[body.mode]+(": "+prompt if prompt else ""))[:300],
+                                (titles[body.mode]+(": "+prompt if prompt else ""))[:1000],
                                 lambda: edit_image(reference, body.mode, prompt), use_paid=body.use_paid)
 
 class CharacterRequest(BaseModel):

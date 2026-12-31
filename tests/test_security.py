@@ -76,4 +76,20 @@ def test_private_api_schema_and_preview_headers():
     r = client.get("/preview")
     assert r.status_code == 200
     assert "object-src 'none'" in r.headers["content-security-policy"]
+    import base64,re
+    script=re.findall(r"<script>(.*?)</script>",r.text,re.S)[0]
+    expected="'sha256-"+base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()+"'"
+    script_policy=r.headers["content-security-policy"].split("script-src ")[1].split(";")[0]
+    assert expected in script_policy and "'unsafe-inline'" not in script_policy
+    assert "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org" in r.headers["content-security-policy"]
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_extended_prompt_validation():
+    from app.main import GenerateRequest, EditRequest
+    from pydantic import ValidationError
+    text="a"*1000
+    assert GenerateRequest(prompt=text).prompt==text
+    assert EditRequest(mode="custom",prompt=text,image_png="x",consent=True).prompt==text
+    with pytest.raises(ValidationError): GenerateRequest(prompt=text+"a")
+    with pytest.raises(ValidationError): EditRequest(mode="custom",prompt=text+"a",image_png="x",consent=True)

@@ -1,4 +1,4 @@
-"""Nonredeemable, single-account staging sandbox. Never creates Telegram orders."""
+"""Nonredeemable, isolated staging wallets. Never creates Telegram orders."""
 import json
 import logging
 import os
@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field
 from redis.exceptions import WatchError
 from app.config import settings
 from app.ai_quota import AI_PRODUCTS, PAID_USER_DAILY_LIMIT
-from app.admin import restriction
+from app.admin import restriction, is_admin
+from app.security import enforce_sliding_window
 from app.market import split_sale, CREATOR_PASS_PRICE
 from app.economy import BASE_PRICE, PRICE_TIERS, market_price, price_for_listing
 
@@ -27,17 +28,54 @@ PRODUCTS = {
     **AI_PRODUCTS,
 }
 
+BETA_ACTIVE = "aura:beta:active:v1"
+BETA_ALL = "aura:beta:lifetime:v1"
+BETA_BALANCE = 3000
+BETA_SECONDS = 7 * 86400
+BETA_MAX_ACTIVE = 10
+BETA_MAX_TOTAL = 20
+
+def sandbox_open():
+    return (os.getenv("RAILWAY_ENVIRONMENT_ID") == STAGING_ID
+            and not settings.payments_enabled and not settings.market_payments_enabled
+            and not settings.ai_sales_enabled)
+
 def enabled(uid):
-    return (uid > 0 and uid == settings.test_wallet_user_id
-            and 0 < settings.test_wallet_initial_balance <= 10000
-            and os.getenv("RAILWAY_ENVIRONMENT_ID") == STAGING_ID
-            and not settings.payments_enabled and not settings.market_payments_enabled)
+    """Legacy designated wallet; additional tester access is checked in Redis."""
+    return (sandbox_open() and uid > 0 and uid == settings.test_wallet_user_id
+            and 0 < settings.test_wallet_initial_balance <= 10000)
+
+async def access_expiry(cache,uid):
+    if not sandbox_open() or uid<=0:
+        return 0
+    expires=await cache.zscore(BETA_ACTIVE,str(uid))
+    now,_=await cache.time()
+    return int(expires) if expires is not None and expires>now else 0
+
+async def allowed(cache,uid):
+    return enabled(uid) or bool(await access_expiry(cache,uid))
+
+# Atomic caps, first seed only, and no extension by repeating an active grant.
+GRANT_LUA = """
+local now=tonumber(redis.call('TIME')[1])
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
+local uid=ARGV[1]
+local existing=redis.call('ZSCORE',KEYS[1],uid)
+if existing then return tonumber(existing) end
+if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[2]) then return -1 end
+if redis.call('SISMEMBER',KEYS[2],uid)==0 and redis.call('SCARD',KEYS[2])>=tonumber(ARGV[3]) then return -2 end
+redis.call('SADD',KEYS[2],uid)
+redis.call('SET',KEYS[3],ARGV[5],'NX')
+local expires=now+tonumber(ARGV[4])
+redis.call('ZADD',KEYS[1],expires,uid)
+return expires
+"""
 
 def key(uid):
     return f"aura:test-wallet:v1:{uid}"
 
-def initial_state():
-    return {"balance": settings.test_wallet_initial_balance, "hd": 0, "pass_expires": 0,
+def initial_state(balance=None):
+    return {"balance": settings.test_wallet_initial_balance if balance is None else balance, "hd": 0, "pass_expires": 0,
             "unlocked": [], "listings": [], "receipts": []}
 
 async def seed(cache):
@@ -128,7 +166,7 @@ def spend(wallet, body, now, has_ref=False, quoted_price=None):
 
 def install(app, get_user, get_db, get_cache, lock_user):
     async def authorize(conn, uid):
-        if not enabled(uid):
+        if not await allowed(get_cache(),uid):
             raise HTTPException(404, "Тестовый кошелёк недоступен")
         if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1", uid) is not False or await restriction(conn, uid):
             raise HTTPException(403, "Аккаунт ограничен")
@@ -138,6 +176,45 @@ def install(app, get_user, get_db, get_cache, lock_user):
         if raw is None:
             raise HTTPException(503, "Тестовый кошелёк не инициализирован")
         return json.loads(raw)
+
+    async def admin_gate(conn,uid,target):
+        if not sandbox_open():
+            raise HTTPException(404,"Beta testing is unavailable")
+        if not is_admin(uid) or await restriction(conn,uid) or await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Administrator access required")
+        if not 0<target<2**52 or target==uid or is_admin(target) or target==settings.test_wallet_user_id:
+            raise HTTPException(403,"Protected tester account")
+        if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",target):
+            raise HTTPException(404,"User not found")
+
+    class TesterAccess(BaseModel):
+        action: Literal["grant","revoke"]
+
+    @app.get("/api/admin/testers/{target}")
+    async def tester_status(target:int,uid=Depends(get_user)):
+        async with get_db().acquire() as conn:
+            await admin_gate(conn,uid,target)
+        expires=await access_expiry(get_cache(),target)
+        return {"active":bool(expires),"expires_at":expires,"initial_balance":BETA_BALANCE,"max_active":BETA_MAX_ACTIVE}
+
+    @app.post("/api/admin/testers/{target}")
+    async def tester_change(target:int,body:TesterAccess,uid=Depends(get_user)):
+        await enforce_sliding_window(get_cache(),uid,12,60,"beta-admin")
+        async with get_db().acquire() as conn,conn.transaction():
+            await admin_gate(conn,uid,target)
+            # Same per-user lock as sandbox purchase; revoke cannot race a debit.
+            await lock_user(conn,target)
+            await admin_gate(conn,uid,target)
+            if body.action=="revoke":
+                await get_cache().zrem(BETA_ACTIVE,str(target))
+                return {"active":False,"expires_at":0}
+            if await restriction(conn,target) or await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",target) is not False:
+                raise HTTPException(403,"Account restricted")
+            expires=int(await get_cache().eval(GRANT_LUA,3,BETA_ACTIVE,BETA_ALL,key(target),str(target),
+                BETA_MAX_ACTIVE,BETA_MAX_TOTAL,BETA_SECONDS,json.dumps(initial_state(BETA_BALANCE))))
+            if expires<0:
+                raise HTTPException(429,"Beta tester capacity reached")
+            return {"active":True,"expires_at":expires}
 
     @app.get("/api/test-wallet")
     async def get_wallet(uid=Depends(get_user)):
@@ -158,7 +235,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 body.asset_id,uid):
                 raise HTTPException(404,"Стикер не найден")
             if code not in {"use_hd","use_ai"} and not await conn.fetchval(
-                "SELECT 1 FROM products WHERE product_code=$1 AND is_active AND price_xtr=$2",code,PRODUCTS[code]["price"]):
+                """SELECT 1 FROM products WHERE product_code=$1 AND is_active
+                    AND (price_xtr=$2 OR product_code IN ('creator_pass_7d','market_sticker_49'))""",code,PRODUCTS[code]["price"]):
                 raise HTTPException(409,"Цена тестового товара изменилась")
             has_ref = False
             quoted_price=None
