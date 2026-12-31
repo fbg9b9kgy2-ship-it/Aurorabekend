@@ -10,7 +10,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let free=1,photo=1,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
- let calls=[],postCalls=[],externalCalls=[];
+ let calls=[],postCalls=[],externalCalls=[],agentLeft=4;
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
@@ -24,6 +24,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
   else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
   else if(url.pathname==='/api/assets')result={assets};
+  else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
+  else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
   else if(url.pathname==='/api/billing/ai-plans')result={payments_enabled:false,daily_limit:10,products:{
     ai_pack_10:{title:'10 AI',price:49,units:10,days:90,hd:0,kind:'pack',status:'disabled'},
     ai_pack_30:{title:'30 AI',price:129,units:30,days:90,hd:0,kind:'pack',status:'disabled'},
@@ -74,6 +76,20 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
+  await page.locator('#studioAgents').click();
+  await page.locator('#agentRole').waitFor();
+  assert(await page.locator('#agentRun').isDisabled());
+  assert(!postCalls.includes('/api/studio/agents/run'));
+  await page.locator('#agentRole').selectOption('prompt');
+  await page.locator('#agentConsent').check();
+  await page.locator('#agentRun').click();
+  await page.locator('#agentResult').waitFor();
+  assert.equal(await page.locator('#agentResult').inputValue(),'Кот в космосе');
+  assert((await page.locator('#agentsQuota').textContent()).includes('3/4'));
+  assert(await noOverflow(),'Agent sheet overflow '+width);
+  await page.locator('#agentApply').click();
+  assert.equal(await page.locator('#prompt').inputValue(),'Кот в космосе');
+  assert(!postCalls.includes('/api/studio/generate'));
   // Prompt is account-scoped and survives mini-app reload; clearing removes it.
   const savedText=await page.locator('#prompt').inputValue();
   assert(await page.locator('#textDraftStatus').textContent()==='Черновик сохранён на устройстве');

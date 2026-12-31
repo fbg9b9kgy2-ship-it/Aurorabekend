@@ -56,6 +56,7 @@ async def lifespan(_: FastAPI):
             if row["rolsuper"] or row["rolbypassrls"]:
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
+            await conn.fetchval("SELECT count(*) FROM studio_agent_runs")
             await conn.fetchval("SELECT count(state) FROM image_attempts")
             await conn.fetchval("SELECT count(acquisition_source) FROM users")
             await conn.fetchval("SELECT count(*) FROM ai_grants")
@@ -78,7 +79,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.20.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.21.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -1001,3 +1002,6 @@ install_test_wallet(app,get_user,lambda:db,lambda:cache,lock_user)
 install_economy(app,get_user,lambda:db,lambda:cache,lock_user)
 
 install_growth(app,get_user,lambda:db,lambda:cache,lock_user)
+
+from app.studio_agents import install as install_studio_agents
+install_studio_agents(app,get_user,lambda:db,lambda:cache,lock_user)

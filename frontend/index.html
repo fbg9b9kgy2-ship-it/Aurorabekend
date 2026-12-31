@@ -397,7 +397,7 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 .hero-note{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);line-height:1.4}
 .hero-note span{width:8px;height:8px;flex:none;border-radius:50%;background:#51c5a5}
 @media(max-width:350px){.create-methods .method{padding:9px;grid-template-columns:30px minmax(0,1fr);gap:3px 5px}.create-methods .method-icon{width:30px;height:30px}.create-methods .method strong{font-size:12px}.create-methods .method small{font-size:10px}.quick-actions button{font-size:11px;padding:6px}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.20</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Студия</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Активность</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.21</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Студия</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Активность</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -551,7 +551,12 @@ async function api(path, data, binary=false){
     'Payment already pending; check order status':'Уже есть ожидающий заказ. Проверьте его статус.',
     'Generation failed; quota restored':'Не удалось создать стикер. Ваша дневная квота восстановлена.',
     'Open the Aura bot chat and press Start before sending a sticker':'Откройте чат с ботом Aura, нажмите Start и повторите отправку.',
-     'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.',
+     'Studio agent unavailable; attempt counted':'AI не ответил. Попытка учтена; квота изображений не затронута.',
+    'Studio agents not configured':'AI-агенты пока недоступны.',
+    'Studio agent quota exhausted':'Лимит запросов к AI-агентам исчерпан.',
+    'Studio agent request already used':'Этот запрос уже принят. Проверьте лимит.',
+    'Studio agent consent required':'Подтвердите отправку текста в Cloudflare.',
+    'Rate limit exceeded':'Слишком много запросов. Попробуйте немного позже.',
     'Beta registration capacity reached':'Достигнут лимит участников бета-теста.',
     'Beta support capacity reached':'Поддержка временно перегружена.',
      'Invalid request':'Проверьте введённые данные.',
@@ -1073,6 +1078,58 @@ function openVibeModels(){
   sheet('AI-модели','<section class="card form-stack"><strong>FLUX · текст</strong><div class="muted">'+(state.features.generation?'Доступен через Cloudflare, в пределах квоты.':'Сейчас выключен или не настроен.')+'</div><strong>FLUX · фото</strong><div class="muted">'+(state.features.photo_edit?'Доступна обработка фото в редакторе.':'Сейчас недоступен.')+'</div><button id="modelPhoto" class="btn btn-ghost">Открыть редактор фото</button></section><section class="card form-stack"><strong>Nano Banana · GPT Image · Stable Diffusion</strong><div class="muted">Пока не подключены. Платных вызовов и имитации результата нет.</div></section>');
   button('modelPhoto',()=>openEditor(null,null,true));
 }
+async function openStudioAgents(){
+  sheet('AI-агенты студии','<div id="agentsPanel" class="form-stack" aria-live="polite">Загрузка…</div>');
+  const panel=$('agentsPanel');
+  if(!state.token){panel.textContent='Откройте Aura в Telegram, чтобы использовать агентов.';return;}
+  try{
+    const info=await api('/api/studio/agents');
+    if(!panel.isConnected)return;
+    if(!info.enabled){panel.textContent='AI-агенты временно недоступны для этого аккаунта.';return;}
+    panel.innerHTML='<div class="muted">'+h(info.model)+' · только текст, без генерации изображения</div>'+
+      '<div id="agentsQuota" class="card form-stack" role="status"></div>'+
+      '<label>AI-помощник<select id="agentRole" class="field">'+info.agents.map(a=>'<option value="'+h(a.id)+'">'+h(a.title)+'</option>').join('')+'</select></label>'+
+      '<div id="agentDescription" class="muted"></div>'+
+      '<label>Ваша идея<textarea id="agentBrief" rows="3" maxlength="600" class="field" placeholder="Например: весёлый кот в скафандре">'+h(state.prompt.slice(0,600))+'</textarea></label>'+
+      '<label class="row-gap" style="align-items:flex-start"><input id="agentConsent" type="checkbox"> <span>Разрешаю отправить этот текст в Cloudflare AI. Не указывайте личные данные.</span></label>'+
+      '<button id="agentRun" class="btn btn-primary" disabled>Запустить агента</button><div class="muted" id="agentStatus" role="status"></div>'+
+      '<section id="agentResultPanel" class="card form-stack" hidden><strong>Предложение AI</strong><label>Отредактируйте перед генерацией<textarea id="agentResult" class="field" rows="6" maxlength="1000"></textarea></label><div class="muted" id="agentResultHint"></div><button id="agentApply" class="btn btn-primary">Вставить в студию</button></section>';
+    let busy=false,limits=info;
+    function update(){
+      if(!panel.isConnected)return;
+      $('agentDescription').textContent=info.agents.find(a=>a.id===$('agentRole').value)?.description||'';
+      $('agentsQuota').textContent='Ваши запросы: '+limits.personal_left+'/'+info.personal_limit+' · общий остаток за 24 ч: '+limits.daily_left+' · тестовый резерв: '+limits.total_left;
+      $('agentRun').disabled=busy||!$('agentConsent').checked||!$('agentBrief').value.trim()||!limits.personal_left||!limits.daily_left||!limits.total_left;
+      $('agentRun').textContent=busy?'Агент думает…':'Запустить агента';
+      $('agentRole').disabled=busy;$('agentBrief').disabled=busy;$('agentConsent').disabled=busy;
+    }
+    ['agentRole','agentBrief','agentConsent'].forEach(id=>$(id).oninput=update);
+    update();
+    button('agentRun',async()=>{
+      if(busy||$('agentRun').disabled)return;
+      const role=$('agentRole').value,brief=$('agentBrief').value.trim();
+      busy=true;$('agentResultPanel').hidden=true;$('agentStatus').textContent='Отправляем текст…';update();
+      try{
+        const r=await api('/api/studio/agents/run',{agent:role,prompt:brief,consent:true,request_id:crypto.randomUUID()});
+        if(!panel.isConnected)return;
+        limits=r;$('agentResult').value=r.output;$('agentResultPanel').hidden=false;
+        $('agentResultHint').textContent=role==='pack'?'Выберите одну идею серии в тексте перед генерацией.':'Проверьте описание и при необходимости измените его. Изображение ещё не создавалось.';
+        $('agentStatus').textContent='Готово. Кредиты генерации не списаны.';
+      }catch(e){
+        if(!panel.isConnected)return;
+        $('agentStatus').textContent=e.message;
+        try{limits=await api('/api/studio/agents');}catch{limits={personal_left:0,daily_left:0,total_left:0};}
+      }finally{busy=false;update();}
+    });
+    button('agentApply',()=>{
+      const v=$('agentResult').value.trim();
+      if(!v||v.length>1000){notice('Сократите описание до 1000 символов');return;}
+      state.prompt=v;persistTextDraft();rememberPrompt(v);closeModal();
+      if(state.tab!=='studio')navigate('studio');else render();
+      $('textStudio')?.scrollIntoView({block:'start'});notice('Задание готово. Генерация только по вашей команде.');
+    });
+  }catch(e){if(panel.isConnected)panel.textContent=e.message;}
+}
 function openPromptBuilder(){
   const previous=savedPrompts();
   sheet('Конструктор задания','<section class="card form-stack vibe-form"><label for="vPrompt">Основная идея<textarea id="vPrompt" rows="4" maxlength="1000" class="field" placeholder="Кто или что на изображении?">'+h(state.prompt)+'</textarea></label><div class="grid2"><label>Тип<select id="vKind" class="field"><option>Стикер</option><option>Мем-иллюстрация</option><option>Аватар</option><option>Квадратный арт</option></select></label><label>Свет<select id="vLight" class="field"><option value="">Авто</option><option>Мягкий</option><option>Неоновый</option><option>Дневной</option><option>Кинематографичный</option></select></label></div><label>Стиль<select id="vStyle" class="field"><option value="">Текущий стиль</option><option>Фотореализм</option><option>Аниме</option><option>3D</option><option>Комикс</option><option>Пиксель-арт</option><option>Акварель</option></select></label><label>Фон и композиция<input id="vScene" class="field" maxlength="230" placeholder="Например, звёзды, акцент на лице"></label><label>Цвета и настроение<input id="vColors" class="field" maxlength="160" placeholder="Пастель, радость, контраст"></label><label>Что исключить<input id="vAvoid" class="field" maxlength="160" placeholder="Текст, лишние предметы"></label><div class="muted">Формат результата: квадрат 512×512. Поля добавляются к реальному запросу. Лимит 1000 символов, без обрезки.</div><div id="vPromptPreview" class="muted"></div><button id="vPromptUse" class="btn btn-primary">Применить и сохранить версию</button><button id="vPromptPhoto" class="btn btn-ghost">Работа по фото-референсу</button></section>'+
@@ -1104,6 +1161,7 @@ function studio(){
   return pageHeading('Создай свою эмоцию','AI, фото и собственное творчество.',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
     '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>Правки без AI</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Мемы и шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
      '<div class="quick-actions"><button id="homeGallery" class="btn btn-ghost">▦ Мои работы</button><button id="homeMarket" class="btn btn-ghost">◇ Магазин</button><button id="homeChallenge" class="btn btn-ghost">🏆 Конкурсы</button></div>'+
+    '<button id="studioAgents" class="btn btn-ghost" style="width:100%;text-align:left;padding:14px"><strong>✦ AI-агенты</strong><span class="muted" style="display:block;margin-top:4px">Идея, промпт, стиль и серия стикеров</span></button>'+
     '<div class="hero-note"><span></span>Рисование и шаблоны доступны без AI-кредитов.</div>'+
     '<section class="card create-card" id="textStudio"><div class="create-top"><span class="feature-mark" aria-hidden="true">✦</span><div><div class="title-md">Из текста</div><div class="muted">'+(source==='paid'?'1 AI-кредит':source==='free'?'Бесплатная попытка':'AI-генерация')+'</div></div>'+(state.user?'<button id="aiPlans" class="btn btn-sm btn-ghost" style="margin-left:auto">Квоты и цены</button>':'')+'</div>'+
     (state.user?'<div class="ai-quick-balance"><span>Текст бесплатно: <b>'+h(state.user.free_quota_left??0)+'</b></span><span>Фото: <b>'+h(state.user.photo_quota_left??0)+'</b></span><span>AI-кредиты: <b>'+h(state.user.ai_credits_left??0)+'</b></span></div>':'')+
@@ -1503,7 +1561,7 @@ function render(){
   button('quotaRefresh',async()=>{const b=$('quotaRefresh');b.disabled=true;try{await refresh();notice('Квоты обновлены');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
   button('clearTextDraft',()=>{state.prompt='';persistTextDraft();render();$('prompt')?.focus();});
   button('homeGallery',()=>navigate('gallery'));button('homeMarket',()=>navigate('market'));button('homeChallenge',()=>state.token?creativeChallenge():notice('Откройте Aura в Telegram'));
-  button('promptDetails',openPromptBuilder);button('vibeModels',openVibeModels);button('vibeLab',()=>openVibeLab('feed'));
+  button('studioAgents',openStudioAgents);button('promptDetails',openPromptBuilder);button('vibeModels',openVibeModels);button('vibeLab',()=>openVibeLab('feed'));
   button('openCharacter',()=>openCharacterHub(state.tab==='gallery'?state.active:null));
   button('goStudio',()=>navigate('studio'));button('emptyCreate',()=>navigate('studio'));button('goGallery',()=>navigate('gallery'));document.querySelectorAll('[data-community-tab]').forEach(x=>x.onclick=()=>navigate(x.dataset.communityTab));button('openEditor',()=>openEditor());button('heroTemplates',openTemplates);button('openTemplates',openTemplates);button('openTextStudio',()=>{$('textStudio')?.scrollIntoView({block:'start',behavior:'smooth'});$('prompt')?.focus({preventScroll:true});});if($('heroTemplate'))paintTemplate($('heroTemplate').getContext('2d'),localTemplates[0]);button('myPacks',openPacks);button('myActivity',openActivity);button('creatorAnalytics',openAnalytics);button('brandCabinet',openBrands);button('editSaved',()=>openEditor(state.active));
   button('openPhotoEditor',()=>{openEditor(null,null,true);});

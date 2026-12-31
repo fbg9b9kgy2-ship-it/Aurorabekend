@@ -409,3 +409,14 @@ CREATE TABLE IF NOT EXISTS pack_publications (
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_pack_publications_owner ON pack_publications(owner_id,updated_at);
+
+-- 2.21: durable text AI attempt budget; no prompt or response persistence.
+CREATE TABLE IF NOT EXISTS studio_agent_runs(
+ owner_id bigint NOT NULL REFERENCES users(telegram_id),
+ request_id uuid NOT NULL,
+ agent text NOT NULL CHECK(agent IN ('idea','prompt','art','pack')),
+ state text NOT NULL DEFAULT 'running' CHECK(state IN ('running','completed','failed')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(owner_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_agent_runs_time ON studio_agent_runs(created_at);
