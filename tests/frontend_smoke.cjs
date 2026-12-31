@@ -24,12 +24,17 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
   else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null}};
   else if(url.pathname==='/api/assets')result={assets};
+  else if(url.pathname==='/api/billing/ai-plans')result={payments_enabled:false,daily_limit:10,products:{
+    ai_pack_10:{title:'10 AI',price:49,units:10,days:90,hd:0,kind:'pack',status:'disabled'},
+    ai_pack_30:{title:'30 AI',price:129,units:30,days:90,hd:0,kind:'pack',status:'disabled'},
+    ai_pack_50:{title:'50 AI',price:199,units:50,days:90,hd:0,kind:'pack',status:'disabled'},
+    sub_vip_monthly:{title:'Aura VIP',price:849,units:60,days:30,hd:45,kind:'vip',status:'disabled'}}};
   else if(url.pathname==='/api/test-wallet')result=wallet;
   else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,199);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=199;wallet.receipts.push({title:'Покупка стикера',amount:199,balance:wallet.balance,created_at:1767000000,split:{platform_cents:12935,author_cents:4975,referral_cents:0,reserve_cents:1990}});result=wallet;}
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
-  else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
+  else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
   else if(url.pathname==='/api/market')result={items,payments_enabled:false,offset:0,has_more:false};
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=true;result={enabled:true};}
   else if(url.pathname==='/api/community')result={guild:null,drops:[],leaderboard:[]};
@@ -66,6 +71,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
+  const beforePlans=postCalls.length;
+  await page.locator('#aiPlans').click();await page.locator('[data-ai-buy="ai_pack_30"]').waitFor();
+  assert.equal(await page.locator('[data-ai-buy]').count(),4);
+  assert.equal(await page.locator('[data-ai-buy]:disabled').count(),4);
+  assert((await page.locator('#aiPlanList').textContent()).includes('129 ★'));
+  assert(await noOverflow(),'AI plans overflow');assert.equal(postCalls.length,beforePlans,'Opening catalog must never create invoice');
+  await page.locator('#closeModal').click();
   const ad=slot=>page.locator('[data-ad-slot="'+slot+'"]');
   assert(await ad('studio').isVisible());
   const beforeAdPosts=postCalls.length,beforeQuota=await page.locator('.page-heading .tag').textContent();

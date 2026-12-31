@@ -43,24 +43,28 @@ async def storage_reserve(conn, exclude_order=None):
     return (await outstanding(conn,exclude_order)+running)*STORAGE_PER_CREDIT
 
 
-async def sales_allowed(conn, uid, code, exclude_order=None):
+async def sale_status(conn, uid, code, exclude_order=None):
     if not (settings.payments_enabled and settings.ai_sales_enabled and paid_daily_limit()):
-        return False
+        return "disabled"
     if code=="sub_vip_monthly":
         if await conn.fetchval("""SELECT 1 FROM ai_grants WHERE user_id=$1 AND kind='vip'
                 AND status='active' AND expires_at>now()""",uid):
-            return False
+            return "vip_active"
         if await conn.fetchval("""SELECT 1 FROM orders WHERE user_id=$1 AND product_code=$2 AND status='checkout'
                 AND ($3::uuid IS NULL OR order_id<>$3)""",uid,code,exclude_order):
-            return False
+            return "pending"
     used=await conn.fetchval("SELECT count(*) FROM image_attempts")
     # Reserve capacity for all outstanding sold units plus 25% retry headroom.
     liability=await outstanding(conn,exclude_order)+AI_PRODUCTS[code]["units"]
     # Both PNGs are 512x512 RGBA. Reserve a worst-case ~2.1 MiB per undelivered credit.
     stored=await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
     if stored+await storage_reserve(conn,exclude_order)+AI_PRODUCTS[code]["units"]*STORAGE_PER_CREDIT > STORAGE_CAP:
-        return False
-    return used+(liability*5+3)//4 <= min(300,max(0,settings.image_total_limit))
+        return "storage"
+    return "available" if used+(liability*5+3)//4 <= min(300,max(0,settings.image_total_limit)) else "capacity"
+
+
+async def sales_allowed(conn, uid, code, exclude_order=None):
+    return await sale_status(conn,uid,code,exclude_order) == "available"
 
 
 async def grant_paid_order(conn, row):

@@ -65,10 +65,19 @@ def test_real_grants_only_from_mocked_confirmed_payment(monkeypatch):
         def me():
             return c.get("/api/me",headers=auth).json()
         assert me()["user"]["ai_credits_left"]==0
+        quotes=c.get("/api/billing/ai-plans",headers=auth)
+        assert quotes.status_code==200 and quotes.json()["daily_limit"]==10
+        assert quotes.json()["products"]["ai_pack_10"]["price"]==49
+        assert c.get("/api/billing/ai-plans").status_code==401
         assert c.post("/api/studio/generate",json={"prompt":"cat","use_paid":True},headers=auth).status_code==402
         monkeypatch.setattr(main.settings,"ai_sales_enabled",False)
+        closed=c.get("/api/billing/ai-plans",headers=auth).json()
+        assert not closed["payments_enabled"] and all(p["status"]=="disabled" for p in closed["products"].values())
+        assert not calls,"Read-only pricing must never call Telegram"
         assert c.post("/api/billing/create-invoice",json={"product_code":"sub_vip_monthly"},headers=auth).status_code==503
         monkeypatch.setattr(main.settings,"ai_sales_enabled",True)
+        assert c.post("/api/billing/create-invoice",json={"product_code":"ai_pack_10","expected_price_xtr":1},headers=auth).status_code==409
+        assert not calls
         inv=c.post("/api/billing/create-invoice",json={"product_code":"sub_vip_monthly"},headers=auth)
         assert inv.status_code==200,inv.text
         oid=inv.json()["order_id"]
@@ -81,6 +90,7 @@ def test_real_grants_only_from_mocked_confirmed_payment(monkeypatch):
         for _ in range(2):
             assert c.post("/api/tg/webhook",json=event,headers=wh).status_code==200
         assert me()["user"]["ai_credits_left"]==60 and me()["user"]["clean_credits"]==45
+        assert c.get("/api/billing/ai-plans",headers=auth).json()["products"]["sub_vip_monthly"]["status"]=="vip_active"
         assert not me()["features"]["generation_available"] and me()["features"]["ai_paid_available"]
         assert c.post("/api/billing/create-invoice",json={"product_code":"sub_vip_monthly"},headers=auth).status_code==409
         assert c.post("/api/studio/generate",json={"prompt":"cat","use_paid":True},headers=auth).status_code==200

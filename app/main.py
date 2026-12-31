@@ -23,7 +23,8 @@ from redis.asyncio import Redis
 from app.config import settings
 from app.growth import record as record_growth, install as install_growth
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
-                          grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP)
+                          grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
+                          sale_status, PAID_USER_DAILY_LIMIT)
 from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import enabled as test_wallet_enabled, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
@@ -76,7 +77,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.16.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.16.1-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -288,6 +289,10 @@ async def me(uid=Depends(get_user)):
         f["ai_paid_budget_status"] = await generation_budget(conn, paid=True)
         f["ai_paid_available"] = f["generation"] and f["ai_paid_budget_status"]=="available" and user["ai_paid_daily_left"]>0 and user["ai_credits_left"]>0 and not user["is_frozen"] and not user["restriction"]
         f["ai_products"] = AI_PRODUCTS
+        f["ai_paid_user_daily_limit"] = PAID_USER_DAILY_LIMIT
+        if f["ai_paid_budget_status"] == "daily":
+            f["ai_paid_budget_retry_at"] = await conn.fetchval("""SELECT min(created_at)+interval '24 hours'
+                FROM image_attempts WHERE ai_grant_order_id IS NOT NULL AND created_at>now()-interval '24 hours'""")
         if user["restriction"]:
             f["ai_sales"]=False
             f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False,"pack_publish":False,"growth":False})
@@ -564,6 +569,29 @@ class InvoiceRequest(BaseModel):
     listing_id: UUID|None = None
     expected_price_xtr: int|None = Field(default=None,ge=1,le=100000)
 
+@app.get("/api/billing/ai-plans")
+async def ai_plans(uid=Depends(get_user)):
+    # Read-only quote, no reservation or payment. Checkout revalidates under lock.
+    async with db.acquire() as conn:
+        frozen = await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid)
+        blocked = frozen is not False or bool(await restriction(conn,uid))
+        rows = await conn.fetch("SELECT product_code,price_xtr,is_active FROM products WHERE product_code=ANY($1::text[])",list(AI_PRODUCTS))
+        products = {r["product_code"]:r for r in rows}
+        result = {}
+        for code,plan in AI_PRODUCTS.items():
+            product=products.get(code)
+            if blocked:
+                status="restricted"
+            elif not product or not product["is_active"] or product["price_xtr"]!=plan["price"]:
+                status="unavailable"
+            elif not features()["generation"]:
+                status="disabled"
+            else:
+                status=await sale_status(conn,uid,code)
+            result[code]=dict(plan)|{"status":status}
+        return {"products":result,"daily_limit":PAID_USER_DAILY_LIMIT,
+                "payments_enabled":features()["ai_sales"] and features()["generation"] and not blocked}
+
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
     if not settings.payments_enabled or not features()["generation"]:
@@ -608,6 +636,10 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                 if await conn.fetchval("SELECT 1 FROM orders WHERE user_id=$1 AND product_code='creator_pass_7d' AND status IN ('pending','checkout')",uid):
                     raise HTTPException(409,"Payment already pending; check order status")
             price_xtr=product["price_xtr"]
+            if body.product_code in AI_PRODUCTS and price_xtr != AI_PRODUCTS[body.product_code]["price"]:
+                raise HTTPException(409,"AI catalog price mismatch")
+            if not body.listing_id and body.expected_price_xtr is not None and body.expected_price_xtr != price_xtr:
+                raise HTTPException(409,"Price changed; refresh the catalog")
             if body.listing_id:
                 if not await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid):
