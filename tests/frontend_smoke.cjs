@@ -69,6 +69,17 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('[data-ad-dismiss="studio"]').click();
   assert.equal(await ad('studio').count(),0);
   assert.equal(await page.locator('[data-preset]:visible').count(),6);
+  const beforeTemplates=postCalls.length;
+  await page.locator('#heroTemplates').click();assert.equal(await page.locator('[data-template]').count(),8);
+  await page.locator('[data-template="2"]').click();await page.locator('#templateText').fill('МОЙ ТЕКСТ');
+  await page.locator('[data-template-color="#8ce2bd"]').click();
+  assert(await page.locator('#templatePreview').evaluate(c=>c.getContext('2d').getImageData(256,256,1,1).data[3]>0));
+  assert(await noOverflow(),'Template modal overflow');assert.equal(postCalls.length,beforeTemplates,'template must not spend generation quota');
+  await page.locator('#templateEdit').click();await page.locator('#drawCanvas').waitFor();
+  assert(await page.locator('#drawCanvas').evaluate(c=>c.getContext('2d').getImageData(256,256,1,1).data[3]>0));
+  assert.equal(await page.locator('#drawingName').inputValue(),'МОЙ ТЕКСТ');
+  await page.locator('#closeModal').click();await page.evaluate(()=>localStorage.removeItem('aura-drawing-v1:12345'));
+  assert.equal(postCalls.length,beforeTemplates,'local template editing must not call server');
   await page.locator('#toggleStyles').click();assert.equal(await page.locator('[data-preset]:visible').count(),27);assert.equal(await ad('studio').count(),0,'dismissal persists after rerender');
   await page.locator('#styleSearch').fill('Космос');assert.equal(await page.locator('[data-preset]:visible').count(),1);
   await page.locator('[data-preset="space"]').click();await page.locator('#toggleStyles').click();

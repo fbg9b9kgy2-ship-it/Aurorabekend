@@ -387,3 +387,22 @@ CREATE TABLE IF NOT EXISTS ai_grants (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_grants_user ON ai_grants(user_id,expires_at) WHERE status='active';
 ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS ai_grant_order_id uuid REFERENCES ai_grants(order_id);
+
+-- 2.15: bounded, anonymous-in-aggregate growth telemetry and native pack publishing.
+CREATE TABLE IF NOT EXISTS growth_daily (
+ user_id bigint NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+ day date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
+ event text NOT NULL CHECK(event IN ('open','template_open','share_intent','sticker_sent','pack_published')),
+ PRIMARY KEY(user_id,day,event)
+);
+CREATE INDEX IF NOT EXISTS idx_growth_daily_day ON growth_daily(day);
+CREATE TABLE IF NOT EXISTS pack_publications (
+ pack_id uuid PRIMARY KEY,
+ owner_id bigint NOT NULL REFERENCES users(telegram_id),
+ name text NOT NULL UNIQUE,
+ fingerprint text NOT NULL,
+ status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','published')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_pack_publications_owner ON pack_publications(owner_id,updated_at);

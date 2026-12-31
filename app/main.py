@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
+from app.growth import record as record_growth, install as install_growth
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP)
 from app.economy import price_for_listing, install as install_economy
@@ -75,7 +76,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.14.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.15.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -237,6 +238,7 @@ async def create_session(body: SessionRequest, request: Request):
                 await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id)
                     VALUES($1,$2,$3) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
                     uid, str(tg.get("username") or "")[:64], ref)
+                await record_growth(conn,uid,"open")
                 user = await profile(conn, uid)
         token = secrets.token_urlsafe(32)
         await cache.set(token_key(token), str(uid), ex=settings.session_ttl_seconds)
@@ -251,7 +253,7 @@ def features():
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "character":configured and settings.image_edit_enabled,
             "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
-            "send_sticker":bool(settings.bot_token)}
+            "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True}
 
 async def generation_budget(conn, paid=False):
     counts = await conn.fetchrow("""SELECT count(*) AS total,
@@ -274,6 +276,7 @@ async def generation_budget(conn, paid=False):
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
     async with db.acquire() as conn,conn.transaction():
+        await record_growth(conn,uid,"open")
         f = features()
         f["ai_budget_status"] = await generation_budget(conn)
         if f["ai_budget_status"] == "daily":
@@ -287,7 +290,7 @@ async def me(uid=Depends(get_user)):
         f["ai_products"] = AI_PRODUCTS
         if user["restriction"]:
             f["ai_sales"]=False
-            f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False})
+            f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False,"pack_publish":False,"growth":False})
             if user["restriction"]["mode"]=="full":
                 f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
         f["test_wallet"] = test_wallet_enabled(uid) and not user["is_frozen"] and not user["restriction"]
@@ -350,6 +353,8 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
     await enforce_sliding_window(cache, 0, 60, 3600, "staging-send-sticker")
     webp = await asyncio.to_thread(telegram_sticker, raw)
     await send_sticker_to_chat(uid, webp)
+    async with db.acquire() as conn:
+        await record_growth(conn,uid,"sticker_sent")
     return {"sent": True}
 
 class GenerateRequest(BaseModel):
@@ -822,9 +827,12 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                         async with db.acquire() as conn:
                             if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid) and await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",int(match[1])):
                                 await cache.set(f"aura:referral:{uid}",parts[1],nx=True,ex=86400*7)
-                message = ("Добро пожаловать в Aura! Откройте приложение кнопкой Aura в меню бота." if command == "/start" else
+                message = ("Добро пожаловать в Aura! Создайте стикер из текста, фото, рисунка или бесплатного шаблона. Откройте Aura кнопкой меню. Шаблоны не расходуют AI-квоту." if command == "/start" else
                     "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
-                await tg_call("sendMessage", {"chat_id": uid, "text": message})
+                payload={"chat_id":uid,"text":message}
+                if command=="/start" and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
+                    payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":settings.public_base_url.rstrip("/")+"/preview"}}]]}
+                await tg_call("sendMessage",payload)
     return {"ok":True}
 
 @app.post("/api/studio/rewarded-start")
@@ -923,3 +931,5 @@ install_engagement(app,get_user,lambda:db,lambda:cache,lock_user)
 install_test_wallet(app,get_user,lambda:db,lambda:cache,lock_user)
 
 install_economy(app,get_user,lambda:db,lambda:cache,lock_user)
+
+install_growth(app,get_user,lambda:db,lambda:cache,lock_user)

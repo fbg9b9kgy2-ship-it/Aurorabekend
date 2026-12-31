@@ -1,0 +1,76 @@
+import os
+import io
+import json
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from app import main,growth
+from tests.test_market import art
+from tests.test_security import signed_init,TOKEN
+
+
+def test_req_requires_affirmative_rights():
+    from pydantic import ValidationError
+    for invalid in ({},{"rights_confirmed":False}):
+        with pytest.raises(ValidationError):
+            growth.PublishIn(**invalid)
+
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_growth_and_native_packs(monkeypatch):
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"aura_admin_ids","981501")
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    calls=[]
+    async def tg(method,data=None,files=None,missing_ok=False):
+        calls.append(method)
+        if method=="getMe":
+            return {"username":"AuraIA261bot"}
+        assert method=="createNewStickerSet"
+        assert data["user_id"]=="981502"
+        assert data["name"].endswith("_by_AuraIA261bot")
+        assert data["title"]=="Test native set"
+        assert json.loads(data["stickers"])==[{"sticker":"attach://s0","format":"static","emoji_list":["✨"]}]
+        filename,raw,media=files["s0"]
+        assert filename.endswith(".webp") and media=="image/webp" and len(raw)<=512*1024
+        with Image.open(io.BytesIO(raw)) as im:
+            assert im.size==(512,512)
+        return True
+    monkeypatch.setattr(growth,"pack_bot_call",tg)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        adm,artist,other=map(auth,[981501,981502,981503])
+        for _ in range(2):
+            assert c.post("/api/growth/event",headers=artist,json={"event":"template_open"}).status_code==200
+        assert c.post("/api/growth/event",headers=artist,json={"event":"pack_published"}).status_code==422
+        assert c.get("/api/admin/growth",headers=other).status_code==403
+        before=c.get("/api/admin/growth",headers=adm)
+        assert before.status_code==200,before.text
+        assert before.json()["template_users"]>=1
+        assert c.get("/api/me",headers=artist).status_code==200
+        raw=art("#8ce2bd","triangle")
+        r=c.post("/api/studio/drawing?title=Growth-test",headers=artist|{"Content-Type":"image/png"},content=raw)
+        assert r.status_code==200,r.text
+        aid=r.json()["asset"]["asset_id"]
+        r=c.post("/api/packs",headers=artist,json={"title":"Test native set","asset_ids":[aid]})
+        assert r.status_code==200,r.text
+        pid=r.json()["pack_id"]
+        path=f"/api/packs/{pid}/publish"
+        assert c.post(path,headers=other,json={"rights_confirmed":True}).status_code==404
+        assert c.post(path,headers=artist,json={"rights_confirmed":False}).status_code==422
+        assert calls==[]
+        r=c.post(path,headers=artist,json={"rights_confirmed":True})
+        assert r.status_code==200,r.text
+        name=r.json()["name"]
+        assert r.json()["url"]=="https://t.me/addstickers/"+name
+        retry=c.post(path,headers=artist,json={"rights_confirmed":True})
+        assert retry.json()==r.json()
+        assert calls==["getMe","createNewStickerSet"]
+        assert c.get("/api/packs",headers=artist).json()["items"][0]["published_name"]==name
+        after=c.get("/api/admin/growth",headers=adm).json()
+        assert after["published_packs"]==before.json()["published_packs"]+1
+        assert after["activated"]==before.json()["activated"]+1
+        assert after["template_users"]==before.json()["template_users"]

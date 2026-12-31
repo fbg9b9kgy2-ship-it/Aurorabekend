@@ -160,7 +160,10 @@ def install(app,get_user,get_db,get_cache,lock_user):
     @app.get("/api/packs")
     async def packs(uid=Depends(get_user)):
         async with get_db().acquire() as conn:
-            rows=await conn.fetch("SELECT pack_id,title,asset_ids,created_at FROM sticker_packs WHERE owner_id=$1 ORDER BY created_at DESC",uid)
+            rows=await conn.fetch("""SELECT p.pack_id,p.title,p.asset_ids,p.created_at,
+                CASE WHEN n.status='published' THEN n.name END published_name
+                FROM sticker_packs p LEFT JOIN pack_publications n ON n.pack_id=p.pack_id AND n.owner_id=p.owner_id
+                WHERE p.owner_id=$1 ORDER BY p.created_at DESC""",uid)
         return {"items":[dict(r) for r in rows]}
 
     @app.post("/api/packs")
