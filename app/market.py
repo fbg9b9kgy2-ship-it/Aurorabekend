@@ -260,7 +260,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
     @app.get("/api/moderation")
     async def queue(reviewed:bool=False,offset:int=0,uid=Depends(get_user)):
         require_mod(uid)
-        if not 0<=offset<=500 or not 1<=limit<=24:
+        if not 0<=offset<=500:
             raise HTTPException(400,"Invalid filter")
         async with get_db().acquire() as conn:
             rows=await conn.fetch("SELECT "+FIELDS+""", (owner_id=$2) AS mine
