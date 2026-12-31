@@ -10,7 +10,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
- let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[];
+ let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[],creativeDrafts=[];
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
@@ -22,7 +22,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
   else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
@@ -37,6 +37,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/admin/testers/34567'){if(route.request().method()==='POST')betaActive=route.request().postDataJSON().action==='grant';result={active:betaActive,expires_at:betaActive?1799000000:0,initial_balance:3000,max_active:10};}
   else if(url.pathname==='/api/admin/launch-readiness')result={version:'2.24.0-staging',counts:{attempts_7d:10,completed_7d:8,moderation_pending:3,published:4,reports_open:0,support_open:1,checkout_pending:0,checkout_stale:0,payment_exceptions:0,risk_pending:0},flags:{generation_configured:true,payments_enabled:false,market_payments_enabled:false,ai_sales_enabled:false},capacity:{total_cap:30,total_left:20,free_daily_cap:5,free_daily_left:3,paid_daily_cap:15,paid_daily_left:15,outstanding_ai:0,storage_remaining_bytes:104857600,storage_cap_bytes:157286400}};
   else if(url.pathname==='/api/admin/payment-reconciliation')result={kind:url.searchParams.get('kind'),read_only:true,manual_reconciliation_required:true,has_more:false,items:url.searchParams.get('kind')==='checkout'?[{order_id:id,product_code:'bundle_5_hd',amount_xtr:149,created_at:'2026-12-31T10:00:00Z'}]:[]};
+  else if(url.pathname==='/api/creative-requests'){
+    if(route.request().method()==='POST'){const d=route.request().postDataJSON();assert.equal(d.rights_confirmed,true);creativeDrafts.push({request_id:pid,...d,status:'pending',mine:true});result={request_id:pid,status:'pending'};}
+    else result={items:url.searchParams.get('scope')==='mine'?creativeDrafts:[{request_id:other,title:'BOT пример заявки',brief:'Тестовый творческий бриф',kind:'sticker',status:'open',mine:false,offered:!!creativeDrafts.offered}],has_more:false,payments_enabled:false};
+  }
+  else if(url.pathname==='/api/creative-requests/'+other+'/offer'){creativeDrafts.offered=true;result={offered:true,offer_id:id};}
+  else if(url.pathname==='/api/admin/creative-requests')result={items:[],has_more:false};
   else if(url.pathname==='/api/admin/growth')result={registrations:2,active:2,activation_mature:1,activation_mature_success:1,d1_returned:0,d1_eligible:0,template_users:1,share_users:0,send_users:1,published_packs:0,ai_attempts:1,ai_completed:1,tracking_since:'2026-12-31',campaigns:['beta','community','creator','social','telegram_ads'],sources:[{source:'community',registrations:2,eligible:1,activated_mature:1,sent:1,buyers:0}]};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/export'))return route.fulfill({body:png,contentType:url.searchParams.get('format')==='webm'?'video/webm':'image/webp',headers});
@@ -274,6 +280,18 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   page.once('dialog',d=>d.accept());await page.locator('#betaApply').click();await page.getByText('Предоставить тестовый доступ',{exact:true}).waitFor();
   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));assert(!postCalls.includes('/api/billing/create-invoice'));
   console.log('PASS VIBE lab isolation, safe comments, beta grants and feedback');await ctx.close();
+ }
+ // Real beta request UI, with synthetic API responses only.
+ {
+  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
+  await page.locator('[data-tab="profile"]').click();await page.locator('#creativeOrders').click();
+  await page.getByText('BOT пример заявки',{exact:true}).waitFor();
+  await page.locator('[data-order-offer]').click();await page.getByRole('button',{name:'Вы откликнулись'}).waitFor();
+  await page.locator('#ordersCreate').click();await page.locator('#requestTitle').fill('BOT новая заявка');await page.locator('#requestBrief').fill('Оригинальный набор эмоций');await page.locator('#requestRights').check();await page.locator('#requestSubmit').click();
+  await page.getByText('BOT новая заявка',{exact:true}).waitFor();await page.getByText('На модерации',{exact:true}).waitFor();
+  assert(postCalls.includes('/api/creative-requests'));assert(!postCalls.includes('/api/billing/create-invoice'));
+  await page.locator('#ordersModerate').click();await page.getByText('На модерации ничего нет.').waitFor();
+  assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS creative orders beta: create, offer, moderation, no invoice');await ctx.close();
  }
  // The test-only account can select a high-price tier without creating an invoice.
  {

@@ -428,3 +428,28 @@ CREATE TABLE IF NOT EXISTS studio_agent_runs(
  PRIMARY KEY(owner_id,request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_studio_agent_runs_time ON studio_agent_runs(created_at);
+
+-- v2.29: closed-beta creative request board; deliberately no payments, prices or payout.
+CREATE TABLE IF NOT EXISTS creative_requests (
+    request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id bigint NOT NULL REFERENCES users(telegram_id),
+    title text NOT NULL CHECK(char_length(title) BETWEEN 3 AND 60),
+    brief text NOT NULL CHECK(char_length(brief) BETWEEN 10 AND 400),
+    kind text NOT NULL CHECK(kind IN ('sticker','avatar','meme','pack')),
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','open','assigned','closed','rejected')),
+    reason text NOT NULL DEFAULT '',
+    reviewed_by bigint REFERENCES users(telegram_id),
+    selected_offer uuid,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_creative_requests_status ON creative_requests(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_creative_requests_owner ON creative_requests(owner_id,created_at);
+CREATE TABLE IF NOT EXISTS creative_offers (
+    offer_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    request_id uuid NOT NULL REFERENCES creative_requests(request_id),
+    artist_id bigint NOT NULL REFERENCES users(telegram_id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE(request_id,artist_id)
+);
+CREATE INDEX IF NOT EXISTS idx_creative_offers_artist ON creative_offers(artist_id,created_at);
