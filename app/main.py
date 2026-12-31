@@ -615,15 +615,24 @@ async def sync_staging_bot_menu():
             log.warning("AURA_STAGING_MENU skipped: unexpected bot identity")
             return
         desired={"type":"web_app","text":"AURA","web_app":{"url":STAGING_MENU_URL}}
+        def matches(button):
+            return (isinstance(button,dict) and button.get("type")=="web_app"
+                    and isinstance(button.get("web_app"),dict)
+                    and button["web_app"].get("url")==STAGING_MENU_URL)
         current=await tg_call("getChatMenuButton",{})
-        if current!=desired:
+        if not matches(current):
             if await tg_call("setChatMenuButton",{"menu_button":desired}) is not True:
                 raise ValueError("Menu change not confirmed")
-        confirmed=await tg_call("getChatMenuButton",{})
-        if confirmed==desired:
-            log.warning("AURA_STAGING_MENU verified version=2.22")
-        else:
-            log.warning("AURA_STAGING_MENU verification failed")
+        for attempt in range(3):
+            if attempt:
+                await asyncio.sleep(1)
+            confirmed=await tg_call("getChatMenuButton",{})
+            if matches(confirmed):
+                log.warning("AURA_STAGING_MENU verified version=2.22")
+                return
+        # Do not print the returned URL: it may contain untrusted or sensitive parameters.
+        kind=confirmed.get("type") if isinstance(confirmed,dict) else None
+        log.warning("AURA_STAGING_MENU verification failed web_app=%s expected_url=false",kind=="web_app")
     except Exception:
         log.warning("AURA_STAGING_MENU unavailable")
 

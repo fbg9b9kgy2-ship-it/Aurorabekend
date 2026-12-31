@@ -15,7 +15,7 @@ def test_staging_menu_checks_bot_identity_and_readback(monkeypatch):
         if method=="getChatMenuButton":
             return current
         if method=="setChatMenuButton":
-            current=data["menu_button"]
+            current=data["menu_button"]|{"future_field":True}
             return True
         raise AssertionError("Unexpected Telegram call")
     monkeypatch.setattr(main,"tg_call",tg)
