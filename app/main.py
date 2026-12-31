@@ -353,8 +353,11 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
     await enforce_sliding_window(cache, 0, 60, 3600, "staging-send-sticker")
     webp = await asyncio.to_thread(telegram_sticker, raw)
     await send_sticker_to_chat(uid, webp)
-    async with db.acquire() as conn:
-        await record_growth(conn,uid,"sticker_sent")
+    try:
+        async with db.acquire() as conn:
+            await record_growth(conn,uid,"sticker_sent")
+    except Exception:
+        log.warning("Sticker sent; growth count unavailable")
     return {"sent": True}
 
 class GenerateRequest(BaseModel):

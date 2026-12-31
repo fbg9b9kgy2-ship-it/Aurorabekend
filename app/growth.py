@@ -99,6 +99,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
             owned=await conn.fetchval("SELECT 1 FROM sticker_packs WHERE pack_id=$1 AND owner_id=$2",pid,uid)
             if not owned:
                 raise HTTPException(404,"Pack not found")
+            if not await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",uid):
+                raise HTTPException(403,"Account frozen")
             prior=await conn.fetchrow("SELECT name,status FROM pack_publications WHERE pack_id=$1 AND owner_id=$2",pid,uid)
         if prior and prior["status"]=="published":
             return {"name":prior["name"], "url":"https://t.me/addstickers/"+prior["name"]}
