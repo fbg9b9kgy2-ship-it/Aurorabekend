@@ -142,8 +142,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   assert.equal(await ad('studio').count(),0);
   assert.equal(await page.locator('[data-preset]:visible').count(),6);
   const beforeTemplates=postCalls.length;
-  await page.locator('#heroTemplates').click();assert.equal(await page.locator('[data-template]').count(),8);
-  await page.locator('[data-template="2"]').click();await page.locator('#templateText').fill('МОЙ ТЕКСТ');
+  await page.locator('#heroTemplates').click();assert.equal(await page.locator('[data-template]').count(),20);
+  await page.locator('[data-template-group="Игры"]').click();assert.equal(await page.locator('[data-template]').count(),3);await page.locator('[data-template-group="Все"]').click();await page.locator('[data-template="2"]').click();await page.locator('[data-template-look="neon"]').click();await page.locator('#templateBg').click();assert.equal(await page.locator('.template-stage').getAttribute('data-bg'),'1');await page.locator('#templateText').fill('МОЙ ТЕКСТ');
   await page.locator('[data-template-color="#8ce2bd"]').click();
   assert(await page.locator('#templatePreview').evaluate(c=>c.getContext('2d').getImageData(256,256,1,1).data[3]>0));
   assert(await noOverflow(),'Template modal overflow');assert.equal(postCalls.length,beforeTemplates,'template must not spend generation quota');

@@ -82,7 +82,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.24.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.25.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -193,6 +193,18 @@ async def reset_quota(conn, uid):
         RETURNING quota_kind,quota_day,ai_grant_order_id""",uid)
     for job in stale:
         await restore_job_quota(conn,uid,job["quota_kind"],job["quota_day"],job["ai_grant_order_id"])
+    # A single explicitly designated staging tester may make up to three successful
+    # free jobs of each kind per UTC day. Global provider/storage caps remain mandatory.
+    # Recalculate from durable non-paid reservations rather than repeatedly adding credits.
+    if beta_open() and settings.beta_ai_tester_id > 0 and uid == settings.beta_ai_tester_id:
+        await conn.execute("""UPDATE users SET
+            free_quota_left=greatest(0,3-(SELECT count(*) FROM image_attempts
+                WHERE owner_id=$1 AND quota_kind='text' AND quota_day=(now() AT TIME ZONE 'UTC')::date
+                AND ai_grant_order_id IS NULL AND state IN ('running','completed'))),
+            photo_quota_left=greatest(0,3-(SELECT count(*) FROM image_attempts
+                WHERE owner_id=$1 AND quota_kind='photo' AND quota_day=(now() AT TIME ZONE 'UTC')::date
+                AND ai_grant_order_id IS NULL AND state IN ('running','completed')))
+            WHERE telegram_id=$1 AND NOT is_frozen""",uid)
 
 async def restore_job_quota(conn,uid,kind,day,grant_id=None):
     if grant_id is not None:
@@ -689,7 +701,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.24"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.25"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -718,7 +730,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.24")
+                log.warning("AURA_STAGING_MENU verified version=2.25")
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None
