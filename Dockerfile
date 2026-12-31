@@ -8,4 +8,4 @@ COPY schema.sql .
 COPY frontend ./frontend
 RUN useradd --create-home --uid 10001 aura
 USER aura
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --limit-concurrency 80 --port ${PORT:-8000}"]

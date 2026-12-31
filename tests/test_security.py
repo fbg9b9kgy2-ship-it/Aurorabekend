@@ -93,3 +93,21 @@ def test_extended_prompt_validation():
     assert EditRequest(mode="custom",prompt=text,image_png="x",consent=True).prompt==text
     with pytest.raises(ValidationError): GenerateRequest(prompt=text+"a")
     with pytest.raises(ValidationError): EditRequest(mode="custom",prompt=text+"a",image_png="x",consent=True)
+
+
+def test_upload_rejects_uncredentialed_request_before_reading():
+    """The ASGI guard responds before calling receive; no body allocation."""
+    import asyncio
+    from app.main import BoundPostBody
+    async def main():
+        sent=[]
+        async def forbidden(*args):
+            raise AssertionError("Body must not be read or forwarded")
+        async def send(message):
+            sent.append(message)
+        guard=BoundPostBody(forbidden)
+        scope={"type":"http","method":"POST","path":"/api/studio/drawing","headers":[]}
+        await guard(scope,forbidden,send)
+        assert sent[0]["status"]==401
+        assert guard.active_uploads==0
+    asyncio.run(main())

@@ -18,6 +18,8 @@ from app.security import enforce_sliding_window
 from app.economy import market_price, flag_sale, PRICE_TIERS, BASE_PRICE
 
 CATEGORIES = "^(animals|memes|anime|fantasy|emotions|gaming|holidays|romance|food|sports|space|nature|retro|pixel|comic|kawaii|typography|abstract|music|work|travel|other)$"
+DRAWING_USER_BYTES_CAP = 8*1024*1024
+DRAWING_USER_DAILY_BYTES = 4*1024*1024
 FIELDS = """submission_id,asset_id,title,category,similarity_flag,status,reason,published_at,created_at"""
 THEMES = ["Эмоции без слов", "Космические коты", "Зимняя сказка", "Мем дня", "Маленькие герои", "Фантастические питомцы"]
 QUIZ = [
@@ -170,10 +172,16 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 count(*) FILTER(WHERE owner_id=$1 AND drawing_hash IS NOT NULL AND created_at>now()-interval '24 hours') today,
                 count(*) FILTER(WHERE drawing_hash IS NOT NULL AND created_at>now()-interval '24 hours') daily,
                 coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)) FILTER(WHERE drawing_hash IS NOT NULL),0) drawings,
+                coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)) FILTER(WHERE drawing_hash IS NOT NULL AND owner_id=$1),0) mine_bytes,
+                coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)) FILTER(WHERE drawing_hash IS NOT NULL AND owner_id=$1 AND created_at>now()-interval '24 hours'),0) today_bytes,
                 coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) total FROM assets""",uid)
             if usage["mine"]>=20 or usage["today"]>=5 or usage["daily"]>=30:
                 raise HTTPException(429,"Drawing save limit reached")
             size=len(clean)+len(preview)
+            if usage["mine_bytes"]+size>DRAWING_USER_BYTES_CAP:
+                raise HTTPException(429,"Drawing personal storage limit reached")
+            if usage["today_bytes"]+size>DRAWING_USER_DAILY_BYTES:
+                raise HTTPException(429,"Drawing daily storage limit reached")
             if usage["drawings"]+size>25*1024*1024 or usage["total"]+size+await storage_reserve(conn)>STORAGE_CAP:
                 raise HTTPException(503,"Drawing storage full")
             row=await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,clean_png,preview_png,is_watermarked,drawing_hash)

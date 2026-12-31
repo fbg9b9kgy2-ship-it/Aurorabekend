@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from app.config import settings
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
@@ -81,7 +82,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.23.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.24.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -101,10 +102,39 @@ class BoundPostBody:
     """Bound actual ASGI bytes, including requests without Content-Length."""
     def __init__(self, app: ASGIApp):
         self.app = app
+        self.active_uploads = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
+        path=scope.get("path","")
+        # Reject missing/malformed bearer before consuming a potentially large body.
+        hdr=dict(scope.get("headers",[]))
+        public={"/api/auth/session","/api/tg/webhook","/api/ads/s2s-callback"}
+        auth=hdr.get(b"authorization",b"")
+        if path.startswith("/api/") and path not in public and (
+                not auth.startswith(b"Bearer ") or not 8<len(auth)<=256):
+            return await JSONResponse({"detail":"Open Aura in Telegram"},status_code=401)(scope,receive,send)
+        # Check real session for raw uploads, not merely the presence of a header.
+        if path in {"/api/studio/drawing","/api/studio/edit"}:
+            if self.active_uploads>=12:
+                return await JSONResponse({"detail":"Upload queue busy; retry later"},status_code=503)(scope,receive,send)
+            self.active_uploads+=1
+            try:
+                try:
+                    valid=bool(cache and await cache.get(token_key(auth[7:].decode("ascii"))))
+                except (UnicodeError, ValueError):
+                    valid=False
+                except RedisError:
+                    return await JSONResponse({"detail":"Server busy; retry later"},status_code=503)(scope,receive,send)
+                if not valid:
+                    return await JSONResponse({"detail":"Session expired; reopen Aura"},status_code=401)(scope,receive,send)
+                return await self._bounded(scope,receive,send)
+            finally:
+                self.active_uploads-=1
+        return await self._bounded(scope,receive,send)
+
+    async def _bounded(self, scope: Scope, receive: Receive, send: Send):
         limit = {"/api/studio/drawing": 1150 * 1024, "/api/studio/edit": 1500 * 1024}.get(scope.get("path"), 65536)
         body = bytearray()
         try:
@@ -193,9 +223,18 @@ async def get_user(request:Request,authorization: str = Header(default="")):
     uid = await cache.get(token_key(authorization[7:]))
     if not uid:
         raise HTTPException(401, "Session expired; reopen Aura")
-    await enforce_sliding_window(cache, int(uid), 120, 60, "authenticated-api")
+    uid=int(uid)
+    await enforce_sliding_window(cache,uid,120,60,"authenticated-api")
+    path=request.url.path
+    if request.method=="GET" and re.fullmatch(r"/api/(?:assets|market|contests|test-wallet/assets|drops)/[^/]+/(?:image|purchased)",path):
+        # Common egress budget across gallery, market, feed, contests and drops.
+        await enforce_sliding_window(cache,uid,60,60,"media-read")
+        await enforce_sliding_window(cache,0,300,60,"media-read-global")
     async with db.acquire() as conn:
-        await ensure_action(conn,int(uid),request.method,request.url.path)
+        await ensure_action(conn,uid,request.method,path)
+        if path.startswith(("/api/admin/","/api/moderation")) and await conn.fetchval(
+                "SELECT is_frozen FROM users WHERE telegram_id=$1",uid):
+            raise HTTPException(403,"Account frozen")
     return int(uid)
 
 class SessionRequest(BaseModel):
@@ -294,6 +333,56 @@ async def generation_budget(conn, paid=False):
         if counts["free_recent"] >= min(5,max(0,settings.image_daily_global_limit)):
             return "daily"
     return "available"
+
+@app.get("/api/admin/launch-readiness")
+async def launch_readiness(uid=Depends(get_user)):
+    """Read-only operational snapshot; never asserts legal/payment readiness."""
+    if not is_admin(uid):
+        raise HTTPException(403,"Administrator access required")
+    await enforce_sliding_window(cache,uid,5,60,"launch-readiness")
+    async with db.acquire() as conn:
+        if await restriction(conn,uid) or await conn.fetchval(
+                "SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Administrator access required")
+        counts=await conn.fetchrow("""SELECT
+            (SELECT count(*) FROM image_attempts) total_attempts,
+            (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours'
+                AND ai_grant_order_id IS NULL) free_attempts_24h,
+            (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours'
+                AND ai_grant_order_id IS NOT NULL) paid_attempts_24h,
+            (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '7 days') attempts_7d,
+            (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '7 days'
+                AND state='completed') completed_7d,
+            (SELECT count(*) FROM creator_submissions WHERE status='pending') moderation_pending,
+            (SELECT count(*) FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                WHERE s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen
+                AND NOT EXISTS(SELECT 1 FROM active_account_restrictions r WHERE r.user_id=s.owner_id)) published,
+            (SELECT count(*) FROM abuse_reports WHERE status IN ('open','reviewing')) reports_open,
+            (SELECT count(*) FROM support_tickets WHERE status IN ('open','escalated')) support_open,
+            (SELECT count(*) FROM orders WHERE status='checkout') checkout_pending,
+            (SELECT count(*) FROM orders WHERE status='checkout' AND created_at<now()-interval '1 hour') checkout_stale,
+            (SELECT count(*) FROM market_sale_reviews WHERE status='pending') risk_pending,
+            (SELECT count(*) FROM payment_exceptions) payment_exceptions""")
+        storage=await storage_availability(conn)
+        total_cap=min(300,max(0,settings.image_total_limit))
+        free_cap=min(5,max(0,settings.image_daily_global_limit))
+        paid_cap=paid_daily_limit()
+        free_status=await generation_budget(conn)
+        paid_status=await generation_budget(conn,paid=True)
+        outstanding_credits=await outstanding(conn)
+    return {"version":app.version,"mode":"staging" if settings.railway_environment_name=="staging" else "other",
+            "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
+                     "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
+                     "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
+                     "rewarded_enabled":settings.rewarded_enabled},
+            "counts":dict(counts),"capacity":{"total_cap":total_cap,"total_left":max(0,total_cap-counts["total_attempts"]),
+               "free_daily_cap":free_cap,"free_daily_left":max(0,free_cap-counts["free_attempts_24h"]),
+               "paid_daily_cap":paid_cap,"paid_daily_left":max(0,paid_cap-counts["paid_attempts_24h"]),
+               "free_status":free_status if free_status!="available" or storage["free_available"] else "storage",
+               "paid_status":paid_status if paid_status!="available" or storage["paid_available"] else "storage",
+               "outstanding_ai":outstanding_credits,"storage_remaining_bytes":storage["remaining_bytes"],
+               "storage_cap_bytes":STORAGE_CAP},
+            "manual_launch_review_required":True}
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
@@ -600,7 +689,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.23"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.24"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -629,7 +718,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.23")
+                log.warning("AURA_STAGING_MENU verified version=2.24")
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None

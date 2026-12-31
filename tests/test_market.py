@@ -70,6 +70,15 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert get("/api/assets",author)["assets"][0]["prompt"]=="My original cat"
         assert upload(author,art()).json()["asset"]["asset_id"]==aid
         assert len(get("/api/assets",author)["assets"])==1
+        # Keep deduplication even if the per-account storage ceiling is reached.
+        from app import market
+        with monkeypatch.context() as limited:
+            limited.setattr(market,"DRAWING_USER_BYTES_CAP",1)
+            r=upload(author,art("#f0a345","square"))
+            assert r.status_code==429 and r.json()["detail"]=="Drawing personal storage limit reached"
+            assert upload(author,art()).json()["asset"]["asset_id"]==aid
+        assert len(get("/api/assets",author)["assets"])==1
+
         assert c.get(f"/api/assets/{aid}/image",headers=buyer).status_code==404
         assert c.get(f"/api/assets/{aid}/image",headers=author).content==normalize_drawing(art())[0]
         params={"asset_id":aid,"title":"Космический кот","category":"animals","rights_confirmed":True}

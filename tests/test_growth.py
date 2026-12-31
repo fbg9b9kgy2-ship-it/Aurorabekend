@@ -47,6 +47,20 @@ def test_growth_and_native_packs(monkeypatch):
             assert c.post("/api/growth/event",headers=artist,json={"event":"template_open"}).status_code==200
         assert c.post("/api/growth/event",headers=artist,json={"event":"pack_published"}).status_code==422
         assert c.get("/api/admin/growth",headers=other).status_code==403
+        readiness_path="/api/admin/launch-readiness"
+        assert c.get(readiness_path).status_code==401
+        assert c.get(readiness_path,headers=other).status_code==403
+        snapshot=c.get(readiness_path,headers=adm)
+        assert snapshot.status_code==200,snapshot.text
+        snap=snapshot.json()
+        assert snap["manual_launch_review_required"] is True
+        assert snap["flags"]["payments_enabled"] is False
+        assert snap["capacity"]["free_daily_cap"]<=5
+        assert snap["capacity"]["total_left"]>=0
+        assert snap["capacity"]["storage_remaining_bytes"]>=0
+        assert snap["counts"]["checkout_pending"]>=snap["counts"]["checkout_stale"]>=0
+        assert calls==[]
+
         before=c.get("/api/admin/growth",headers=adm)
         assert before.status_code==200,before.text
         assert before.json()["template_users"]>=1
