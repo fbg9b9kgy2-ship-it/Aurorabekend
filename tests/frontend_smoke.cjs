@@ -138,7 +138,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('#promptDetails').click();await page.locator('#vScene').fill('чёткий контур');await page.locator('#vLight').selectOption('Неоновый');await page.locator('#vAvoid').fill('буквы');
   assert(await noOverflow(),'Prompt builder overflow');
   await page.locator('#vPromptUse').click();assert((await page.locator('#prompt').inputValue()).startsWith('Кот на Луне'));assert((await page.locator('#prompt').inputValue()).includes('чёткий контур'));assert((await page.locator('#prompt').inputValue()).includes('Неоновый'));assert.equal(postCalls.length,beforeBuilder);
-  await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),1);await page.locator('#closeModal').click();
+  await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),2);await page.locator('#closeModal').click();
   await page.locator('#prompt').fill('Кот на Луне');
   if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
   await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
