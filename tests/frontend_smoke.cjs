@@ -6,10 +6,10 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let free=1,photo=1,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
+ let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[];
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
@@ -56,8 +56,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
     const d=route.request().postDataJSON();const exists=packs[0].asset_ids.includes(d.asset_id);if(!exists)packs[0].asset_ids.push(d.asset_id);result={added:!exists,asset_count:packs[0].asset_ids.length};
   }
   else if(url.pathname==='/api/studio/character'){
-    const d=route.request().postDataJSON();assert.equal(d.pack_id,pid);assert.equal(d.emotion,'love');assert.equal(d.consent,true);assert.equal(photo,1);
-    photo=0;const a={asset_id:variant,prompt:'Aura Character · Любовь',preset_code:'character_love',is_watermarked:true};assets.unshift(a);packs[0].asset_ids.push(variant);result={asset:a,pack_added:true};
+    const d=route.request().postDataJSON();assert.equal(d.pack_id,pid);assert(['love','joy','thanks'].includes(d.emotion));assert.equal(d.consent,true);assert.equal(d.use_paid,false);assert(photo>0);
+    photo--;const a={asset_id:d.emotion==='love'?variant:d.emotion==='joy'?'55555555-5555-4555-8555-555555555555':'66666666-6666-4666-8666-666666666666',prompt:'Aura Character · '+({love:'Любовь',joy:'Радость',thanks:'Спасибо'}[d.emotion]),preset_code:'character_'+d.emotion,is_watermarked:true};assets.unshift(a);packs[0].asset_ids.push(variant);result={asset:a,pack_added:true};
   }
   else if(url.pathname==='/api/reports')result={items:[]};
   else if(url.pathname==='/api/activity')result={xp:0,level:1,tasks:[],badges:[],stats:{}};
@@ -203,7 +203,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   if(width===390)await page.screenshot({path:'/tmp/aura-editor-new.png'});
   await page.locator('[data-editor-tab="save"]').click();await page.locator('#drawingName').fill('Тест');await page.locator('#drawGallery').click();await page.locator('#galleryPreview').waitFor();assert(calls.includes('/api/studio/drawing'));
   await page.locator('#openCharacter').click();await page.locator('#characterTitle').fill('Тест персонажа');await page.locator('#characterBase').selectOption(id);await page.locator('#characterCreate').click();await page.locator('#characterGenerate').waitFor();
-  assert(await page.locator('#characterGenerate').isDisabled());await page.locator('[data-emotion="love"]').click();await page.locator('#characterConsent').check();assert(await page.locator('#characterGenerate').isEnabled());
+  assert(await page.locator('#characterGenerate').isDisabled());await page.locator('#characterSeries').click();await page.locator('[data-emotion="love"]').click();await page.locator('#characterConsent').check();assert(await page.locator('#characterGenerate').isDisabled(),'series cannot exceed quota');await page.locator('#characterSeries').click();await page.locator('[data-emotion="love"]').click();await page.locator('#characterConsent').check();assert(await page.locator('#characterGenerate').isEnabled());
   await page.locator('#characterGenerate').click();await page.locator('#characterResult').waitFor();assert.equal(postCalls.filter(x=>x==='/api/studio/character').length,1);assert(await page.locator('#characterGenerate').isDisabled());assert(await page.getByText('2 / 12',{exact:true}).isVisible());
   await page.locator('#characterResult').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('.preview-caption').textContent(),'Aura Character · Любовь');
   await page.locator('[data-tab="market"]').click();await page.locator('#marketGrid').waitFor();assert(await noOverflow(),'Market overflow');

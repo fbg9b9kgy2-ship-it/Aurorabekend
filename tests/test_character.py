@@ -82,6 +82,30 @@ def test_character_reference_ownership_pack_and_shared_quota(monkeypatch):
         assert dashboard["ai_total"]==2 and dashboard["ai_completed"]==1 and dashboard["ai_failed"]==1
         assert dashboard["ai_total_cap"]==2 and dashboard["payments_enabled"] is False
         assert c.get("/api/admin/overview",headers=b).status_code==403
+        # A prepared/published Telegram pack is immutable, even via the character endpoint.
+        from uuid import UUID
+        async def mark_publishing(pack, uid):
+            async with main.db.acquire() as conn:
+                await conn.execute("INSERT INTO pack_publications(pack_id,owner_id,name,fingerprint) VALUES($1,$2,$3,'test')",
+                                   UUID(pack),uid,"test_"+pack.replace("-",""))
+        c.portal.call(mark_publishing,other_pid,97602)
+        assert post(path,b,{"pack_id":other_pid,"emotion":"love","consent":True}).status_code==409
+        assert len(calls)==2
+        assert get("/api/me",b)["user"]["photo_quota_left"]==1
+        # Publication can begin while a provider call is in flight. Preserve its image,
+        # but never mutate the now-locked pack.
+        d=auth(97603)
+        late_pid,late_aid=create_pack(d)
+        monkeypatch.setattr(main.settings,"image_total_limit",3)
+        async def publish_during_edit(ref,mode,prompt):
+            await mark_publishing(late_pid,97603)
+            return pngs
+        monkeypatch.setattr(main,"edit_image",publish_during_edit)
+        r=post(path,d,{"pack_id":late_pid,"emotion":"joy","consent":True})
+        assert r.status_code==200,r.text
+        assert r.json()["pack_added"] is False
+        assert get("/api/packs",d)["items"][0]["asset_ids"]==[late_aid]
+        assert c.get(r.json()["asset"]["preview_url"],headers=d).status_code==200
 
 def test_character_prompt_modes_and_restrictions():
     from app.images import PHOTO_MODES

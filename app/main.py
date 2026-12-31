@@ -83,7 +83,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.26.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.27.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -578,9 +578,11 @@ async def character_variant(body: CharacterRequest, uid=Depends(get_user)):
     await enforce_sliding_window(cache,uid,6,60,"edit-prepare")
     await enforce_sliding_window(cache,0,30,60,"edit-prepare-global")
     async with db.acquire() as conn:
-        pack=await conn.fetchrow("SELECT asset_ids FROM sticker_packs WHERE owner_id=$1 AND pack_id=$2",uid,body.pack_id)
+        pack=await conn.fetchrow("SELECT asset_ids, EXISTS(SELECT 1 FROM pack_publications n WHERE n.pack_id=sticker_packs.pack_id) AS locked FROM sticker_packs WHERE owner_id=$1 AND pack_id=$2",uid,body.pack_id)
     if not pack:
         raise HTTPException(404,"Pack not found")
+    if pack["locked"]:
+        raise HTTPException(409,"Pack publication started; create a new pack")
     ids=pack["asset_ids"]
     if len(ids)>=12:
         raise HTTPException(409,"Pack is full")
@@ -614,7 +616,7 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None,
                 # Serialize against pack removal/changes before reserving the limited attempt.
                 if not await conn.fetchval("""SELECT 1 FROM sticker_packs
                     WHERE owner_id=$1 AND pack_id=$2 AND asset_ids[1]=$3
-                    AND cardinality(asset_ids)<12""",uid,pack_id,ref_id):
+                    AND cardinality(asset_ids)<12 AND NOT EXISTS(SELECT 1 FROM pack_publications n WHERE n.pack_id=sticker_packs.pack_id)""",uid,pack_id,ref_id):
                     raise HTTPException(409,"Pack changed; reopen and try again")
             grant_id=None
             await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
@@ -673,7 +675,7 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None,
                     pack_added=bool(await conn.fetchval("""UPDATE sticker_packs
                         SET asset_ids=array_append(asset_ids,$3::uuid)
                         WHERE owner_id=$1 AND pack_id=$2 AND asset_ids[1]=$4
-                        AND cardinality(asset_ids)<12 RETURNING 1""",uid,pack_ref[0],row["asset_id"],pack_ref[1]))
+                        AND cardinality(asset_ids)<12 AND NOT EXISTS(SELECT 1 FROM pack_publications n WHERE n.pack_id=sticker_packs.pack_id) RETURNING 1""",uid,pack_ref[0],row["asset_id"],pack_ref[1]))
     except BaseException as exc:
         async with db.acquire() as conn,conn.transaction():
             await lock_user(conn,uid)
@@ -724,7 +726,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.26"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.27"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -753,7 +755,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.26")
+                log.warning("AURA_STAGING_MENU verified version=2.27")
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None
