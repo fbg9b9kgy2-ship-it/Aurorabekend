@@ -828,9 +828,12 @@ function openEditor(initialId=null,template=null,photoFirst=false){
     if(!out)return notice('Быстрая обработка подходит для однотонного фона. Для сложного фото используйте «Удалить фон» вручную или AI.');
     let l=512,t=512,r=-1,b=-1;for(let y=0;y<512;y++)for(let x=0;x<512;x++)if(out.data[(y*512+x)*4+3]>8){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}if(r<l)return notice('Не удалось выделить объект');
     const src=document.createElement('canvas');src.width=src.height=512;src.getContext('2d').putImageData(out,0,0);
-    const fitted=document.createElement('canvas');fitted.width=fitted.height=512;const fc=fitted.getContext('2d'),w=r-l+1,hh=b-t+1,scale=Math.min(446/w,446/h);fc.drawImage(src,l,t,w,hh,(512-w*scale)/2,(512-hh*scale)/2,w*scale,hh*scale);
+    const fitted=document.createElement('canvas');fitted.width=fitted.height=512;const fc=fitted.getContext('2d'),w=r-l+1,hh=b-t+1,scale=Math.min(446/w,446/hh);fc.drawImage(src,l,t,w,hh,(512-w*scale)/2,(512-hh*scale)/2,w*scale,hh*scale);
     const mask=document.createElement('canvas');mask.width=mask.height=512;const mc=mask.getContext('2d');mc.drawImage(fitted,0,0);mc.globalCompositeOperation='source-in';mc.fillStyle='#fff';mc.fillRect(0,0,512,512);
-    checkpoint(original);ctx.clearRect(0,0,512,512);for(let i=0;i<16;i++){const a=i*Math.PI/8;ctx.drawImage(mask,Math.round(Math.cos(a)*7),Math.round(Math.sin(a)*7));}ctx.drawImage(fitted,0,0);notice('Стикер подготовлен локально. Можно отменить одним нажатием.');
+    const result=document.createElement('canvas');result.width=result.height=512;const rc=result.getContext('2d');
+    for(let i=0;i<16;i++){const a=i*Math.PI/8;rc.drawImage(mask,Math.round(Math.cos(a)*7),Math.round(Math.sin(a)*7));}rc.drawImage(fitted,0,0);
+    const output=rc.getImageData(0,0,512,512);if(!output.data.some((v,i)=>i%4===3&&v>8))return notice('Не удалось подготовить стикер. Исходник сохранён.');
+    checkpoint(original);ctx.putImageData(output,0,0);notice('Стикер подготовлен локально. Можно отменить одним нажатием.');
   });
   button('drawLocal',()=>saveDraft());
   function draftImage(data){return new Promise((resolve,reject)=>{if(typeof data!=='string'||!data.startsWith('data:image/png;base64,')||data.length>1500000)return reject(Error('Invalid draft'));const im=new Image();im.onload=()=>im.width===512&&im.height===512?resolve(im):reject(Error('Invalid draft size'));im.onerror=reject;im.src=data;});}
