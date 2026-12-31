@@ -61,6 +61,7 @@ async def lifespan(_: FastAPI):
             await conn.fetchval("SELECT count(acquisition_source) FROM users")
             await conn.fetchval("SELECT count(*) FROM ai_grants")
             await conn.fetchval("SELECT count(*) FROM market_favorites")
+            await conn.fetchval("SELECT count(*) FROM market_likes")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
@@ -80,7 +81,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.22.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.23.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -599,7 +600,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.22"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.23"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -628,7 +629,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.22")
+                log.warning("AURA_STAGING_MENU verified version=2.23")
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None

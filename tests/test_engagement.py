@@ -49,6 +49,22 @@ def test_v210_engagement_end_to_end(monkeypatch):
         item=next(x for x in r["items"] if x["submission_id"]==sid)
         assert "perceptual_hash" not in item
         key=item["creator_key"]
+        # Likes and favorites are independent, idempotent, and never change XTR price.
+        assert c.post(f"/api/market/{sid}/like",json={"enabled":True}).status_code==401
+        assert post(f"/api/market/{sid}/like",author,{"enabled":True}).status_code==404
+        for _ in range(2):
+            liked=post(f"/api/market/{sid}/like",buyer,{"enabled":True})
+            assert liked.status_code==200 and liked.json()=={"enabled":True,"likes":1}
+        actual=next(x for x in get("/api/market?q=V210",buyer)["items"] if x["submission_id"]==sid)
+        assert actual["liked"] and actual["likes"]==1 and not actual["favorite"]
+        assert actual["price_xtr"]==item["price_xtr"] and actual["price_sales"]==item["price_sales"]==0
+        assert get("/api/market?scope=liked",buyer)["items"][0]["submission_id"]==sid
+        assert not get("/api/market?scope=liked",friend)["items"]
+        page=get("/api/market?q=V210&limit=1",buyer)
+        assert len(page["items"])==1 and page["has_more"]
+        assert len(get("/api/market?q=V210&limit=1&offset=1",buyer)["items"])==1
+        assert c.get("/api/market?limit=25",headers=buyer).status_code==400
+
         assert post(f"/api/market/{sid}/favorite",author,{"enabled":True}).status_code==404
         for _ in range(2):
             assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":True}).status_code==200
@@ -56,12 +72,17 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert post(f"/api/creators/{key}/follow",buyer,{"enabled":True}).status_code==200
         assert post(f"/api/creators/{key}/follow",author,{"enabled":True}).status_code==404
         assert get("/api/market?scope=favorite",buyer)["items"][0]["submission_id"]==sid
+        assert post(f"/api/market/{sid}/like",buyer,{"enabled":False}).json()=={"enabled":False,"likes":0}
+        assert not get("/api/market?scope=liked",buyer)["items"]
+        assert get("/api/market?scope=favorite",buyer)["items"][0]["submission_id"]==sid
+        assert post(f"/api/market/{sid}/like",buyer,{"enabled":True}).json()["likes"]==1
         assert {x["submission_id"] for x in get("/api/market?scope=following",buyer)["items"]}=={sid,sid2}
         assert get("/api/market?q=V210&sort=popular",buyer)["items"][0]["submission_id"]==sid
         assert get(f"/api/market?author={key}&similar={sid}",buyer)["items"][0]["submission_id"]==sid2
         stats=get("/api/creator/analytics",author)
         assert stats["followers"]==1 and next(x for x in stats["items"] if x["submission_id"]==sid)["views"]==1
         assert next(x for x in stats["items"] if x["submission_id"]==sid)["favorites"]==1
+        assert next(x for x in stats["items"] if x["submission_id"]==sid)["likes"]==1
         assert post("/api/packs",buyer,{"title":"Foreign","asset_ids":[aid]}).status_code==404
         assert post("/api/packs",author,{"title":"Repeated","asset_ids":[aid,aid]}).status_code==400
         pack=post("/api/packs",author,{"title":"My pack","asset_ids":[aid,aid2]})
@@ -108,3 +129,6 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert not get("/api/community",author)["guild"]["is_owner"]
         assert post("/api/admin/users/99803/restriction",admin,{"mode":"partial","duration_hours":24,"reason":"Test restriction"}).status_code==200
         assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":False}).status_code==403
+        assert post(f"/api/market/{sid}/like",buyer,{"enabled":True}).status_code==403
+        blocked_likes=next(x for x in get("/api/market?q=V210",friend)["items"] if x["submission_id"]==sid)
+        assert blocked_likes["likes"]==0

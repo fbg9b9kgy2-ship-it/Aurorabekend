@@ -260,7 +260,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
     @app.get("/api/moderation")
     async def queue(reviewed:bool=False,offset:int=0,uid=Depends(get_user)):
         require_mod(uid)
-        if not 0<=offset<=500:
+        if not 0<=offset<=500 or not 1<=limit<=24:
             raise HTTPException(400,"Invalid filter")
         async with get_db().acquire() as conn:
             rows=await conn.fetch("SELECT "+FIELDS+""", (owner_id=$2) AS mine
@@ -313,8 +313,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
 
     @app.get("/api/market")
     async def market(q:str="",category:str="",scope:str="all",sort:str="new",author:UUID|None=None,
-                     similar:UUID|None=None,offset:int=0,uid=Depends(get_user)):
-        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)) or scope not in ("all","mine","purchased","favorite","following") or sort not in ("new","popular","popular30","recommended") or not 0<=offset<=500:
+                     similar:UUID|None=None,offset:int=0,limit:int=24,uid=Depends(get_user)):
+        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)) or scope not in ("all","mine","purchased","favorite","following","liked") or sort not in ("new","popular","popular30","recommended") or not 0<=offset<=500 or not 1<=limit<=24:
             raise HTTPException(400,"Invalid search")
         async with get_db().acquire() as conn:
             reference=None
@@ -329,6 +329,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
             rows=await conn.fetch("""SELECT * FROM (SELECT s.submission_id,s.title,s.category,s.published_at,s.perceptual_hash,s.created_at,
                 u.creator_key,coalesce(nullif(u.username,''),'Автор Aura') AS author_name,
                 (SELECT count(*) FROM market_favorites WHERE submission_id=s.submission_id) favorites,
+                (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id
+                  WHERE l.submission_id=s.submission_id AND NOT lu.is_frozen
+                  AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)) likes,
+                EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1) liked,
                 EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1) favorite,
                 EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1) following,
                 (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales,
@@ -345,6 +349,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
                   WHERE f.submission_id=s.submission_id AND f.user_id<>s.owner_id AND NOT fu.is_frozen
                   AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=fu.telegram_id)
                   AND f.created_at>now()-interval '7 days') +
+                 (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id
+                  WHERE l.submission_id=s.submission_id AND l.user_id<>s.owner_id AND NOT lu.is_frozen
+                  AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)
+                  AND l.created_at>now()-interval '7 days') +
                  25*(SELECT count(DISTINCT buyer_id) FROM market_clean_sales
                   WHERE listing_id=s.submission_id AND paid_at>now()-interval '7 days')) trend7,
                 ((SELECT count(*) FROM market_views v JOIN users vu ON vu.telegram_id=v.viewer_id
@@ -355,6 +363,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
                   WHERE f.submission_id=s.submission_id AND f.user_id<>s.owner_id AND NOT fu.is_frozen
                   AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=fu.telegram_id)
                   AND f.created_at>now()-interval '30 days') +
+                 (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id
+                  WHERE l.submission_id=s.submission_id AND l.user_id<>s.owner_id AND NOT lu.is_frozen
+                  AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)
+                  AND l.created_at>now()-interval '30 days') +
                  25*(SELECT count(DISTINCT buyer_id) FROM market_clean_sales
                   WHERE listing_id=s.submission_id AND paid_at>now()-interval '30 days')) trend30,
                 (SELECT count(*) FROM market_favorites f JOIN creator_submissions t USING(submission_id)
@@ -368,16 +380,17 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 AND ($5='all' OR ($5='mine' AND s.owner_id=$1) OR ($5='purchased' AND EXISTS(
                     SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                     OR ($5='favorite' AND EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1))
-                    OR ($5='following' AND EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1)))
+                    OR ($5='following' AND EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1))
+                    OR ($5='liked' AND EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1)))
                 AND ($6::uuid IS NULL OR u.creator_key=$6)
                 AND ($7::uuid IS NULL OR s.submission_id<>$7)
                 ) ranked ORDER BY CASE WHEN $8='popular' THEN trend7 WHEN $8='popular30' THEN trend30 ELSE 0 END DESC,
                 CASE WHEN $8='recommended' THEN affinity ELSE 0 END DESC,
-                created_at DESC,submission_id DESC LIMIT $9 OFFSET $10""",uid,q.strip(),category,payments_open(),scope,author,similar,sort,500 if similar else 25,0 if similar else offset)
+                created_at DESC,submission_id DESC LIMIT $9 OFFSET $10""",uid,q.strip(),category,payments_open(),scope,author,similar,sort,500 if similar else limit+1,0 if similar else offset)
             if reference:
-                rows=sorted(rows,key=lambda r:(int(r["perceptual_hash"],16)^int(reference,16)).bit_count())[offset:offset+25]
+                rows=sorted(rows,key=lambda r:(int(r["perceptual_hash"],16)^int(reference,16)).bit_count())[offset:offset+limit+1]
             price=await conn.fetchval("SELECT price_xtr FROM products WHERE product_code='market_sticker_49' AND is_active")
-        return {"items":[{k:v for k,v in dict(r).items() if k not in ("perceptual_hash","affinity","created_at")}|{"price_xtr":market_price(r["price_sales"]) if price is not None else None} for r in rows[:24]],"payments_enabled":payments_open() and price is not None,"price_tiers":PRICE_TIERS,"price_hold_days":25,"has_more":len(rows)>24,"offset":offset}
+        return {"items":[{k:v for k,v in dict(r).items() if k not in ("perceptual_hash","affinity","created_at")}|{"price_xtr":market_price(r["price_sales"]) if price is not None else None} for r in rows[:limit]],"payments_enabled":payments_open() and price is not None,"price_tiers":PRICE_TIERS,"price_hold_days":25,"has_more":len(rows)>limit,"offset":offset}
 
     @app.get("/api/market/{sid}/image")
     async def preview(sid:UUID,uid=Depends(get_user)):

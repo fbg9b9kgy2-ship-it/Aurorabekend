@@ -112,6 +112,26 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 await conn.execute("DELETE FROM market_favorites WHERE user_id=$1 AND submission_id=$2",uid,sid)
         return {"enabled":body.enabled}
 
+    @app.post("/api/market/{sid}/like")
+    async def like(sid:UUID,body:Toggle,uid=Depends(get_user)):
+        await rate(uid,"market-like")
+        async with get_db().acquire() as conn,conn.transaction():
+            await write_guard(conn,uid,f"/api/market/{sid}/like")
+            if body.enabled:
+                listing=await visible(conn,sid,uid)
+                if not listing or listing["owner_id"]==uid:
+                    raise HTTPException(404,"Artwork unavailable")
+                if not await conn.fetchval("SELECT 1 FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid):
+                    if await conn.fetchval("SELECT count(*) FROM market_likes WHERE user_id=$1",uid)>=200:
+                        raise HTTPException(429,"Likes limit reached")
+                    await conn.execute("INSERT INTO market_likes(user_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
+            else:
+                await conn.execute("DELETE FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid)
+            count=await conn.fetchval("""SELECT count(*) FROM market_likes l JOIN users u ON u.telegram_id=l.user_id
+                WHERE l.submission_id=$1 AND NOT u.is_frozen
+                AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=u.telegram_id)""",sid)
+        return {"enabled":body.enabled,"likes":count}
+
     @app.post("/api/market/{sid}/view")
     async def track_view(sid:UUID,uid=Depends(get_user)):
         await rate(uid,"market-view",30)
@@ -152,6 +172,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
             rows=await conn.fetch("""SELECT s.submission_id,s.title,s.status,
                 (SELECT count(*) FROM market_views WHERE submission_id=s.submission_id) views,
                 (SELECT count(*) FROM market_favorites WHERE submission_id=s.submission_id) favorites,
+                (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id WHERE l.submission_id=s.submission_id AND NOT lu.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)) likes,
                 (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales,
                 (SELECT count(DISTINCT buyer_id) FROM market_clean_sales WHERE listing_id=s.submission_id
                     AND available_at<=now() AND paid_at<=now()-interval '25 days') price_sales

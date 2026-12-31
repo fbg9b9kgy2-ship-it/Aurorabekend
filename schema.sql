@@ -304,6 +304,13 @@ CREATE TABLE IF NOT EXISTS market_favorites (
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,submission_id)
 );
 CREATE INDEX IF NOT EXISTS idx_favorites_submission ON market_favorites(submission_id);
+-- v2.23: independent reactions; not currency, rewards or price inputs.
+CREATE TABLE IF NOT EXISTS market_likes (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,submission_id)
+);
+CREATE INDEX IF NOT EXISTS idx_likes_submission ON market_likes(submission_id);
+
 CREATE TABLE IF NOT EXISTS creator_follows (
   user_id bigint NOT NULL REFERENCES users(telegram_id), author_id bigint NOT NULL REFERENCES users(telegram_id),
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,author_id), CHECK(user_id<>author_id)

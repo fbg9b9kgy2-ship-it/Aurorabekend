@@ -398,7 +398,7 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 .hero-note span{width:8px;height:8px;flex:none;border-radius:50%;background:#51c5a5}
 @media(max-width:350px){.create-methods .method{padding:9px;grid-template-columns:30px minmax(0,1fr);gap:3px 5px}.create-methods .method-icon{width:30px;height:30px}.create-methods .method strong{font-size:12px}.create-methods .method small{font-size:10px}.quick-actions button{font-size:11px;padding:6px}}
 
-/* v2.22: a single, safe-area-aware bottom bar; Studio is the central primary action. */
+/* v2.23: a single, safe-area-aware bottom bar; Studio is the central primary action. */
 .nav{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;grid-template-rows:1fr!important;align-items:end;gap:2px;padding:5px 6px max(7px,env(safe-area-inset-bottom));overflow:visible}
 .nav button{width:100%;min-width:0;max-width:100%;min-height:56px;justify-content:center;gap:4px;padding:4px 0;white-space:nowrap;font-size:clamp(9px,2.7vw,12px);line-height:1.15;letter-spacing:-.18px}
 .nav button .nav-ico{font-size:21px}
@@ -413,7 +413,26 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 .engine-choice[aria-pressed=true]{background:var(--accent-soft)!important;border-color:var(--accent)!important;color:var(--accent-ink)}
 .engine-choice:disabled{opacity:.55}
 @media(max-width:350px){.nav{gap:1px;padding-inline:4px}.nav button{font-size:9px;letter-spacing:-.35px}.nav .nav-studio .nav-ico{width:45px;height:45px}.engine-choice{padding:9px 6px}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span class="vibe-word"> VIBE</span></div><div class="brand-sub">Тест · v2.22</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span><span>Активность</span></button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span><span>Маркет</span></button><button data-tab="studio" class="nav-studio"><span class="nav-ico" aria-hidden="true">✦</span><span>Студия</span></button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span><span>Работы</span></button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span><span>Профиль</span></button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+/* v2.23 — VIBE identity, real community feed, compact creation workspace. */
+:root[data-theme=dark]{--bg:#171421;--surface:#251f33;--surface-raised:#30283f;--card:#251f33;--border:#504260;--text:#faf8ff;--muted:#c3b9d0;--accent:#d9fa78;--accent2:#b4d95c;--on-accent:#171421;--accent-soft:#39452e;--accent-ink:#e3fcaa;--input-bg:#211b2e;--tile:#342940;--surface-hover:#3b304b;--nav-bg:rgba(32,26,46,.98);--disabled-bg:#3e374e;--disabled-ink:#b7aec4}
+.brand-title{font-size:15px;font-weight:900;letter-spacing:.065em;color:var(--accent-ink)}.vibe-word{font-size:inherit;color:inherit}
+.vibe-hero{isolation:isolate;overflow:hidden;position:relative;display:flex;align-items:center;min-height:143px;border:1px solid #7961a3;border-radius:20px;background:linear-gradient(135deg,#39235b,#251d3a 60%,#171421);color:#faf8ff;padding:17px 16px}
+.vibe-hero::after{content:"";position:absolute;z-index:-1;right:-25px;top:7px;width:146px;height:146px;border-radius:50%;background:radial-gradient(circle at 31% 21%,#e4a4ff,#8854e5 48%,#49316e 75%,#211b31 96%);box-shadow:0 0 34px #7953cb45}
+.vibe-hero strong{display:block;max-width:76%;font-size:clamp(23px,7vw,32px);font-weight:900;letter-spacing:-.035em;line-height:1.05}
+.vibe-hero strong em{color:#d9fa78;font-style:normal}.vibe-hero small{display:block;margin-top:9px;font-size:12px;color:#e4daf4}
+.feed-community{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.feed-link{display:flex;align-items:center;justify-content:center;gap:5px;min-height:48px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);font:inherit;font-size:12px;font-weight:700;padding:7px;cursor:pointer}
+.feed-link span{font-size:18px;color:var(--accent-ink)}
+.feed-filters{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:2px 0 4px;max-width:100%}.feed-filters::-webkit-scrollbar{display:none}.feed-filters button{white-space:nowrap;flex:none;min-height:40px;padding:9px 12px}
+.feed-filters [aria-pressed=true]{background:var(--accent)!important;color:var(--on-accent)!important;border-color:var(--accent)!important}
+.feed-grid{display:grid;gap:13px}.feed-card{display:grid;gap:10px;padding:12px;min-width:0}
+.feed-author{display:flex;gap:7px;align-items:center;justify-content:space-between;min-width:0}.feed-author-name{display:flex;align-items:center;gap:8px;min-width:0;border:0;background:none;color:var(--text);text-align:left;padding:0;cursor:pointer;font:inherit}.feed-author-name>span:last-child{min-width:0;overflow:hidden}.feed-author-name strong,.feed-author-name small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.feed-author-name small{font-size:11px;color:var(--muted);margin-top:3px}.feed-avatar{display:grid;place-items:center;flex:none;width:36px;height:36px;background:var(--accent-soft);color:var(--accent-ink);border-radius:12px;font-weight:850}
+.feed-author>.btn{flex:none;min-height:36px}.feed-author>.btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
+.feed-art{height:auto;aspect-ratio:1.25;width:100%;max-height:320px;overflow:hidden;background:var(--input-bg);border:1px solid var(--border);border-radius:14px;cursor:pointer;padding:0;display:grid;place-items:center}.feed-art img{display:block;width:100%;height:100%;object-fit:contain;min-height:0;max-height:320px}
+.feed-title{overflow-wrap:anywhere;min-width:0;font-size:15px}.feed-actions{display:grid;grid-template-columns:minmax(0,.66fr) minmax(0,1.34fr) minmax(0,1.1fr);gap:5px;align-items:center}.feed-actions .btn{padding:8px 4px;font-size:11px;min-height:42px;white-space:normal}.feed-like[aria-pressed=true]{color:#ff91b3!important;background:#52283d!important;border-color:#a95778!important}.feed-save[aria-pressed=true]{color:var(--accent-ink);border-color:var(--accent);background:var(--accent-soft)}.feed-stat{font-size:12px;color:var(--muted)}
+@media(max-width:350px){.feed-link{font-size:10px;padding:5px}.feed-author>.btn{font-size:10px}.vibe-hero::after{right:-42px}}
+
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">AURA<span class="vibe-word"> VIBE ✦</span></div><div class="brand-sub">Тест · v2.23</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="feed"><span class="nav-ico" aria-hidden="true">▤</span><span>Лента</span></button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span><span>Маркет</span></button><button data-tab="studio" class="nav-studio"><span class="nav-ico" aria-hidden="true">✦</span><span>Студия</span></button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span><span>Работы</span></button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span><span>Профиль</span></button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -421,7 +440,7 @@ const tg = window.Telegram?.WebApp;
 const themeKey='aura-theme-v216';
 let theme='dark';
 try{const t=localStorage.getItem(themeKey);if(t==='dark'||t==='light')theme=t;}catch{}
-function applyTheme(value){theme=value==='dark'?'dark':'light';document.documentElement.dataset.theme=theme;try{localStorage.setItem(themeKey,theme);}catch{}try{tg?.setHeaderColor?.(theme==='dark'?'#111827':'#ffffff');tg?.setBackgroundColor?.(theme==='dark'?'#0d111c':'#f6f4fa');}catch{}}
+function applyTheme(value){theme=value==='dark'?'dark':'light';document.documentElement.dataset.theme=theme;try{localStorage.setItem(themeKey,theme);}catch{}try{tg?.setHeaderColor?.(theme==='dark'?'#201a2e':'#ffffff');tg?.setBackgroundColor?.(theme==='dark'?'#171421':'#f6f4fa');}catch{}}
 applyTheme(theme);
 const accountScope=String(tg?.initDataUnsafe?.user?.id||'guest');
 const sessionKey='aura_session:'+accountScope,orderKey='aura_order:'+accountScope;
@@ -537,7 +556,7 @@ async function api(path, data, binary=false){
     for(const url of state.urls.values())URL.revokeObjectURL(url);
     state.urls.clear();
     for(const promise of state.dropUrls.values())Promise.resolve(promise).then(url=>URL.revokeObjectURL(url)).catch(()=>{});
-    state.dropUrls.clear();sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(orderKey);state.market=null;closeModal();render();
+    state.dropUrls.clear();sessionStorage.removeItem(sessionKey);sessionStorage.removeItem(orderKey);state.market=null;feed.request++;feed.data=null;feed.loading=false;feed.error='';closeModal();render();
     throw new Error('Сессия истекла. Откройте Aura заново.');
   }
   if(!res.ok){let d={};try{d=await res.json()}catch{}if(['Account fully restricted','Account partially restricted'].includes(d.detail)&&!state.checkingRestriction&&path!=='/api/me'){state.checkingRestriction=true;refresh().catch(()=>{}).finally(()=>state.checkingRestriction=false);}const ru={
@@ -681,7 +700,7 @@ async function pollOrder(attempts=15){
       const result=await api('/api/orders/'+encodeURIComponent(oid));
       if(result.status==='paid'||result.status==='refunded'||result.status==='expired'){
         notice(result.status==='paid'?'Оплата подтверждена сервером ✓':result.status==='refunded'?'Возврат подтверждён':'Счёт истёк');
-        state.order=null;sessionStorage.removeItem(orderKey);await refresh();if(state.tab==='market')loadMarket();return;
+        state.order=null;sessionStorage.removeItem(orderKey);await refresh();if(state.tab==='market')loadMarket();if(state.tab==='feed')loadFeed();return;
       }
       await sleep(1000);
     }
@@ -1184,7 +1203,7 @@ function studio(){
   const available=state.features.generation&&!!quotaSource('text'),source=quotaSource('text');
   const shown=state.stylesExpanded?presets:[...presets.slice(0,6),...presets.slice(6).filter(p=>p[0]===state.preset)];
   const reason=!state.token?'Для генерации откройте Aura в Telegram.':state.user?.is_frozen?'Аккаунт ограничен.':quotaHint('text');
-  return pageHeading('Создай свою эмоцию','AI, фото и собственное творчество.',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
+  return '<section class="vibe-hero"><div><strong>Вообрази.<br>Создай.<br><em>Удиви.</em></strong><small>Твоя идея. Твои правила.</small></div></section>'+pageHeading('Студия','',state.user?'<span class="tag '+(!available?'neutral':'')+'">'+h(state.user.ai_credits_left??0)+' AI-кредитов</span>':'<span class="tag neutral">Тест</span>')+
     '<div class="create-methods"><button id="openTextStudio" class="method '+(available?'text-method':'')+'"><span class="method-icon" aria-hidden="true">✦</span><strong>AI из текста</strong><small>'+(available?'Сгенерировать':'Лимит / вход')+'</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фото</strong><small>'+(state.features.photo_edit?'AI и ручные правки':'Ручные правки')+'</small></button><button id="heroTemplates" class="method template-method"><span class="method-icon"><canvas id="heroTemplate" width="512" height="512" aria-hidden="true"></canvas></span><strong>Мемы и шаблоны</strong><small>Бесплатно</small></button><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Свой дизайн</small></button></div>'+
      '<div class="quick-actions"><button id="homeGallery" class="btn btn-ghost">▦ Мои работы</button><button id="homeMarket" class="btn btn-ghost">◇ Магазин</button><button id="homeChallenge" class="btn btn-ghost">🏆 Конкурсы</button></div>'+
     '<button id="studioAgents" class="btn btn-ghost" style="width:100%;text-align:left;padding:14px"><strong>✦ AI-агенты</strong><span class="muted" style="display:block;margin-top:4px">Идея, промпт, стиль и серия стикеров</span></button>'+
@@ -1280,6 +1299,69 @@ async function moderationQueue(reviewed=false,offset=0){
     loadMarketImages(panel,true);
   }catch(e){if(panel.isConnected)panel.textContent=e.message;}
 }
+// The live feed uses the same moderated catalog, never VIBE Lab fixtures.
+const feedFilters=[['recommended','Для вас','all','recommended'],['new','Новое','all','new'],['popular','Популярное','all','popular'],['following','Подписки','following','new'],['favorite','Избранное','favorite','new'],['liked','Лайки','liked','new']];
+const feed={filter:'recommended',data:null,error:'',loading:false,request:0};
+function feedScreen(){
+  const d=feed.data,blocked=!!(state.user?.restriction||state.user?.is_frozen),f=feed.filter;
+  return pageHeading('Лента','Творчество сообщества Aura', '<button id="feedRefresh" class="btn btn-ghost btn-sm" aria-label="Обновить ленту">↻</button>')+
+    '<div class="feed-community"><button id="feedBattles" class="feed-link"><span aria-hidden="true">⚔</span>Батлы</button><button id="feedRaids" class="feed-link"><span aria-hidden="true">⚑</span>Гильдии</button><button id="feedDrops" class="feed-link"><span aria-hidden="true">◇</span>Дропы</button></div>'+
+    '<div class="feed-filters" aria-label="Разделы ленты">'+feedFilters.map(([id,label])=>'<button class="btn btn-ghost" data-feed-filter="'+id+'" aria-pressed="'+(f===id)+'">'+label+'</button>').join('')+'</div>'+
+    (!state.token?'<section class="card empty-state"><strong>Откройте Aura в Telegram</strong><p>Войдите, чтобы смотреть работы, лайкать и сохранять понравившееся.</p></section>':
+    feed.loading?'<div class="card muted" role="status">Обновляем ленту…</div>':feed.error?'<section class="card form-stack"><span>'+h(feed.error)+'</span><button id="feedRetry" class="btn btn-ghost">Повторить</button></section>':
+    !d||!d.items.length?'<section class="card empty-state"><span class="feature-mark" aria-hidden="true">✦</span><strong class="title-md">'+({following:'Пока нет работ от ваших авторов',favorite:'Избранное пока пусто',liked:'Пока нет понравившихся работ'}[f]||'Здесь появятся новые работы')+'</strong><p> '+(f==='favorite'?'Сохраняйте понравившиеся стикеры.':f==='following'?'Подпишитесь на интересного автора.':f==='liked'?'Поставьте сердечко работе.':'Создайте стикер и отправьте его на модерацию.')+'</p><button id="feedEmptyAction" class="btn btn-primary">'+(['following','favorite','liked'].includes(f)?'Смотреть ленту':'Создать стикер')+'</button></section>':
+    '<div id="feedGrid" class="feed-grid">'+d.items.map(x=>{
+      const sid=h(x.submission_id),mine=x.mine,disabled=blocked?' disabled':'';
+      return '<article class="card feed-card"><div class="feed-author"><button class="feed-author-name" data-feed-author="'+sid+'"><span class="feed-avatar" aria-hidden="true">'+h((x.author_name||'A').slice(0,1).toUpperCase())+'</span><span><strong>'+h(x.author_name||'Автор Aura')+'</strong><small>'+h(categoryLabels[x.category]||x.category)+'</small></span></button>'+(!mine?'<button class="btn btn-ghost btn-sm" data-feed-follow="'+sid+'" aria-pressed="'+!!x.following+'"'+disabled+'>'+(x.following?'Вы подписаны':'+ Подписка')+'</button>':'<span class="muted">Ваша работа</span>')+'</div>'+
+      '<button class="feed-art" data-feed-open="'+sid+'" aria-label="Открыть '+h(x.title)+'"><img data-market-img="'+sid+'" alt="'+h(x.title)+'" loading="lazy" decoding="async"></button>'+
+      '<div class="row-between"><strong class="feed-title">'+h(x.title)+'</strong><span class="muted">'+h(x.price_xtr??'—')+' ★</span></div>'+
+      '<div class="feed-actions">'+(mine?'<span class="feed-stat">♥ '+h(x.likes??0)+'</span><span class="feed-stat">▱ '+h(x.favorites??0)+'</span>':'<button class="btn btn-ghost feed-like" data-feed-like="'+sid+'" aria-label="Нравится" aria-pressed="'+!!x.liked+'"'+disabled+'>'+(x.liked?'♥':'♡')+' '+h(x.likes??0)+'</button><button class="btn btn-ghost feed-save" data-feed-save="'+sid+'" aria-label="'+(x.favorite?'Убрать из избранного':'В избранное')+'" aria-pressed="'+!!x.favorite+'"'+disabled+'>'+(x.favorite?'★ Сохранено':'☆ Сохранить')+'</button>')+'<button class="btn btn-ghost feed-detail" data-feed-open="'+sid+'">Подробнее ›</button></div></article>';
+    }).join('')+'</div><div class="row-gap">'+(d.offset>0?'<button id="feedPrev" class="btn btn-ghost flex1">← Назад</button>':'')+(d.has_more&&d.offset<496?'<button id="feedMore" class="btn btn-ghost flex1">Далее →</button>':'')+'</div>')+
+    demoAd('feed');
+}
+async function loadFeed(offset=0){
+  if(!state.token){render();return;}
+  const seq=++feed.request,token=state.token,selected=feedFilters.find(x=>x[0]===feed.filter)||feedFilters[0];
+  feed.loading=true;feed.error='';if(state.tab==='feed')render();
+  try{const d=await api('/api/market?'+new URLSearchParams({scope:selected[2],sort:selected[3],offset:String(offset),limit:'8'}));if(seq!==feed.request||token!==state.token)return;feed.data=d;}
+  catch(e){if(seq!==feed.request||token!==state.token)return;feed.error=e.message;}
+  finally{if(seq===feed.request){feed.loading=false;if(state.tab==='feed')render();}}
+}
+function bindFeed(){
+  const find=sid=>feed.data?.items.find(x=>x.submission_id===sid);
+  button('feedBattles',()=>state.token?creativeChallenge():notice('Откройте Aura в Telegram'));
+  button('feedRaids',()=>navigate('raids'));button('feedDrops',()=>navigate('drops'));
+  button('feedRefresh',()=>loadFeed());button('feedRetry',()=>loadFeed());
+  button('feedMore',()=>{loadFeed((feed.data?.offset||0)+8);window.scrollTo(0,0);});
+  button('feedPrev',()=>{loadFeed(Math.max(0,(feed.data?.offset||0)-8));window.scrollTo(0,0);});
+  button('feedEmptyAction',()=>{if(['following','favorite','liked'].includes(feed.filter)){feed.filter='recommended';loadFeed();}else navigate('studio');});
+  document.querySelectorAll('[data-feed-filter]').forEach(b=>b.onclick=()=>{feed.filter=b.dataset.feedFilter;loadFeed();});
+  document.querySelectorAll('[data-feed-open]').forEach(b=>b.onclick=()=>{const x=find(b.dataset.feedOpen);if(x)marketCheckout(x);});
+  document.querySelectorAll('[data-feed-author]').forEach(b=>b.onclick=()=>{const x=find(b.dataset.feedAuthor);if(!x)return;state.marketAuthor=x.creator_key;state.marketSimilar='';state.marketScope='all';state.marketQuery='';state.marketCategory='';navigate('market');});
+  document.querySelectorAll('[data-feed-like]').forEach(b=>b.onclick=async()=>{
+    const x=find(b.dataset.feedLike);if(!x)return;b.disabled=true;
+    try{const r=await api('/api/market/'+x.submission_id+'/like',{enabled:!x.liked});x.liked=r.enabled;x.likes=r.likes;
+      if(feed.filter==='liked'&&!r.enabled&&state.tab==='feed')loadFeed(feed.data.offset);else if(b.isConnected){b.textContent=(r.enabled?'♥':'♡')+' '+r.likes;b.setAttribute('aria-pressed',String(r.enabled));}}
+    catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}
+  });
+  document.querySelectorAll('[data-feed-save]').forEach(b=>b.onclick=async()=>{
+    const x=find(b.dataset.feedSave);if(!x)return;b.disabled=true;
+    try{const r=await api('/api/market/'+x.submission_id+'/favorite',{enabled:!x.favorite});x.favorite=r.enabled;
+      if(feed.filter==='favorite'&&!r.enabled&&state.tab==='feed')loadFeed(feed.data.offset);else if(b.isConnected){b.textContent=r.enabled?'★ Сохранено':'☆ Сохранить';b.setAttribute('aria-pressed',String(r.enabled));b.setAttribute('aria-label',r.enabled?'Убрать из избранного':'В избранное');}}
+    catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}
+  });
+  document.querySelectorAll('[data-feed-follow]').forEach(b=>b.onclick=async()=>{
+    const x=find(b.dataset.feedFollow);if(!x)return;
+    const buttons=[...document.querySelectorAll('[data-feed-follow]')].filter(el=>find(el.dataset.feedFollow)?.creator_key===x.creator_key);buttons.forEach(el=>el.disabled=true);
+    try{const r=await api('/api/creators/'+x.creator_key+'/follow',{enabled:!x.following});
+      feed.data?.items.filter(y=>y.creator_key===x.creator_key).forEach(y=>y.following=r.enabled);
+      if(feed.filter==='following'&&!r.enabled&&state.tab==='feed')loadFeed(feed.data.offset);else buttons.forEach(el=>{if(el.isConnected){el.textContent=r.enabled?'Вы подписаны':'+ Подписка';el.setAttribute('aria-pressed',String(r.enabled));}});}
+    catch(e){notice(e.message);}finally{buttons.forEach(el=>{if(el.isConnected)el.disabled=false;});}
+  });
+  if($('feedGrid'))loadMarketImages($('feedGrid'),false);
+}
+
+
 let marketImages=[],marketRequest=0;
 state.market=null;state.marketQuery='';state.marketCategory='';state.marketScope='all';state.marketSort='new';state.marketAuthor='';state.marketSimilar='';
 function marketScreen(){
@@ -1289,11 +1371,11 @@ function marketScreen(){
   return heading+'<section class="card market-controls"><div class="market-search-row"><input id="marketSearch" class="field" aria-label="Поиск стикеров" placeholder="Найти стикер" maxlength="80" value="'+h(state.marketQuery)+'"><button id="marketFind" class="btn btn-primary" style="width:auto">Найти</button></div>'+
     '<div class="filter-chips" aria-label="Подборки магазина">'+[['new','Новое'],['popular','Тренды недели'],['recommended','Для меня']].map(([k,label])=>'<button data-market-quick="'+k+'" aria-pressed="'+(state.marketSort===k)+'">'+label+'</button>').join('')+'</div>'+
     '<details id="marketFilters" '+(state.marketFiltersOpen?'open':'')+'><summary class="filter-summary">Фильтры и сортировка'+(filterCount?' · '+filterCount:'')+'</summary><div class="filter-fields"><label for="marketCategory" class="muted">Категория</label><select id="marketCategory" class="field">'+categories(true)+'</select><label for="marketScope" class="muted">Показывать</label><select id="marketScope" class="field"><option value="all">Все работы</option><option value="mine">Мои работы</option><option value="purchased">Мои покупки</option><option value="favorite">Избранное</option><option value="following">Подписки на авторов</option></select><label for="marketSort" class="muted">Сортировка</label><select id="marketSort" class="field"><option value="new">Сначала новые</option><option value="popular">Тренды · 7 дней</option><option value="popular30">Тренды · 30 дней</option><option value="recommended">По вашим интересам</option></select><button id="marketClearFilters" class="btn btn-ghost">Сбросить фильтры</button></div></details>'+
-    '<div class="row-gap"><button id="marketFavorites" class="btn btn-ghost flex1" '+(state.marketScope==='favorite'?'aria-pressed="true" style="border-color:var(--accent)"':'aria-pressed="false"')+'>♡ Избранное</button><button id="marketFollowing" class="btn btn-ghost flex1" '+(state.marketScope==='following'?'aria-pressed="true" style="border-color:var(--accent)"':'aria-pressed="false"')+'>Авторы</button></div>'+
+    '<div class="row-gap"><button id="marketFavorites" class="btn btn-ghost flex1" '+(state.marketScope==='favorite'?'aria-pressed="true" style="border-color:var(--accent)"':'aria-pressed="false"')+'>☆ Избранное</button><button id="marketFollowing" class="btn btn-ghost flex1" '+(state.marketScope==='following'?'aria-pressed="true" style="border-color:var(--accent)"':'aria-pressed="false"')+'>Авторы</button></div>'+
     (state.marketAuthor||state.marketSimilar?'<button id="marketReset" class="btn btn-ghost">'+(state.marketAuthor?'Работы автора':'Похожие работы')+' · Сбросить ✕</button>':'')+
-    '<div class="market-notice">'+(d?.payments_enabled?'Публикации после модерации.':'Каталог открыт, оплата временно отключена.')+'</div><details><summary class="filter-summary">Как меняется цена</summary><div class="muted" style="line-height:1.6">'+(d?.price_tiers?.length?h(d.price_tiers.map(([n,p])=>p).join(' / '))+' ★ — после '+h(d.price_tiers.map(([n])=>n).join(' / '))+' проверенных покупателей.':'Цена зависит от подтверждённого спроса.')+' Учитываются продажи после 25 дней холда без возвратов и финансовых флагов. Просмотры и избранное влияют только на тренды.</div></details></section>'+marketDemoAd()+
+    '<div class="market-notice">'+(d?.payments_enabled?'Публикации после модерации.':'Каталог открыт, оплата временно отключена.')+'</div><details><summary class="filter-summary">Как меняется цена</summary><div class="muted" style="line-height:1.6">'+(d?.price_tiers?.length?h(d.price_tiers.map(([n,p])=>p).join(' / '))+' ★ — после '+h(d.price_tiers.map(([n])=>n).join(' / '))+' проверенных покупателей.':'Цена зависит от подтверждённого спроса.')+' Учитываются продажи после 25 дней холда без возвратов и финансовых флагов. Просмотры, лайки и избранное влияют только на тренды.</div></details></section>'+marketDemoAd()+
     (state.marketError?'<section class="card form-stack">'+h(state.marketError)+'<button id="marketRetry" class="btn btn-ghost">Повторить</button></section>':!d?'<div class="muted" role="status">Загрузка каталога…</div>':!d.items.length?'<section class="card empty-state"><span class="feature-mark" aria-hidden="true">◇</span><strong class="title-md">Ничего не найдено</strong><p>Измените запрос или фильтры.</p><button id="marketEmptyReset" class="btn btn-ghost">Показать все работы</button></section>':
-      '<div id="marketGrid" class="market-grid">'+d.items.map(x=>'<article class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+h(categoryLabels[x.category]||x.category)+'</span><button class="author-link" data-author="'+h(x.creator_key)+'">'+h(x.author_name||'Автор Aura')+' ›</button><div class="market-meta"><span class="market-price">'+(x.price_xtr==null?'—':h(x.price_xtr)+' ★')+'</span><span class="muted">♥ '+h(x.favorites??0)+'</span>'+(!x.mine?'<button class="btn btn-ghost btn-sm" aria-label="'+(x.favorite?'Убрать из избранного':'В избранное')+'" aria-pressed="'+!!x.favorite+'" data-favorite="'+h(x.submission_id)+'">'+(x.favorite?'♥':'♡')+'</button>':'')+'</div><div class="muted">Продаж: '+h(x.sales??0)+' · Открытий: '+h(x.views??0)+'</div>'+
+      '<div id="marketGrid" class="market-grid">'+d.items.map(x=>'<article class="card market-tile"><img class="market-img" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><strong>'+h(x.title)+'</strong><span class="muted">'+h(categoryLabels[x.category]||x.category)+'</span><button class="author-link" data-author="'+h(x.creator_key)+'">'+h(x.author_name||'Автор Aura')+' ›</button><div class="market-meta"><span class="market-price">'+(x.price_xtr==null?'—':h(x.price_xtr)+' ★')+'</span><span class="muted">☆ '+h(x.favorites??0)+'</span>'+(!x.mine?'<button class="btn btn-ghost btn-sm" aria-label="'+(x.favorite?'Убрать из избранного':'В избранное')+'" aria-pressed="'+!!x.favorite+'" data-favorite="'+h(x.submission_id)+'">'+(x.favorite?'★':'☆')+'</button>':'')+'</div><div class="muted">Продаж: '+h(x.sales??0)+' · Открытий: '+h(x.views??0)+'</div>'+
       (x.purchased?'<button class="btn btn-primary" data-purchased="'+h(x.submission_id)+'">Скачать PNG</button>':x.mine?'<span class="owned">Ваша работа</span><button class="btn btn-ghost" data-market-buy="'+h(x.submission_id)+'">Подробнее</button>':'<button class="btn '+(d.payments_enabled&&x.sale_eligible?'btn-gold':'btn-ghost')+'" data-market-buy="'+h(x.submission_id)+'">'+(d.payments_enabled&&x.sale_eligible?'Купить':'Подробнее')+'</button>')+'</article>').join('')+'</div>'+'<div class="row-gap">'+(d.offset>0?'<button id="marketPrev" class="btn btn-ghost flex1">Назад</button>':'')+(d.has_more?'<button id="marketMore" class="btn btn-ghost flex1">Далее</button>':'')+'</div>');
 }
 async function loadMarket(offset=0){
@@ -1303,7 +1385,7 @@ async function loadMarket(offset=0){
 }
 function marketCheckout(x){
   if(!x.mine&&!state.user?.restriction)api('/api/market/'+x.submission_id+'/view',{}).catch(()=>{});
-  const live=!!(state.market?.payments_enabled&&state.features.payments&&x.sale_eligible&&!x.mine&&!x.purchased&&x.price_xtr>0);
+  const live=!!((state.tab==='feed'?feed.data?.payments_enabled:state.market?.payments_enabled)&&state.features.payments&&x.sale_eligible&&!x.mine&&!x.purchased&&x.price_xtr>0);
   modal('<div class="row-between"><div class="title-md">Стикер</div><button id="closeModal" class="btn btn-ghost" aria-label="Закрыть">✕</button></div>'+
     '<img class="market-img" style="max-height:250px;align-self:center" data-market-img="'+h(x.submission_id)+'" alt="'+h(x.title)+'"><div class="row-between"><div><div class="title-md">'+h(x.title)+'</div><div class="muted">'+h(categoryLabels[x.category]||x.category)+' · PNG 512×512</div></div><strong class="market-price">'+h(x.price_xtr??'—')+' ★</strong></div>'+
     '<div class="row-gap"><button id="viewAuthor" class="btn btn-ghost flex1">'+h(x.author_name||'Автор Aura')+' ›</button>'+(!x.mine?'<button class="btn btn-ghost flex1" id="followAuthor">'+(x.following?'Отписаться':'Подписаться')+'</button>':'')+'</div>'+
@@ -1312,9 +1394,9 @@ function marketCheckout(x){
     (state.features.test_wallet&&!x.mine&&!x.purchased&&x.price_xtr>0?'<button id="testMarketPay" class="btn btn-primary">Тест покупки · '+h(x.price_xtr)+' T★</button>':'')+
     '<div class="row-gap"><button class="btn btn-ghost flex1" id="similarSticker">Похожие работы</button>'+(!x.mine?'<button class="btn btn-ghost flex1" id="reportListing">Пожаловаться</button>':'')+'</div>');
   loadMarketImages($('modal'),true);
-  button('closeCheckout',closeModal);button('reportListing',()=>reportForm(x.submission_id));button('viewAuthor',()=>{state.marketAuthor=x.creator_key;state.marketSimilar='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();loadMarket();});button('downloadPurchased',async()=>{try{saveBlob(await api('/api/market/'+x.submission_id+'/purchased',undefined,true),'aura-sticker.png');}catch(e){notice(e.message);}});
-  button('similarSticker',()=>{state.marketSimilar=x.submission_id;state.marketAuthor='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();loadMarket();});
-  button('followAuthor',async()=>{const b=$('followAuthor');b.disabled=true;try{const r=await api('/api/creators/'+x.creator_key+'/follow',{enabled:!x.following});x.following=r.enabled;b.textContent=r.enabled?'Отписаться':'Подписаться';notice(r.enabled?'Подписка на автора сохранена':'Подписка снята');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
+  button('closeCheckout',closeModal);button('reportListing',()=>reportForm(x.submission_id));button('viewAuthor',()=>{state.marketAuthor=x.creator_key;state.marketSimilar='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();navigate('market');});button('downloadPurchased',async()=>{try{saveBlob(await api('/api/market/'+x.submission_id+'/purchased',undefined,true),'aura-sticker.png');}catch(e){notice(e.message);}});
+  button('similarSticker',()=>{state.marketSimilar=x.submission_id;state.marketAuthor='';state.marketScope='all';state.marketQuery='';state.marketCategory='';closeModal();navigate('market');});
+  button('followAuthor',async()=>{const b=$('followAuthor');b.disabled=true;try{const r=await api('/api/creators/'+x.creator_key+'/follow',{enabled:!x.following});x.following=r.enabled;if(state.tab==='feed'){feed.data?.items.filter(y=>y.creator_key===x.creator_key).forEach(y=>y.following=r.enabled);loadFeed(feed.data?.offset||0);}b.textContent=r.enabled?'Отписаться':'Подписаться';notice(r.enabled?'Подписка на автора сохранена':'Подписка снята');}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
 
   button('testMarketPay',()=>testPurchase('market_sticker_49',x.title,x.price_xtr,null,x.submission_id));
   if(live)button('shopPay',()=>offer('market_sticker_49',x.title,x.price_xtr,null,x.submission_id));
@@ -1328,7 +1410,7 @@ function bindMarket(){
   if($('marketSort')){$('marketSort').value=state.marketSort;$('marketSort').onchange=()=>{state.marketSort=$('marketSort').value;state.marketQuery=$('marketSearch').value;loadMarket();};}
   button('marketReset',()=>{state.marketAuthor='';state.marketSimilar='';loadMarket();});
   document.querySelectorAll('[data-author]').forEach(b=>b.onclick=()=>{state.marketAuthor=b.dataset.author;state.marketSimilar='';state.marketScope='all';state.marketQuery='';state.marketCategory='';loadMarket();});
-  document.querySelectorAll('[data-favorite]').forEach(b=>b.onclick=async()=>{const x=state.market.items.find(i=>i.submission_id===b.dataset.favorite);if(!x)return;b.disabled=true;try{const r=await api('/api/market/'+x.submission_id+'/favorite',{enabled:!x.favorite});x.favorite=r.enabled;x.favorites=Math.max(0,Number(x.favorites||0)+(r.enabled?1:-1));if(state.marketScope==='favorite')loadMarket();else{b.textContent=r.enabled?'♥':'♡';b.setAttribute('aria-pressed',String(r.enabled));b.setAttribute('aria-label',r.enabled?'Убрать из избранного':'В избранное');const label=b.previousElementSibling;if(label)label.textContent='♥ '+x.favorites;}}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
+  document.querySelectorAll('[data-favorite]').forEach(b=>b.onclick=async()=>{const x=state.market.items.find(i=>i.submission_id===b.dataset.favorite);if(!x)return;b.disabled=true;try{const r=await api('/api/market/'+x.submission_id+'/favorite',{enabled:!x.favorite});x.favorite=r.enabled;x.favorites=Math.max(0,Number(x.favorites||0)+(r.enabled?1:-1));if(state.marketScope==='favorite')loadMarket();else{b.textContent=r.enabled?'★':'☆';b.setAttribute('aria-pressed',String(r.enabled));b.setAttribute('aria-label',r.enabled?'Убрать из избранного':'В избранное');const label=b.previousElementSibling;if(label)label.textContent='☆ '+x.favorites;}}catch(e){notice(e.message);}finally{if(b.isConnected)b.disabled=false;}});
 
   if($('marketScope')){$('marketScope').value=state.marketScope;$('marketScope').onchange=()=>{state.marketScope=$('marketScope').value;state.marketQuery=$('marketSearch').value;loadMarket();};}
   button('marketMore',()=>{$('marketMore').disabled=true;loadMarket((state.market?.offset||0)+24);});
@@ -1563,9 +1645,9 @@ function render(){
   button('testWalletTop',()=>openTestWallet());
   const themeButton=$('topTheme');if(themeButton){themeButton.textContent=theme==='light'?'☾':'☀';themeButton.setAttribute('aria-label',theme==='light'?'Включить тёмную тему':'Включить светлую тему');themeButton.onclick=()=>{applyTheme(theme==='light'?'dark':'light');render();};}
   if(state.user?.restriction?.mode==='full')state.tab='profile';
-  $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='gallery'?galleryScreen():state.tab==='profile'?profile():state.tab==='market'?marketScreen():communityHeading()+communityScreen()+demoAd(state.tab);
+  $('screen').innerHTML=state.tab==='studio'?studio():state.tab==='gallery'?galleryScreen():state.tab==='profile'?profile():state.tab==='market'?marketScreen():state.tab==='feed'?feedScreen():communityHeading()+communityScreen()+demoAd(state.tab);
   $('orderStatus').hidden=!state.order;
-  document.querySelectorAll('[data-tab]').forEach(x=>{const selected=x.dataset.tab===state.tab||(x.dataset.tab==='raids'&&state.tab==='drops');x.classList.toggle('active',selected);if(selected)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
+  document.querySelectorAll('[data-tab]').forEach(x=>{const selected=x.dataset.tab===state.tab||(x.dataset.tab==='feed'&&['raids','drops'].includes(state.tab));x.classList.toggle('active',selected);if(selected)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
   button('testWalletProfile',()=>openTestWallet());button('betaGuide',openBetaGuide);
   button('themeLight',()=>{applyTheme('light');render();});button('themeDark',()=>{applyTheme('dark');render();});
   button('aiPlans',openAiPlans);
@@ -1575,7 +1657,7 @@ function render(){
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{const old=presets.find(p=>p[0]===state.preset);state.preset=x.dataset.preset;if(!state.prompt.trim()||state.prompt===old?.[3])state.prompt=presets.find(p=>p[0]===state.preset)[3];persistTextDraft();render();});
   document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();$('galleryPreview')?.scrollIntoView({block:'start',behavior:'auto'});});
   const prompt=$('prompt');if(prompt)prompt.oninput=()=>{state.prompt=prompt.value;persistTextDraft();$('promptCount').textContent=state.prompt.length+'/1000';$('generate').disabled=!state.prompt.trim()||!state.features.generation||!quotaSource('text')||state.busy||state.user?.is_frozen;};
-  if(state.tab==='market')bindMarket();
+  if(state.tab==='market')bindMarket();if(state.tab==='feed')bindFeed();
   if(state.tab==='gallery'||state.tab==='studio')bindThumbs();
   document.querySelectorAll('[data-recent-asset]').forEach(b=>b.onclick=()=>{state.active=b.dataset.recentAsset;navigate('gallery');});
   document.querySelectorAll('[data-prompt-idea]').forEach(b=>b.onclick=()=>{const field=$('prompt');if(!field)return;field.value=promptIdeas[Number(b.dataset.promptIdea)][1];field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();});
@@ -1779,8 +1861,8 @@ async function openAnalytics(){
   try{const d=await api('/api/creator/analytics');if(!p.isConnected)return;
     const total=k=>d.items.reduce((a,x)=>a+Number(x[k]||0),0);
     const link='https://t.me/AuraIA261bot?start=ref_'+String(state.user.telegram_id);
-    p.innerHTML='<div class="card form-stack"><div class="grid2">'+[['Открытия (уник.)',total('views')],['Избранное',total('favorites')],['Подписчики',d.followers],['Приглашённые',d.referrals]].map(([k,v])=>'<div class="stat"><div class="stat-val">'+h(v)+'</div><div class="stat-lbl">'+h(k)+'</div></div>').join('')+'</div><div class="muted">Открытия и избранное — по последним 30 работам. Открытие учитывается один раз на пользователя и товар, свои открытия не учитываются. Подписчики и приглашённые — по всему аккаунту.</div><strong>Пригласить друга</strong><input id="refLink" class="field" readonly value="'+h(link)+'"><button class="btn btn-primary" id="copyRef">Копировать ссылку</button><button id="shareRef" class="btn btn-ghost">Поделиться в Telegram</button><span class="muted">Засчитывается первая регистрация после запуска бота по ссылке. Выплаты пока отключены.</span></div>'+
-      (d.items.length?d.items.map(x=>'<div class="card"><strong>'+h(x.title)+'</strong><div class="muted">'+h(statuses[x.status])+' · Просмотры: '+x.views+' · ♥ '+x.favorites+' · Продажи: '+x.sales+'</div><div class="muted">Учтено в цене: '+h(x.price_sales??0)+' · '+h(x.price_xtr??49)+' ★</div></div>').join(''):'<div class="muted">Отправьте оригинальную работу на модерацию.</div>');
+    p.innerHTML='<div class="card form-stack"><div class="grid2">'+[['Открытия (уник.)',total('views')],['Избранное',total('favorites')],['Лайки',total('likes')],['Подписчики',d.followers],['Приглашённые',d.referrals]].map(([k,v])=>'<div class="stat"><div class="stat-val">'+h(v)+'</div><div class="stat-lbl">'+h(k)+'</div></div>').join('')+'</div><div class="muted">Открытия, лайки и избранное — по последним 30 работам. Открытие учитывается один раз на пользователя и товар, свои открытия не учитываются. Подписчики и приглашённые — по всему аккаунту.</div><strong>Пригласить друга</strong><input id="refLink" class="field" readonly value="'+h(link)+'"><button class="btn btn-primary" id="copyRef">Копировать ссылку</button><button id="shareRef" class="btn btn-ghost">Поделиться в Telegram</button><span class="muted">Засчитывается первая регистрация после запуска бота по ссылке. Выплаты пока отключены.</span></div>'+
+      (d.items.length?d.items.map(x=>'<div class="card"><strong>'+h(x.title)+'</strong><div class="muted">'+h(statuses[x.status])+' · Просмотры: '+x.views+' · ♥ '+h(x.likes??0)+' · ☆ '+h(x.favorites??0)+' · Продажи: '+x.sales+'</div><div class="muted">Учтено в цене: '+h(x.price_sales??0)+' · '+h(x.price_xtr??49)+' ★</div></div>').join(''):'<div class="muted">Отправьте оригинальную работу на модерацию.</div>');
     button('shareRef',inviteAura);button('copyRef',async()=>{try{await navigator.clipboard.writeText(link);notice('Ссылка скопирована');}catch{const f=$('refLink');f.focus();f.select();notice('Скопируйте выделенную ссылку');}});
   }catch(e){if(p.isConnected)p.textContent=e.message;}
 }
@@ -1862,10 +1944,10 @@ async function boot(){
       state.token=session.access_token;sessionStorage.setItem(sessionKey,state.token);
     }
     try{await refresh();}catch(e){if(state.token)throw e;const session=await api('/api/auth/session',{init_data:tg.initData});state.token=session.access_token;sessionStorage.setItem(sessionKey,state.token);await refresh();}
-    banner('');if(['drops','raids'].includes(state.tab))loadCommunity();if(state.tab==='market')loadMarket();if(state.order)pollOrder(5);
+    banner('');if(['drops','raids'].includes(state.tab))loadCommunity();if(state.tab==='market')loadMarket();if(state.tab==='feed')loadFeed();if(state.order)pollOrder(5);
   }catch(e){banner(e.message);}
 }
-function navigate(tab){if(state.user?.restriction?.mode==='full'&&tab!=='profile')return;state.tab=tab;render();window.scrollTo(0,0);if(['drops','raids'].includes(state.tab))loadCommunity();if(state.tab==='market')loadMarket();}
+function navigate(tab){if(state.user?.restriction?.mode==='full'&&tab!=='profile')return;state.tab=tab;render();window.scrollTo(0,0);if(['drops','raids'].includes(state.tab))loadCommunity();if(state.tab==='market')loadMarket();if(state.tab==='feed')loadFeed();}
 document.querySelectorAll('[data-tab]').forEach(x=>x.onclick=()=>navigate(x.dataset.tab));
 button('topSupport',openSupport);button('checkOrder',()=>pollOrder());$('modal').onclick=e=>{if(e.target.id==='modal')closeModal();};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').classList.contains('hidden'))closeModal();});

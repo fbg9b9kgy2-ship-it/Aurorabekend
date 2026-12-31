@@ -12,7 +12,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  let free=1,photo=1,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[];
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
- const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
+ const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
   if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
@@ -40,8 +40,10 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
-  else if(url.pathname==='/api/market')result={items,payments_enabled:false,price_tiers:wallet.price_tiers,offset:0,has_more:false};
-  else if(url.pathname.endsWith('/favorite')){items[0].favorite=true;result={enabled:true};}
+  else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:true),payments_enabled:false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
+  else if(url.pathname.endsWith('/favorite')){items[0].favorite=route.request().postDataJSON().enabled;result={enabled:items[0].favorite};}
+  else if(url.pathname.endsWith('/like')){items[0].liked=route.request().postDataJSON().enabled;items[0].likes=items[0].liked?1:0;result={enabled:items[0].liked,likes:items[0].likes};}
+  else if(url.pathname.endsWith('/follow')){items[0].following=route.request().postDataJSON().enabled;result={enabled:items[0].following};}
   else if(url.pathname==='/api/community')result={guild:null,drops:[],leaderboard:[]};
   else if(url.pathname==='/api/contests')result={theme:'Тестовая тема',ends:'2026-12-31',joined:false,items:[],previous:[]};
   else if(url.pathname==='/api/packs'){
@@ -72,10 +74,26 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
   const nav=await page.locator('.nav button').evaluateAll(nodes=>nodes.map(n=>({tab:n.dataset.tab,x:n.getBoundingClientRect().x,center:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2,y:n.getBoundingClientRect().bottom})));
-  assert.equal(nav.length,5);assert.equal(nav[2].tab,'studio');assert(Math.abs(nav[2].center-width/2)<2);
+  assert.equal(nav.length,5);assert.equal(nav[0].tab,'feed');assert.equal(nav[2].tab,'studio');assert(Math.abs(nav[2].center-width/2)<2);
   assert(nav.every(n=>Math.abs(n.y-nav[2].y)<2),'all tabs must share one row');
 
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.locator('[data-tab="feed"]').click();await page.locator('#feedGrid').waitFor();
+  assert(await noOverflow(),'Feed overflow '+width);
+  assert(await page.getByText('Тестовый стикер',{exact:true}).isVisible());
+  await page.locator('[data-feed-like]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-like]')?.textContent==='♥ 1');
+  assert.equal(await page.locator('[data-feed-save]').getAttribute('aria-pressed'),'false');
+  await page.locator('[data-feed-save]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-save]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('[data-feed-follow]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-follow]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('[data-feed-filter="favorite"]').click();await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('[data-feed-like]').getAttribute('aria-pressed'),'true');
+  await page.locator('[data-feed-save]').click();await page.getByText('Избранное пока пусто').waitFor();
+  await page.locator('[data-feed-filter="liked"]').click();await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('[data-feed-save]').getAttribute('aria-pressed'),'false');
+  await page.locator('[data-feed-like]').click();await page.getByText('Пока нет понравившихся работ').waitFor();
+  await page.locator('[data-feed-filter="following"]').click();await page.locator('#feedGrid').waitFor();
+  await page.locator('[data-feed-open]').first().click();await page.getByText('Оплата пока отключена. Stars не списываются.').waitFor();
+  await page.locator('#closeModal').click();
+  await page.locator('[data-tab="studio"]').click();
+
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await noOverflow(),'Light UI overflow');
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
@@ -193,7 +211,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.locator('[data-market-buy]').click();assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());assert(await page.getByRole('button',{name:'Оплатить 29 ★'}).isDisabled());assert.equal(await page.locator('#modal [data-ad-slot]').count(),0,'no ads during checkout');await page.locator('#closeModal').click();
   await page.locator('[data-favorite]').click();await page.waitForFunction(()=>document.querySelector('[data-favorite]')?.getAttribute('aria-pressed')==='true');
   await page.locator('#marketFilters summary').click();await page.locator('#marketCategory').selectOption('animals');await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'animals');await ad('market').waitFor({state:'detached'});
-  await page.locator('[data-tab="raids"]').click();await page.locator('#createGuild').waitFor();assert(await ad('raids').isVisible());await page.locator('[data-community-tab="drops"]').click();assert.equal(await page.locator('[data-tab="raids"]').getAttribute('aria-current'),'page');assert(await page.getByText('Коллекция Aura').isVisible());assert(await ad('drops').isVisible());await page.locator('#creativeChallenge').click();await page.locator('#challengePanel').getByText('Тестовая тема').waitFor();assert(await ad('contests').isVisible());await page.locator('[data-ad-open="contests"]').click();assert(await ad('contests').getByText('Тестовое размещение',{exact:false}).isVisible());await page.locator('#closeModal').click();
+  await page.locator('[data-tab="feed"]').click();await page.locator('#feedRaids').click();await page.locator('#createGuild').waitFor();assert(await ad('raids').isVisible());await page.locator('[data-community-tab="drops"]').click();assert.equal(await page.locator('[data-tab="feed"]').getAttribute('aria-current'),'page');assert(await page.getByText('Коллекция Aura').isVisible());assert(await ad('drops').isVisible());await page.locator('#creativeChallenge').click();await page.locator('#challengePanel').getByText('Тестовая тема').waitFor();assert(await ad('contests').isVisible());await page.locator('[data-ad-open="contests"]').click();assert(await ad('contests').getByText('Тестовое размещение',{exact:false}).isVisible());await page.locator('#closeModal').click();
   await page.locator('[data-tab="profile"]').click();assert(await page.locator('#adminOpen').isVisible());assert(await noOverflow(),'Profile overflow');await page.locator('#creatorMarket').click();await page.locator('#creatorWorksTab').waitFor();assert(await page.locator('#creatorSaveDraft').isVisible());assert(await page.getByText('Начните бесплатно',{exact:true}).isVisible());assert(await page.getByText('60%',{exact:true}).isVisible());assert(await ad('creator').isVisible());await page.locator('#creatorIncomeTab').click();assert(await page.getByText('Финансовый реестр',{exact:true}).isVisible());assert(!(await ad('creator').isVisible()),'no ad in financial ledger');await page.locator('#closeModal').click();
   assert.equal(errors.length,0,errors.join('\n'));assert.equal(externalCalls.length,0,externalCalls.join(','));assert(!postCalls.some(x=>x.includes('/ads/')||x.includes('rewarded')));assert(!calls.some(x=>x.includes('create-invoice')));assert(!calls.some(x=>x.includes('/studio/edit')));
   console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
@@ -221,7 +239,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  // VIBE Lab stays local and beta enrollment is admin-only.
  {
   const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
-  await page.locator('[data-tab="raids"]').click();await page.locator('#vibeLab').click();
+  await page.locator('[data-tab="feed"]').click();await page.locator('#feedRaids').click();await page.locator('#vibeLab').click();
   const before=postCalls.length;
   await page.locator('[data-lab-like="0"]').click();assert((await page.locator('[data-lab-like="0"]').textContent()).includes('отмечен'));
   await page.locator('#labComment0').fill('<img src=x onerror=alert(1)>');await page.locator('[data-lab-comment="0"]').click();assert(await page.getByText('<img src=x onerror=alert(1)>',{exact:true}).isVisible());
