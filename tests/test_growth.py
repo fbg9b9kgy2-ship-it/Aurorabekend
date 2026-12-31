@@ -109,3 +109,59 @@ def test_pack_add_owned_only_and_idempotent(monkeypatch):
         assert c.post(path,headers=artist,json={"asset_id":b}).json()=={"added":False,"asset_count":2}
         pack=c.get("/api/packs",headers=artist).json()["items"][0]
         assert pack["asset_ids"]==[a,b] and pack["publication_status"] is None
+
+
+def test_campaign_allowlist():
+    for source in growth.ACQUISITION_CAMPAIGNS:
+        assert growth.campaign_source("src_"+source)==source
+    for bad in (None,"","src_fake","ref_123","src_telegram_ads;","SRC_beta","src_beta\n"):
+        assert growth.campaign_source(bad) is None
+
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_first_touch_campaign_is_verified_and_immutable(monkeypatch):
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"aura_admin_ids","984001")
+    monkeypatch.setattr(main.settings,"telegram_webhook_secret","staging-campaign-test-secret")
+    sent=[]
+    async def fake_tg(method,payload,timeout=5):
+        assert method=="sendMessage"
+        sent.append(payload["chat_id"])
+        return True
+    monkeypatch.setattr(main,"tg_call",fake_tg)
+    with TestClient(main.app) as c:
+        def login(uid,start=None,tag="first"):
+            extra={"query_id":tag}
+            if start is not None:
+                extra["start_param"]=start
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra=extra)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        def start(uid,label,authorized=True):
+            return c.post("/api/tg/webhook",headers={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret if authorized else "bad"},
+                          json={"update_id":uid,"message":{"chat":{"type":"private","id":uid},"text":"/start "+label}})
+        assert start(984002,"src_community",False).status_code==403
+        assert start(984002,"src_community").status_code==200
+        assert start(984002,"src_telegram_ads").status_code==200
+        adm=login(984001)
+        visitor=login(984002)
+        login(984002,"src_social","repeat")
+        login(984003,"src_creator")
+        login(984004,"src_unknown")
+        # Existing accounts can't be reattributed by a new start command.
+        assert start(984003,"src_beta").status_code==200
+        login(984003,"src_beta","repeat")
+        async def read():
+            async with main.db.acquire() as conn:
+                return {r["telegram_id"]:r["acquisition_source"] for r in await conn.fetch(
+                    "SELECT telegram_id, acquisition_source FROM users WHERE telegram_id=ANY($1::bigint[])",[984001,984002,984003,984004])}
+        assert c.portal.call(read)=={984001:"direct",984002:"community",984003:"creator",984004:"direct"}
+        assert c.get("/api/admin/growth",headers=visitor).status_code==403
+        result=c.get("/api/admin/growth",headers=adm)
+        assert result.status_code==200,result.text
+        d=result.json()
+        assert set(d["campaigns"])==set(growth.ACQUISITION_CAMPAIGNS)
+        stats={r["source"]:r for r in d["sources"]}
+        assert stats["community"]["registrations"]>=1 and stats["creator"]["registrations"]>=1
+        assert "telegram_id" not in json.dumps(d["sources"])
+        assert sent==[984002,984002,984003]

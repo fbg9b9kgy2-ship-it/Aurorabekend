@@ -15,6 +15,18 @@ from app.images import telegram_sticker
 from app.security import enforce_sliding_window
 
 
+# Only these fixed campaign labels are accepted from signed Telegram start parameters
+# or a verified bot webhook. They are analytics labels, never payment entitlement.
+ACQUISITION_CAMPAIGNS = ("beta", "community", "creator", "social", "telegram_ads")
+
+
+def campaign_source(start_param: str | None) -> str | None:
+    if not isinstance(start_param, str) or not start_param.startswith("src_"):
+        return None
+    source = start_param[4:]
+    return source if source in ACQUISITION_CAMPAIGNS else None
+
+
 class EventIn(BaseModel):
     event: Literal["template_open", "share_intent"]
 
@@ -89,7 +101,26 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 (SELECT count(*) FROM image_attempts WHERE created_at>=now()-interval '7 days' AND state='completed') ai_completed,
                 (SELECT first_day FROM bounds) tracking_since
             """)
-        return dict(row)
+            sources = await conn.fetch("""
+                WITH cohort AS (
+                    SELECT telegram_id, created_at, coalesce(acquisition_source,'legacy') AS source
+                    FROM users WHERE created_at >= ((now() AT TIME ZONE 'UTC')::date-6)::timestamp AT TIME ZONE 'UTC'
+                )
+                SELECT source, count(*) registrations,
+                    count(*) FILTER (WHERE EXISTS(SELECT 1 FROM assets a WHERE a.owner_id=c.telegram_id
+                        AND a.created_at>=c.created_at AND a.created_at<c.created_at+interval '24 hours')) activated,
+                    count(*) FILTER (WHERE c.created_at<=now()-interval '24 hours') eligible,
+                    count(*) FILTER (WHERE c.created_at<=now()-interval '24 hours'
+                        AND EXISTS(SELECT 1 FROM assets a WHERE a.owner_id=c.telegram_id
+                        AND a.created_at>=c.created_at AND a.created_at<c.created_at+interval '24 hours')) activated_mature,
+                    count(*) FILTER (WHERE EXISTS(SELECT 1 FROM growth_daily g
+                        WHERE g.user_id=c.telegram_id AND g.event='sticker_sent')) sent,
+                    count(*) FILTER (WHERE EXISTS(SELECT 1 FROM orders o
+                        WHERE o.user_id=c.telegram_id AND o.status='paid' AND o.paid_at>=c.created_at)) buyers
+                FROM cohort c GROUP BY source ORDER BY source
+            """)
+        return dict(row)|{"sources":[dict(r) for r in sources],
+                          "campaigns":list(ACQUISITION_CAMPAIGNS)}
 
     @app.post("/api/packs/{pid}/publish")
     async def publish(pid: UUID, body: PublishIn, uid=Depends(get_user)):

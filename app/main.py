@@ -21,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
-from app.growth import record as record_growth, install as install_growth
+from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
                           sale_status, PAID_USER_DAILY_LIMIT, storage_availability)
@@ -57,6 +57,7 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(state) FROM image_attempts")
+            await conn.fetchval("SELECT count(acquisition_source) FROM users")
             await conn.fetchval("SELECT count(*) FROM ai_grants")
             await conn.fetchval("SELECT count(*) FROM market_favorites")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
@@ -77,7 +78,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.19.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.20.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -245,10 +246,16 @@ async def create_session(body: SessionRequest, request: Request):
                 match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or (await cache.get(f"aura:referral:{uid}")) or "")
                 if match and int(match[1]) != uid:
                     ref = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1", int(match[1]))
+                # An authenticated first-touch label is immutable after registration.
+                # Cached webhook labels are allowlisted again. No grants or referral payout
+                # are ever tied to campaign labels; repeated visits do not create accounts.
+                source = (campaign_source(await cache.get(f"aura:acquisition:{uid}"))
+                          or campaign_source(auth.get("start_param"))
+                          or ("referral" if ref else "direct"))
                 await lock_user(conn,uid)
-                await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id)
-                    VALUES($1,$2,$3) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
-                    uid, str(tg.get("username") or "")[:64], ref)
+                await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id,acquisition_source)
+                    VALUES($1,$2,$3,$4) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
+                    uid, str(tg.get("username") or "")[:64], ref, source)
                 await record_growth(conn,uid,"open")
                 user = await profile(conn, uid)
         token = secrets.token_urlsafe(32)
@@ -877,6 +884,12 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
                 if command=="/start":
                     parts=str(msg.get("text") or "").split()
+                    # First campaign start before registration; only a verified private
+                    # Telegram webhook may populate this bounded, expiring hint.
+                    if len(parts)==2 and campaign_source(parts[1]):
+                        async with db.acquire() as conn:
+                            if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid):
+                                await cache.set(f"aura:acquisition:{uid}",parts[1],nx=True,ex=86400*7)
                     match=re.fullmatch(r"ref_(\d{1,16})",parts[1]) if len(parts)==2 else None
                     if match and int(match[1])!=uid:
                         async with db.acquire() as conn:

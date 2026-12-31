@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS users (
   is_frozen boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(),
   CHECK(referrer_id IS NULL OR referrer_id <> telegram_id)
 );
+-- Acquisition attribution: nullable for accounts registered before this rollout.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source text
+ CHECK (acquisition_source IN ('direct','referral','beta','community','creator','social','telegram_ads'));
 CREATE TABLE IF NOT EXISTS assets (
   asset_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   owner_id bigint NOT NULL REFERENCES users(telegram_id),
