@@ -83,7 +83,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.27.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.28.0-qa", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -104,6 +104,7 @@ class BoundPostBody:
     def __init__(self, app: ASGIApp):
         self.app = app
         self.active_uploads = 0
+        self.active_posts = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -116,6 +117,24 @@ class BoundPostBody:
         if path.startswith("/api/") and path not in public and (
                 not auth.startswith(b"Bearer ") or not 8<len(auth)<=256):
             return await JSONResponse({"detail":"Open Aura in Telegram"},status_code=401)(scope,receive,send)
+        # Reject unauthorized callbacks before allocating their bodies.
+        if path == "/api/tg/webhook" and (
+                not settings.telegram_webhook_secret or not hmac.compare_digest(
+                    hdr.get(b"x-telegram-bot-api-secret-token", b""), settings.telegram_webhook_secret.encode())):
+            return await JSONResponse({"detail":"Invalid webhook secret"},status_code=403)(scope,receive,send)
+        if path == "/api/ads/s2s-callback" and (not settings.rewarded_enabled or not settings.ads_s2s_secret):
+            return await JSONResponse({"detail":"Invalid S2S signature"},status_code=403)(scope,receive,send)
+        # Keep capacity for callbacks and reads; even plausible but invalid Bearers
+        # cannot allocate an unbounded number of request buffers.
+        if self.active_posts >= 48:
+            return await JSONResponse({"detail":"Request queue busy; retry later"},status_code=503)(scope,receive,send)
+        self.active_posts += 1
+        try:
+            return await self._post(scope,receive,send,path,auth)
+        finally:
+            self.active_posts -= 1
+
+    async def _post(self, scope, receive, send, path, auth):
         # Check real session for raw uploads, not merely the presence of a header.
         if path in {"/api/studio/drawing","/api/studio/edit"}:
             if self.active_uploads>=12:
@@ -375,7 +394,7 @@ async def launch_readiness(uid=Depends(get_user)):
             (SELECT count(*) FROM orders WHERE status='checkout') checkout_pending,
             (SELECT count(*) FROM orders WHERE status='checkout' AND created_at<now()-interval '1 hour') checkout_stale,
             (SELECT count(*) FROM market_sale_reviews WHERE status='pending') risk_pending,
-            (SELECT count(*) FROM payment_exceptions) payment_exceptions""")
+            (SELECT count(*) FROM payment_exceptions WHERE refunded_at IS NULL) payment_exceptions""")
         storage=await storage_availability(conn)
         total_cap=min(300,max(0,settings.image_total_limit))
         free_cap=min(5,max(0,settings.image_daily_global_limit))
@@ -1001,8 +1020,13 @@ async def refunded_payment(update_id,msg):
             if payer is None:
                 # A refund may arrive before a successful_payment retry. Do not mark it
                 # processed until original payment is reconciled.
-                if await conn.fetchval("SELECT 1 FROM payment_exceptions WHERE charge_id=$1",charge):
-                    await dedup(conn,update_id,"refunded_exception")
+                exception=await conn.fetchrow("SELECT order_id,amount_xtr FROM payment_exceptions WHERE charge_id=$1 FOR UPDATE",charge)
+                if exception:
+                    if (rp.get("currency")!="XTR" or rp.get("total_amount")!=exception["amount_xtr"]
+                            or rp.get("invoice_payload")!=str(exception["order_id"])):
+                        raise HTTPException(400,"Refund mismatch")
+                    if await dedup(conn,update_id,"refunded_exception"):
+                        await conn.execute("UPDATE payment_exceptions SET refunded_at=coalesce(refunded_at,now()) WHERE charge_id=$1",charge)
                     return
                 raise HTTPException(503,"Original payment not reconciled")
             await lock_user(conn,payer)

@@ -149,3 +149,30 @@ def test_durable_generation_budget(monkeypatch):
         # Chunked bodies must be bounded on actual bytes, regardless of headers.
         assert c.post("/api/auth/session",content=iter([b"x"*40000,b"y"*40000])).status_code==413
         assert c.post("/api/auth/session",json={"init_data":"invalid"}).status_code==401
+
+
+def test_unmatched_payment_refund_reconciliation(monkeypatch):
+    from uuid import uuid4
+    from datetime import datetime
+    monkeypatch.setattr(main.settings,"telegram_webhook_secret","test-refund-only")
+    wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
+    payment={"currency":"XTR","total_amount":29,"invoice_payload":str(uuid4()),
+             "telegram_payment_charge_id":"qa-unmatched-refund"}
+    with TestClient(main.app) as c:
+        def event(update_id,kind,data):
+            return c.post("/api/tg/webhook",headers=wh,json={"update_id":update_id,
+                "message":{"from":{"id":123},""+kind:data}})
+        async def timestamp():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT refunded_at FROM payment_exceptions WHERE charge_id=$1",
+                                           payment["telegram_payment_charge_id"])
+        assert event(987000,"successful_payment",payment).status_code==200
+        assert c.portal.call(timestamp) is None
+        assert event(987001,"refunded_payment",payment|{"total_amount":30}).status_code==400
+        assert c.portal.call(timestamp) is None
+        assert event(987001,"refunded_payment",payment).status_code==200
+        first=c.portal.call(timestamp)
+        assert isinstance(first,datetime)
+        assert event(987001,"refunded_payment",payment).status_code==200
+        assert event(987002,"refunded_payment",payment).status_code==200
+        assert c.portal.call(timestamp)==first

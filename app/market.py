@@ -425,12 +425,16 @@ def install(app, get_user, get_db, get_cache, lock_user):
         async with get_db().acquire() as conn:
             w=await week(conn)
             rows=await conn.fetch("""SELECT e.entry_id,e.submission_id,s.title,(e.owner_id=$2) mine,
-                (SELECT count(*) FROM contest_votes WHERE entry_id=e.entry_id) votes
+                (SELECT count(*) FROM contest_votes v JOIN users voter ON voter.telegram_id=v.voter_id
+                 WHERE v.entry_id=e.entry_id AND NOT voter.is_frozen AND NOT EXISTS(
+                    SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=v.voter_id)) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
                 WHERE e.week_start=$1 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 30""",w,uid)
             voted=await conn.fetchval("SELECT entry_id FROM contest_votes WHERE week_start=$1 AND voter_id=$2",w,uid)
             joined=await conn.fetchval("SELECT 1 FROM contest_entries WHERE week_start=$1 AND owner_id=$2",w,uid)
-            leaders=await conn.fetch("""SELECT s.title,(SELECT count(*) FROM contest_votes WHERE entry_id=e.entry_id) votes
+            leaders=await conn.fetch("""SELECT s.title,(SELECT count(*) FROM contest_votes v JOIN users voter ON voter.telegram_id=v.voter_id
+                 WHERE v.entry_id=e.entry_id AND NOT voter.is_frozen AND NOT EXISTS(
+                    SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=v.voter_id)) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
                 WHERE e.week_start=$1::date-7 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 3""",w)
         return {"week":w,"theme":THEMES[((w-date(2026,1,5)).days//7)%len(THEMES)],"ends":w+timedelta(days=7),

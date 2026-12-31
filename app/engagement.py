@@ -331,7 +331,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
               (SELECT count(*) FROM active_account_restrictions) banned,(SELECT count(*) FROM guilds) guilds,
               (SELECT count(*) FROM orders WHERE status='paid') paid_orders,
               (SELECT coalesce(sum(expected_xtr),0) FROM orders WHERE status='paid') paid_xtr,
-              (SELECT count(*) FROM payment_exceptions) payment_exceptions,
+              (SELECT count(*) FROM payment_exceptions WHERE refunded_at IS NULL) payment_exceptions,
               (SELECT count(*) FROM brand_requests WHERE status='pending') brands,
               (SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets) storage_bytes""")
             from app.ai_quota import outstanding, storage_availability, paid_daily_limit

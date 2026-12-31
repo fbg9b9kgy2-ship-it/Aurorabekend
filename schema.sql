@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS payment_exceptions (
   charge_id text PRIMARY KEY, order_id uuid, payer_id bigint NOT NULL,
   amount_xtr integer NOT NULL, reason text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE payment_exceptions ADD COLUMN IF NOT EXISTS refunded_at timestamptz;
 CREATE TABLE IF NOT EXISTS wallet_ledger (
   id bigserial PRIMARY KEY, user_id bigint NOT NULL REFERENCES users(telegram_id),
   amount integer NOT NULL CHECK(amount <> 0), tx_type text NOT NULL,

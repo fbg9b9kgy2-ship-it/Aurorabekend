@@ -111,3 +111,50 @@ def test_upload_rejects_uncredentialed_request_before_reading():
         assert sent[0]["status"]==401
         assert guard.active_uploads==0
     asyncio.run(main())
+
+def test_webhook_rejected_before_body(monkeypatch):
+    import asyncio
+    from app.main import BoundPostBody, settings
+    monkeypatch.setattr(settings,"telegram_webhook_secret","test-only-secret")
+    monkeypatch.setattr(settings,"rewarded_enabled",False)
+    async def test():
+        sent=[]
+        async def forbidden(*args):
+            raise AssertionError("Unauthorized body must not be read")
+        async def send(message): sent.append(message)
+        guard=BoundPostBody(forbidden)
+        for path in ("/api/tg/webhook","/api/ads/s2s-callback"):
+            await guard({"type":"http","method":"POST","path":path,"headers":[]},forbidden,send)
+            assert sent[-2]["status"]==403
+        assert guard.active_posts==0
+    asyncio.run(test())
+
+
+def test_post_queue_limit_and_release():
+    import asyncio
+    from app.main import BoundPostBody
+    async def test():
+        started=asyncio.Event()
+        release=asyncio.Event()
+        sent=[]
+        async def app(scope,receive,send):
+            await receive()
+        async def stalled():
+            started.set()
+            await release.wait()
+            return {"type":"http.request","body":b"{}","more_body":False}
+        async def forbidden():
+            raise AssertionError("Over-limit body must not be read")
+        async def send(message): sent.append(message)
+        guard=BoundPostBody(app)
+        guard.active_posts=47
+        scope={"type":"http","method":"POST","path":"/api/auth/session","headers":[]}
+        task=asyncio.create_task(guard(scope,stalled,send))
+        await started.wait()
+        assert guard.active_posts==48
+        await guard(scope,forbidden,send)
+        assert sent[0]["status"]==503
+        release.set()
+        await task
+        assert guard.active_posts==47
+    asyncio.run(test())

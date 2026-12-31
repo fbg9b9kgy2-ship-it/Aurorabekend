@@ -145,6 +145,19 @@ def test_creator_market_contest_and_ledger(monkeypatch):
             votes=list(pool.map(lambda _:post("/api/contests/vote",buyer,{"entry_id":eid}),range(2)))
         assert sorted(x.status_code for x in votes)==[200,409]
         assert get("/api/contests",buyer)["items"][0]["votes"]==1
+        # Existing votes stay stored (one vote per account), but restricted voters
+        # cannot influence the public leaderboard until restrictions are lifted.
+        async def voter_state(frozen,mode):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET is_frozen=$1 WHERE telegram_id=9202",frozen)
+                await conn.execute("""INSERT INTO account_restrictions(user_id,mode,reason,changed_by)
+                    VALUES(9202,$1,'QA restriction',9203) ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode""",mode)
+        for frozen,mode in ((True,"none"),(False,"partial"),(False,"full")):
+            c.portal.call(voter_state,frozen,mode)
+            assert get("/api/contests",author)["items"][0]["votes"]==0
+        c.portal.call(voter_state,False,"none")
+        assert get("/api/contests",author)["items"][0]["votes"]==1
+        assert post("/api/contests/vote",buyer,{"entry_id":eid}).status_code==409
         quiz=get("/api/games/quiz",buyer)
         assert "answer" not in quiz
         from datetime import date
