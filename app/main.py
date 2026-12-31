@@ -83,7 +83,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.29.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.30.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -476,6 +476,7 @@ async def me(uid=Depends(get_user)):
         f["beta_management"] = beta_open() and user["is_admin"] and not user["is_frozen"] and not user["restriction"]
         f["test_wallet"] = not user["is_frozen"] and not user["restriction"] and await test_wallet_allowed(cache,uid)
         f["creative_orders"] = f["beta_management"] or f["test_wallet"]
+        f["antifraud"] = f["beta_management"]
         if f["test_wallet"]:
             raw = await cache.get(test_wallet_key(uid))
             f["test_wallet_balance"] = json.loads(raw)["balance"] if raw else None
@@ -770,7 +771,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.29"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.30"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -1229,3 +1230,6 @@ install_studio_agents(app,get_user,lambda:db,lambda:cache,lock_user)
 
 from app.creative_orders import install as install_creative_orders
 install_creative_orders(app,get_user,lambda:db,lambda:cache,lock_user)
+
+from app.antifraud import install as install_antifraud
+install_antifraud(app,get_user,lambda:db,lambda:cache,lock_user)

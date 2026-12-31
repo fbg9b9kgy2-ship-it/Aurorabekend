@@ -13,6 +13,7 @@ from app.config import settings
 from app.market import payments_open
 from app.economy import market_price
 from app.security import enforce_sliding_window
+from app.antifraud import guard_new_reaction
 
 # Original emoji rebuses; no licensed characters/assets, prizes or monetary stakes.
 PUZZLES = [
@@ -124,6 +125,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 if not await conn.fetchval("SELECT 1 FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid):
                     if await conn.fetchval("SELECT count(*) FROM market_likes WHERE user_id=$1",uid)>=200:
                         raise HTTPException(429,"Likes limit reached")
+                    await guard_new_reaction(conn,get_cache(),uid)
                     await conn.execute("INSERT INTO market_likes(user_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
             else:
                 await conn.execute("DELETE FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid)
@@ -161,6 +163,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 if not await conn.fetchval("SELECT 1 FROM creator_follows WHERE user_id=$1 AND author_id=$2",uid,author):
                     if await conn.fetchval("SELECT count(*) FROM creator_follows WHERE user_id=$1",uid)>=50:
                         raise HTTPException(429,"Follow limit reached")
+                    await guard_new_reaction(conn,get_cache(),uid)
                     await conn.execute("INSERT INTO creator_follows(user_id,author_id) VALUES($1,$2)",uid,author)
             else:
                 await conn.execute("DELETE FROM creator_follows WHERE user_id=$1 AND author_id=$2",uid,author)

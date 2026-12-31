@@ -453,3 +453,26 @@ CREATE TABLE IF NOT EXISTS creative_offers (
     UNIQUE(request_id,artist_id)
 );
 CREATE INDEX IF NOT EXISTS idx_creative_offers_artist ON creative_offers(artist_id,created_at);
+
+-- v2.30: bounded, private anti-abuse evidence snapshots; no automatic sanctions.
+CREATE TABLE IF NOT EXISTS antifraud_cases (
+    case_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind text NOT NULL CHECK(kind IN ('like_referral_cluster','vote_referral_cluster','like_new_accounts',
+        'vote_new_accounts','referral_burst','follow_new_accounts')),
+    target_key uuid NOT NULL,
+    scan_day date NOT NULL,
+    evidence_count integer NOT NULL CHECK(evidence_count>=3),
+    status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','reviewed','dismissed')),
+    decision_reason text NOT NULL DEFAULT '',
+    reviewed_by bigint REFERENCES users(telegram_id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    reviewed_at timestamptz,
+    UNIQUE(kind,target_key,scan_day),
+    CHECK((status='pending' AND reviewed_by IS NULL AND reviewed_at IS NULL)
+        OR (status<>'pending' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND char_length(decision_reason)>=3))
+);
+CREATE INDEX IF NOT EXISTS idx_antifraud_queue ON antifraud_cases(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_antifraud_likes_time ON market_likes(created_at);
+CREATE INDEX IF NOT EXISTS idx_antifraud_votes_time ON contest_votes(created_at);
+CREATE INDEX IF NOT EXISTS idx_antifraud_follows_time ON creator_follows(created_at);
+CREATE INDEX IF NOT EXISTS idx_antifraud_users_time ON users(created_at);
