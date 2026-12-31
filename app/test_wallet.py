@@ -7,11 +7,12 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from redis.exceptions import WatchError
 from app.config import settings
 from app.admin import restriction
 from app.market import split_sale
+from app.economy import PRICE_TIERS, market_price, price_for_listing
 
 STAGING_ID = "cb8b6838-1cb5-4fb4-8b50-192ee7539041"
 PRODUCTS = {
@@ -46,7 +47,7 @@ async def seed(cache):
                 "AURA_TEST_WALLET initialized=%s balance=%s", bool(created), json.loads(raw)["balance"])
 
 def snapshot(wallet):
-    return {**wallet, "products": PRODUCTS, "currency": "T★"}
+    return {**wallet, "products": PRODUCTS, "currency": "T★", "price_tiers":PRICE_TIERS}
 
 class Purchase(BaseModel):
     product_code: Literal["remove_watermark_35","bundle_5_hd","pack_15_hd",
@@ -54,19 +55,23 @@ class Purchase(BaseModel):
     request_id: UUID
     asset_id: UUID | None = None
     listing_id: UUID | None = None
+    expected_price_xtr: int | None = Field(default=None,ge=0,le=2490)
+    demo_sales: Literal[0,10,50,150,500] | None = None
 
-def spend(wallet, body, now, has_ref=False):
+def spend(wallet, body, now, has_ref=False, quoted_price=None):
     """Pure transition, called within a watched Redis transaction."""
     rid = str(body.request_id)
     for receipt in wallet["receipts"]:
         if receipt["request_id"] == rid:
-            if (receipt["product_code"],receipt["asset_id"],receipt["listing_id"]) != (
+            if (receipt["product_code"],receipt["asset_id"],receipt["listing_id"],receipt.get("demo_sales"),receipt.get("expected_price_xtr")) != (
                 body.product_code, str(body.asset_id) if body.asset_id else None,
-                str(body.listing_id) if body.listing_id else None):
+                str(body.listing_id) if body.listing_id else None,body.demo_sales,body.expected_price_xtr):
                 raise HTTPException(409, "Этот идентификатор уже использован")
             return False
     code = body.product_code
-    price = PRODUCTS[code]["price"]
+    price = quoted_price if quoted_price is not None else (market_price(body.demo_sales or 0) if code=="market_sticker_49" else PRODUCTS[code]["price"])
+    if body.expected_price_xtr is not None and body.expected_price_xtr!=price:
+        raise HTTPException(409,"Цена изменилась. Обновите каталог.")
     if len(wallet["receipts"]) >= 500:
         raise HTTPException(409, "Лимит тестовых операций достигнут")
     if wallet["balance"] < price:
@@ -95,7 +100,7 @@ def spend(wallet, body, now, has_ref=False):
     receipt = {"request_id": rid, "product_code": code, "asset_id": str(body.asset_id) if body.asset_id else None,
                "listing_id": str(body.listing_id) if body.listing_id else None,
                "title": PRODUCTS[code]["title"], "amount": price, "created_at": now,
-               "balance": wallet["balance"]}
+               "balance": wallet["balance"], "demo_sales":body.demo_sales,"expected_price_xtr":body.expected_price_xtr}
     if code == "market_sticker_49":
         receipt["split"] = split_sale(price, has_ref)
     wallet["receipts"].append(receipt)
@@ -123,7 +128,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
     @app.post("/api/test-wallet/purchase")
     async def purchase(body: Purchase, uid=Depends(get_user)):
         code = body.product_code
-        if (code in ("remove_watermark_35","use_hd")) != bool(body.asset_id) or (body.listing_id and code != "market_sticker_49"):
+        if (code in ("remove_watermark_35","use_hd")) != bool(body.asset_id) or (body.listing_id and code != "market_sticker_49") or (body.demo_sales is not None and (code!="market_sticker_49" or body.listing_id)) or (body.listing_id and body.expected_price_xtr is None):
             raise HTTPException(400, "Некорректный тестовый товар")
         async with get_db().acquire() as conn, conn.transaction():
             await lock_user(conn,uid)
@@ -136,12 +141,14 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 "SELECT 1 FROM products WHERE product_code=$1 AND is_active AND price_xtr=$2",code,PRODUCTS[code]["price"]):
                 raise HTTPException(409,"Цена тестового товара изменилась")
             has_ref = False
+            quoted_price=None
             if body.listing_id:
                 seller = await conn.fetchval("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
                     AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid)
                 if not seller:
                     raise HTTPException(404,"Товар недоступен")
+                quoted_price=await price_for_listing(conn,body.listing_id)
                 has_ref = bool(await conn.fetchval("""SELECT r.telegram_id FROM users u JOIN users r ON r.telegram_id=u.referrer_id
                     WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2
                     AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=r.telegram_id)""",uid,seller))
@@ -154,7 +161,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                         if not raw:
                             raise HTTPException(503,"Тестовый кошелёк не инициализирован")
                         wallet=json.loads(raw)
-                        if not spend(wallet, body, int(time.time()), has_ref):
+                        if not spend(wallet, body, int(time.time()), has_ref,quoted_price):
                             return snapshot(wallet)
                         tx.multi()
                         tx.set(key(uid),json.dumps(wallet))

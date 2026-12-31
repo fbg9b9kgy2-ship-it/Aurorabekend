@@ -136,7 +136,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
         def pay(h,uid,code,amount,charge,base,listing_id=None):
             payload={"product_code":code}
-            if listing_id:payload["listing_id"]=listing_id
+            if listing_id:payload.update({"listing_id":listing_id,"expected_price_xtr":amount})
             inv=post("/api/billing/create-invoice",h,payload)
             assert inv.status_code==200,inv.text
             oid=inv.json()["order_id"]
@@ -165,7 +165,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         d=get("/api/creator/status",author)
         assert d["sales"]==1 and d["earned_cents"]==1225 and d["held_cents"]==1225 and len(d["ledger"])==1
         assert get("/api/creator/status",ref)["referral_cents"]==245
-        assert post("/api/billing/create-invoice",buyer,{"product_code":"market_sticker_49","listing_id":sid}).status_code==409
+        assert post("/api/billing/create-invoice",buyer,{"product_code":"market_sticker_49","listing_id":sid,"expected_price_xtr":49}).status_code==409
         assert post("/api/tg/webhook",wh,{"update_id":92020,"message":{"refunded_payment":sp}}).status_code==200
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
         d=get("/api/creator/status",author)

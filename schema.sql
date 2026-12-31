@@ -335,3 +335,34 @@ CREATE TABLE IF NOT EXISTS brand_requests (
   created_at timestamptz NOT NULL DEFAULT now(), reviewed_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS idx_brand_owner ON brand_requests(owner_id);
+
+-- v2.13: durable risk flags (never a payout authorization); one immutable review decision.
+CREATE TABLE IF NOT EXISTS market_sale_reviews (
+  order_id uuid PRIMARY KEY REFERENCES creator_sales(order_id),
+  flags text[] NOT NULL CHECK(cardinality(flags)>0),
+  status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','cleared','blocked')),
+  reviewed_by bigint REFERENCES users(telegram_id),
+  decision_reason text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_at timestamptz,
+  CHECK((status='pending' AND reviewed_by IS NULL AND reviewed_at IS NULL)
+    OR (status<>'pending' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND char_length(decision_reason)>=3))
+);
+CREATE INDEX IF NOT EXISTS idx_market_review_queue ON market_sale_reviews(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_listing_paid ON orders(listing_id,paid_at) WHERE status='paid' AND listing_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_creator_sales_listing ON creator_sales(listing_id);
+-- Only independently confirmed, non-refunded, non-flagged purchases can inform prices.
+-- Risk review clearance never retroactively allows a flagged sale to raise the price.
+CREATE OR REPLACE VIEW market_clean_sales AS
+SELECT s.order_id,s.listing_id,s.author_id,o.user_id AS buyer_id,o.paid_at,s.available_at
+FROM creator_sales s JOIN orders o USING(order_id)
+JOIN users b ON b.telegram_id=o.user_id JOIN users a ON a.telegram_id=s.author_id
+LEFT JOIN users bp ON bp.telegram_id=b.referrer_id
+LEFT JOIN users ap ON ap.telegram_id=a.referrer_id
+WHERE o.product_code='market_sticker_49' AND o.listing_id=s.listing_id
+AND o.status='paid' AND o.paid_at IS NOT NULL AND o.telegram_payment_charge_id IS NOT NULL
+AND o.user_id<>s.author_id AND NOT b.is_frozen AND NOT a.is_frozen
+AND b.referrer_id IS DISTINCT FROM a.telegram_id AND bp.referrer_id IS DISTINCT FROM a.telegram_id
+AND a.referrer_id IS DISTINCT FROM b.telegram_id AND ap.referrer_id IS DISTINCT FROM b.telegram_id
+AND NOT EXISTS(SELECT 1 FROM market_sale_reviews mr WHERE mr.order_id=s.order_id)
+AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id IN (b.telegram_id,a.telegram_id));

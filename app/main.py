@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
+from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import enabled as test_wallet_enabled, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, edit_image, prepare_reference, telegram_sticker
@@ -57,6 +58,8 @@ async def lifespan(_: FastAPI):
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
             await conn.fetchval("SELECT count(*) FROM creator_submissions")
+            await conn.fetchval("SELECT count(*) FROM market_sale_reviews")
+            await conn.fetchval("SELECT count(*) FROM market_clean_sales")
             await conn.fetchval("SELECT count(*) FROM abuse_reports")
             await conn.fetchval("SELECT count(*) FROM active_account_restrictions")
             if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='assets' AND column_name='preview_png')"):
@@ -69,7 +72,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.12.1-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.13.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -517,6 +520,7 @@ class InvoiceRequest(BaseModel):
     product_code: str
     asset_id: UUID|None = None
     listing_id: UUID|None = None
+    expected_price_xtr: int|None = Field(default=None,ge=1,le=100000)
 
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
@@ -559,10 +563,14 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     AND status='pending' AND created_at<now()-interval '15 minutes'""",uid)
                 if await conn.fetchval("SELECT 1 FROM orders WHERE user_id=$1 AND product_code='creator_pass_7d' AND status IN ('pending','checkout')",uid):
                     raise HTTPException(409,"Payment already pending; check order status")
+            price_xtr=product["price_xtr"]
             if body.listing_id:
                 if not await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid):
                     raise HTTPException(404,"Listing unavailable")
+                price_xtr=await price_for_listing(conn,body.listing_id)
+                if body.expected_price_xtr != price_xtr:
+                    raise HTTPException(409,"Price changed; refresh the market")
                 await conn.execute("""UPDATE orders SET status='expired' WHERE listing_id=$1 AND user_id=$2 AND status='pending'
                     AND created_at<now()-interval '15 minutes'""",body.listing_id,uid)
                 if await conn.fetchval("SELECT 1 FROM orders WHERE listing_id=$1 AND user_id=$2 AND status IN ('pending','checkout','paid')",body.listing_id,uid):
@@ -579,7 +587,7 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     raise HTTPException(409,"Payment already pending; check order status")
             order = await conn.fetchrow("""INSERT INTO orders(user_id,product_code,asset_id,expected_xtr,credits_granted,listing_id)
                VALUES($1,$2,$3,$4,$5,$6) RETURNING order_id,expected_xtr""",uid,body.product_code,
-               body.asset_id,product["price_xtr"],product["credits"],body.listing_id)
+               body.asset_id,price_xtr,product["credits"],body.listing_id)
     try:
         url = await tg_call("createInvoiceLink",{"title":product["title"],"description":"Aura: "+product["title"],
             "payload":str(order["order_id"]),"currency":"XTR","provider_token":"",
@@ -722,6 +730,8 @@ async def refunded_payment(update_id,msg):
                 return
             if rp.get("currency")!="XTR" or int(rp.get("total_amount",0))!=order["expected_xtr"] or rp.get("invoice_payload")!=str(order["order_id"]):
                 raise HTTPException(400,"Refund mismatch")
+            if order["product_code"] == "market_sticker_49":
+                await conn.execute("SELECT pg_advisory_xact_lock(61431,1)")
             await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",order["order_id"])
             if order["product_code"]=="creator_pass_7d":
                 await conn.execute("UPDATE creator_submissions SET published_at=NULL WHERE publication_order=$1",order["order_id"])
@@ -866,3 +876,5 @@ from app.engagement import install as install_engagement
 install_engagement(app,get_user,lambda:db,lambda:cache,lock_user)
 
 install_test_wallet(app,get_user,lambda:db,lambda:cache,lock_user)
+
+install_economy(app,get_user,lambda:db,lambda:cache,lock_user)

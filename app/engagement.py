@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.admin import is_admin, ensure_action
 from app.config import settings
 from app.market import payments_open
+from app.economy import market_price
 from app.security import enforce_sliding_window
 
 # Original emoji rebuses; no licensed characters/assets, prizes or monetary stakes.
@@ -118,8 +119,8 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 raise HTTPException(404,"Artwork unavailable")
             if listing["owner_id"]==uid or await conn.fetchval("SELECT count(*) FROM market_views WHERE viewer_id=$1",uid)>=100:
                 return {"tracked":False}
-            await conn.execute("INSERT INTO market_views(viewer_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
-        return {"tracked":True}
+            inserted=await conn.fetchval("INSERT INTO market_views(viewer_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING 1",uid,sid)
+        return {"tracked":bool(inserted)}
 
     @app.post("/api/creators/{key}/follow")
     async def follow(key:UUID,body:Toggle,uid=Depends(get_user)):
@@ -148,11 +149,13 @@ def install(app,get_user,get_db,get_cache,lock_user):
             rows=await conn.fetch("""SELECT s.submission_id,s.title,s.status,
                 (SELECT count(*) FROM market_views WHERE submission_id=s.submission_id) views,
                 (SELECT count(*) FROM market_favorites WHERE submission_id=s.submission_id) favorites,
-                (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales
+                (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales,
+                (SELECT count(DISTINCT buyer_id) FROM market_clean_sales WHERE listing_id=s.submission_id
+                    AND available_at<=now() AND paid_at<=now()-interval '25 days') price_sales
                 FROM creator_submissions s WHERE s.owner_id=$1 ORDER BY s.created_at DESC LIMIT 30""",uid)
             followers=await conn.fetchval("SELECT count(*) FROM creator_follows WHERE author_id=$1",uid)
             referrals=await conn.fetchval("SELECT count(*) FROM users WHERE referrer_id=$1",uid)
-        return {"items":[dict(r) for r in rows],"followers":followers,"referrals":referrals}
+        return {"items":[dict(r)|{"price_xtr":market_price(r["price_sales"])} for r in rows],"followers":followers,"referrals":referrals}
 
     @app.get("/api/packs")
     async def packs(uid=Depends(get_user)):
