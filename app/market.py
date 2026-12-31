@@ -65,7 +65,7 @@ def fingerprints(raw):
     if max(ImageStat.Stat(rgb.resize((64,64))).stddev)<2:
         raise ValueError("Image is nearly solid")
     small=rgb.convert("L").resize((9,8),Image.Resampling.LANCZOS)
-    p=list(small.getdata()); bits=0
+    p=small.tobytes(); bits=0  # L mode: exactly one byte per pixel; preserves existing dHash
     for y in range(8):
         for x in range(8):
             bits=(bits<<1)|int(p[y*9+x]>p[y*9+x+1])

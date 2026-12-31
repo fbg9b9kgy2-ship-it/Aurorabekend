@@ -25,7 +25,7 @@ def art(color="#bd4ade", shape="circle"):
 def test_drawing_canonical_and_split():
     clean,preview,digest=normalize_drawing(art())
     assert clean!=preview and len(digest)==64
-    assert fingerprints(clean)[0]==digest
+    assert fingerprints(clean)==(digest,"32d4b2b2c4c07012")
     for has_ref in (True,False):
         result=split_sale(49,has_ref)
         assert sum(result.values())==4900 and result["author_cents"]==2940

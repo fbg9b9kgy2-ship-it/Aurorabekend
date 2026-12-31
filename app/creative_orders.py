@@ -1,27 +1,67 @@
 """Free closed-beta request board. No monetary terms, transfers, messaging or file delivery."""
+import unicodedata
 from typing import Literal
 from uuid import UUID
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from app.admin import is_admin, restriction
 from app.security import enforce_sliding_window
-from app.test_wallet import sandbox_open, allowed
+from app.config import settings
+from app.test_wallet import sandbox_open, allowed, enabled, BETA_ACTIVE
+
+def safe_text(value):
+    # PostgreSQL text cannot store NUL; reject control characters and explicit
+    # directional overrides before persistence. Keep normal multilingual text,
+    # emoji joiners and line breaks in briefs.
+    if any((unicodedata.category(c) in ("Cc", "Cs") and c not in "\n\t")
+           or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" for c in value):
+        raise ValueError("Unsupported control character")
+    return value
 
 class RequestIn(BaseModel):
     title: str = Field(min_length=3,max_length=60)
     brief: str = Field(min_length=10,max_length=400)
     kind: Literal["sticker","avatar","meme","pack"]
-    rights_confirmed: Literal[True]
+    rights_confirmed: StrictBool
+
+    @field_validator("title", "brief")
+    @classmethod
+    def validate_text(cls,value):
+        return safe_text(value)
+
+    @field_validator("rights_confirmed")
+    @classmethod
+    def confirm_rights(cls,value):
+        if not value:
+            raise ValueError("Rights confirmation required")
+        return value
 
 class DecisionIn(BaseModel):
-    approve: bool
+    approve: StrictBool
     reason: str = Field(default="",max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_text(cls,value):
+        return safe_text(value)
 
 class SelectIn(BaseModel):
     offer_id: UUID
 
 async def beta_access(cache,uid):
     return sandbox_open() and (is_admin(uid) or await allowed(cache,uid))
+
+async def active_beta_ids(cache):
+    """Small server-controlled membership snapshot for SQL visibility filters."""
+    if not sandbox_open():
+        return []
+    now,_=await cache.time()
+    values=await cache.zrangebyscore(BETA_ACTIVE,f"({now}","+inf")
+    values.extend(v.strip() for v in settings.aura_admin_ids.split(","))
+    if enabled(settings.test_wallet_user_id):
+        values.append(str(settings.test_wallet_user_id))
+    return list({int(v) for v in values if v.isascii() and v.isdecimal()
+                 and len(v)<=16 and 0<int(v)<2**52})
 
 def install(app,get_user,get_db,get_cache,lock_user):
     async def gate(conn,uid,admin=False):
@@ -42,20 +82,21 @@ def install(app,get_user,get_db,get_cache,lock_user):
         await rate(uid,"read",30)
         async with get_db().acquire() as conn:
             await gate(conn,uid)
+            active=await active_beta_ids(get_cache())
             rows=await conn.fetch("""SELECT r.request_id,r.title,r.brief,r.kind,r.status,r.created_at,
                 (r.owner_id=$1) mine, (o.offer_id IS NOT NULL) offered,
                 coalesce(r.selected_offer=o.offer_id,false) selected,
                 CASE WHEN r.owner_id=$1 THEN r.reason ELSE '' END reason,
                 CASE WHEN r.owner_id=$1 THEN (SELECT count(*) FROM creative_offers x
                     JOIN users artist ON artist.telegram_id=x.artist_id WHERE x.request_id=r.request_id
-                    AND NOT artist.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=x.artist_id)) ELSE 0 END offers
+                    AND x.artist_id=ANY($4::bigint[]) AND NOT artist.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=x.artist_id)) ELSE 0 END offers
                 FROM creative_requests r JOIN users u ON u.telegram_id=r.owner_id
                 LEFT JOIN creative_offers o ON o.request_id=r.request_id AND o.artist_id=$1
-                WHERE ($2='open' AND r.status='open' AND NOT u.is_frozen
+                WHERE ($2='open' AND r.status='open' AND r.owner_id=ANY($4::bigint[]) AND NOT u.is_frozen
                     AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=r.owner_id))
-                OR ($2='mine' AND (r.owner_id=$1 OR (o.offer_id IS NOT NULL AND NOT u.is_frozen
+                OR ($2='mine' AND (r.owner_id=$1 OR (o.offer_id IS NOT NULL AND r.owner_id=ANY($4::bigint[]) AND NOT u.is_frozen
                     AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=r.owner_id))))
-                ORDER BY r.created_at DESC,r.request_id DESC LIMIT 21 OFFSET $3""",uid,scope,offset)
+                ORDER BY r.created_at DESC,r.request_id DESC LIMIT 21 OFFSET $3""",uid,scope,offset,active)
         return {"items":[dict(r) for r in rows[:20]],"has_more":len(rows)>20,"payments_enabled":False}
 
     @app.post("/api/creative-requests")
@@ -102,6 +143,10 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 raise HTTPException(409,"Request unavailable")
             if r["owner_id"]==uid:
                 raise HTTPException(403,"Cannot review own request")
+            if body.approve and (not await beta_access(get_cache(),r["owner_id"])
+                or await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",r["owner_id"]) is not False
+                or await restriction(conn,r["owner_id"])):
+                raise HTTPException(409,"Requester no longer eligible")
             status="open" if body.approve else "rejected"
             await conn.execute("UPDATE creative_requests SET status=$2,reason=$3,reviewed_by=$4,updated_at=now() WHERE request_id=$1",rid,status,reason,uid)
         return {"status":status}
@@ -115,7 +160,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
             r=await conn.fetchrow("""SELECT r.owner_id,r.status,u.is_frozen,
                 EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=r.owner_id) restricted
                 FROM creative_requests r JOIN users u ON u.telegram_id=r.owner_id WHERE request_id=$1 FOR UPDATE OF r""",rid)
-            if not r or r["status"]!="open" or r["owner_id"]==uid or r["is_frozen"] or r["restricted"]:
+            if not r or r["status"]!="open" or r["owner_id"]==uid or r["is_frozen"] or r["restricted"] or not await beta_access(get_cache(),r["owner_id"]):
                 raise HTTPException(404,"Request unavailable")
             prior=await conn.fetchval("SELECT offer_id FROM creative_offers WHERE request_id=$1 AND artist_id=$2",rid,uid)
             if prior:
@@ -133,10 +178,11 @@ def install(app,get_user,get_db,get_cache,lock_user):
             r=await conn.fetchrow("SELECT status,selected_offer FROM creative_requests WHERE request_id=$1 AND owner_id=$2",rid,uid)
             if not r:
                 raise HTTPException(404,"Request unavailable")
+            active=await active_beta_ids(get_cache())
             rows=await conn.fetch("""SELECT o.offer_id,o.created_at,coalesce(nullif(u.username,''),'Автор') artist_name
-                FROM creative_offers o JOIN users u ON u.telegram_id=o.artist_id WHERE o.request_id=$1 AND NOT u.is_frozen
+                FROM creative_offers o JOIN users u ON u.telegram_id=o.artist_id WHERE o.request_id=$1 AND o.artist_id=ANY($2::bigint[]) AND NOT u.is_frozen
                 AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=o.artist_id)
-                ORDER BY o.created_at,o.offer_id LIMIT 20""",rid)
+                ORDER BY o.created_at,o.offer_id LIMIT 20""",rid,active)
         return {"items":[dict(x)|{"selected":x["offer_id"]==r["selected_offer"]} for x in rows],"can_select":r["status"]=="open"}
 
     @app.post("/api/creative-requests/{rid}/select")
