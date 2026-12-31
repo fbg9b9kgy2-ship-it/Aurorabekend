@@ -47,7 +47,7 @@ def prepare_sticker(raw: bytes) -> tuple[bytes, bytes]:
     canvas = Image.new("RGBA", (512, 512))
     canvas.alpha_composite(art, ((512-art.width)//2, (512-art.height)//2))
     clean = io.BytesIO()
-    canvas.save(clean, format="PNG")
+    canvas.save(clean, format="PNG", optimize=True)
     clean_png = clean.getvalue()
     return clean_png, watermark_png(clean_png)
 
@@ -69,7 +69,7 @@ def watermark_png(clean_png: bytes) -> bytes:
               stroke_width=1, stroke_fill=(0,0,0,125))
     preview = Image.alpha_composite(preview, overlay)
     marked = io.BytesIO()
-    preview.save(marked, format="PNG")
+    preview.save(marked, format="PNG", optimize=True)
     return marked.getvalue()
 
 async def generate_image(preset, prompt):

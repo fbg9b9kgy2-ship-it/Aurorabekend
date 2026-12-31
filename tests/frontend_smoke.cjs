@@ -68,11 +68,21 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
-  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
-  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');assert(await noOverflow(),'Dark UI overflow');
-  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await noOverflow(),'Light UI overflow');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
+  // Prompt is account-scoped and survives mini-app reload; clearing removes it.
+  const savedText=await page.locator('#prompt').inputValue();
+  assert(await page.locator('#textDraftStatus').textContent()==='Черновик сохранён на устройстве');
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
+  assert.equal(await page.locator('#prompt').inputValue(),savedText);
+  await page.locator('#clearTextDraft').click();assert.equal(await page.locator('#prompt').inputValue(),'');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('aura:text-draft:v1:12345')),null);
+  await page.locator('[data-prompt-idea="0"]').click();
+  await page.locator('#homeGallery').click();await page.locator('#galleryPreview').waitFor();
+  await page.locator('[data-tab="studio"]').click();
   const beforePlans=postCalls.length;
   await page.locator('#aiPlans').click();await page.locator('[data-ai-buy="ai_pack_30"]').waitFor();
   assert.equal(await page.locator('[data-ai-buy]').count(),4);

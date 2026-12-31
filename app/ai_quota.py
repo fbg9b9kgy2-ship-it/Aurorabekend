@@ -43,6 +43,21 @@ async def storage_reserve(conn, exclude_order=None):
     return (await outstanding(conn,exclude_order)+running)*STORAGE_PER_CREDIT
 
 
+async def storage_availability(conn):
+    """Read-only estimate for UI. Reservation is still enforced under the lock on writes.
+
+    Paid credits already reserve their own output; a free job needs an extra slot.
+    Count both final PNGs, active jobs and unsatisfied paid commitments.
+    """
+    stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
+    reserved = await storage_reserve(conn)
+    remaining = max(0, STORAGE_CAP - stored - reserved)
+    return {"stored_bytes": int(stored), "reserved_bytes": int(reserved),
+            "remaining_bytes": remaining,
+            "free_available": stored + reserved + STORAGE_PER_CREDIT <= STORAGE_CAP,
+            "paid_available": stored + reserved <= STORAGE_CAP}
+
+
 async def sale_status(conn, uid, code, exclude_order=None):
     if not (settings.payments_enabled and settings.ai_sales_enabled and paid_daily_limit()):
         return "disabled"

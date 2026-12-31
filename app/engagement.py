@@ -286,10 +286,15 @@ def install(app,get_user,get_db,get_cache,lock_user):
     @app.get("/api/admin/overview")
     async def overview(uid=Depends(get_user)):
         admin(uid)
+        await enforce_sliding_window(get_cache(),uid,8,60,"admin-overview")
         async with get_db().acquire() as conn:
+            if await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",uid) is not True:
+                raise HTTPException(403,"Administrator access required")
             r=await conn.fetchrow("""SELECT
               (SELECT count(*) FROM users) users,(SELECT count(*) FROM users WHERE created_at>now()-interval '24 hours') new_users,
               (SELECT count(*) FROM assets) assets,(SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours') ai_24h,
+              (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours' AND ai_grant_order_id IS NULL) ai_free_24h,
+              (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours' AND ai_grant_order_id IS NOT NULL) ai_paid_24h,
               (SELECT count(*) FROM image_attempts) ai_total,
               (SELECT count(*) FROM image_attempts WHERE state='completed') ai_completed,
               (SELECT count(*) FROM image_attempts WHERE state IN ('failed','abandoned')) ai_failed,
@@ -308,7 +313,15 @@ def install(app,get_user,get_db,get_cache,lock_user):
               (SELECT count(*) FROM payment_exceptions) payment_exceptions,
               (SELECT count(*) FROM brand_requests WHERE status='pending') brands,
               (SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets) storage_bytes""")
+            from app.ai_quota import outstanding, storage_availability, paid_daily_limit
+            storage = await storage_availability(conn)
+            committed = await outstanding(conn)
         return dict(r)|{"ai_daily_cap":min(5,max(0,settings.image_daily_global_limit)),
+                        "ai_paid_daily_cap":paid_daily_limit(),
+                        "ai_committed":committed,
+                        "storage_reserved_bytes":storage["reserved_bytes"],
+                        "storage_remaining_bytes":storage["remaining_bytes"],
+                        "storage_free_available":storage["free_available"],
                         "ai_total_cap":min(300,max(0,settings.image_total_limit)),
                         "payments_enabled":settings.payments_enabled}
 

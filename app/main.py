@@ -24,7 +24,7 @@ from app.config import settings
 from app.growth import record as record_growth, install as install_growth
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
-                          sale_status, PAID_USER_DAILY_LIMIT)
+                          sale_status, PAID_USER_DAILY_LIMIT, storage_availability)
 from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
@@ -77,7 +77,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.18.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.19.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -286,6 +286,9 @@ async def generation_budget(conn, paid=False):
 
 @app.get("/api/me")
 async def me(uid=Depends(get_user)):
+    # Read-only quota refresh still runs DB aggregates; bound repeated polling.
+    await enforce_sliding_window(cache,uid,30,60,"profile-refresh")
+    await enforce_sliding_window(cache,0,600,60,"profile-refresh-global")
     async with db.acquire() as conn,conn.transaction():
         await record_growth(conn,uid,"open")
         f = features()
@@ -296,7 +299,12 @@ async def me(uid=Depends(get_user)):
         f["generation_available"] = f["generation"] and f["ai_budget_status"] == "available"
         f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
+        storage=await storage_availability(conn)
+        if f["ai_budget_status"]=="available" and not storage["free_available"]:
+            f.update({"ai_budget_status":"storage","generation_available":False,"photo_edit_available":False})
         f["ai_paid_budget_status"] = await generation_budget(conn, paid=True)
+        if f["ai_paid_budget_status"]=="available" and not storage["paid_available"]:
+            f["ai_paid_budget_status"]="storage"
         f["ai_paid_available"] = f["generation"] and f["ai_paid_budget_status"]=="available" and user["ai_paid_daily_left"]>0 and user["ai_credits_left"]>0 and not user["is_frozen"] and not user["restriction"]
         f["ai_products"] = AI_PRODUCTS
         f["ai_paid_user_daily_limit"] = PAID_USER_DAILY_LIMIT

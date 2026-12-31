@@ -107,3 +107,21 @@ def test_real_grants_only_from_mocked_confirmed_payment(monkeypatch):
             async with main.db.acquire() as conn:
                 await conn.execute("DELETE FROM image_attempts WHERE owner_id=$1",uid)
         c.portal.call(cleanup)
+
+
+def test_storage_headroom_distinguishes_reserved_paid_and_free(monkeypatch):
+    import asyncio
+    from app import ai_quota
+    class Conn:
+        async def fetchval(self, query):
+            assert 'octet_length' in query
+            return ai_quota.STORAGE_CAP-ai_quota.STORAGE_PER_CREDIT
+    async def reserve(conn):
+        return ai_quota.STORAGE_PER_CREDIT
+    monkeypatch.setattr(ai_quota,'storage_reserve',reserve)
+    r=asyncio.run(ai_quota.storage_availability(Conn()))
+    assert r['remaining_bytes']==0 and r['paid_available'] and not r['free_available']
+    async def excessive(conn):
+        return ai_quota.STORAGE_PER_CREDIT+1
+    monkeypatch.setattr(ai_quota,'storage_reserve',excessive)
+    assert not asyncio.run(ai_quota.storage_availability(Conn()))['paid_available']
