@@ -129,3 +129,5 @@ def test_market_pricing_and_review(monkeypatch):
         assert post("/api/tg/webhook",wh,{"update_id":9330004,"message":{"refunded_payment":pay}}).status_code==200
         assert get("/api/creator/status",a)["review_cents"]==0
         assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==49
+        # Keep the shared integration database's public catalog isolated from later tests.
+        assert post(f"/api/moderation/{sid}/review",m,{"approve":False,"reason":"End of isolated pricing fixture"}).status_code==200

@@ -6,11 +6,12 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false){
+async function setup(browser,width,height,guest=false,walletEnabled=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let free=1,photo=1,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[];
+ const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,49],[10,69],[50,99],[150,149],[500,199]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:99,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:49,favorites:1,favorite:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
@@ -21,8 +22,11 @@ async function setup(browser,width,height,guest=false){
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null}};
   else if(url.pathname==='/api/assets')result={assets};
+  else if(url.pathname==='/api/test-wallet')result=wallet;
+  else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,199);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=199;wallet.receipts.push({title:'Покупка стикера',amount:199,balance:wallet.balance,created_at:1767000000,split:{platform_cents:12935,author_cents:4975,referral_cents:0,reserve_cents:1990}});result=wallet;}
+  else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
@@ -111,5 +115,18 @@ async function setup(browser,width,height,guest=false){
   console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
  }
  const {ctx,page,errors}=await setup(browser,390,844,true);assert(await page.locator('#generate').isDisabled());assert(await page.locator('[data-ad-slot="studio"]').isVisible());await page.locator('[data-ad-open="studio"]').click();assert(await page.locator('#generate').isDisabled());await page.locator('#openCharacter').click();assert(await page.getByText('Создание коллекций доступно в Telegram.').isVisible());await page.locator('#closeModal').click();await page.locator('#openEditor').click();assert(await page.locator('#drawGallery').isDisabled());assert(await page.locator('#drawSave').isEnabled());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS guest — AI and gallery gated, local tools available');await ctx.close();
+ // The test-only account can select a high-price tier without creating an invoice.
+ {
+   const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844,false,true);
+   await page.locator('#testWalletTop').click();await page.locator('#testPriceTier').waitFor();
+   await page.locator('#testPriceTier').selectOption('500');assert(await page.getByRole('button',{name:'Тест покупки · 199 T★'}).isVisible());
+   await page.locator('#testPriceBuy').click();await page.locator('#testConfirm').click();
+   await page.waitForFunction(()=>document.querySelector('#testWalletTop')?.textContent==='4801 T★');
+   await page.locator('#testPriceTier').waitFor();assert(await page.getByText('Журнал тестовых операций',{exact:true}).isVisible());
+   assert(await noOverflow());assert(!postCalls.includes('/api/billing/create-invoice'));
+   await page.locator('#closeModal').click();await page.locator('[data-tab="profile"]').click();await page.locator('#adminOpen').click();await page.locator('#adminEconomy').click();
+   await page.getByText('Нет операций в этой очереди.').waitFor();assert.equal(errors.length,0,errors.join('\n'));
+   console.log('PASS test wallet dynamic tier and admin finance panel');await ctx.close();
+ }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
