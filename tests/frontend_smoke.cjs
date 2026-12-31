@@ -38,6 +38,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
    if(route.request().method()==='POST'){let d=route.request().postDataJSON();packs.push({pack_id:pid,title:d.title,asset_ids:d.asset_ids});result={pack_id:pid};}
    else result={items:packs};
   }
+  else if(url.pathname==='/api/packs/'+pid+'/add'){
+    const d=route.request().postDataJSON();const exists=packs[0].asset_ids.includes(d.asset_id);if(!exists)packs[0].asset_ids.push(d.asset_id);result={added:!exists,asset_count:packs[0].asset_ids.length};
+  }
   else if(url.pathname==='/api/studio/character'){
     const d=route.request().postDataJSON();assert.equal(d.pack_id,pid);assert.equal(d.emotion,'love');assert.equal(d.consent,true);assert.equal(photo,1);
     photo=0;const a={asset_id:variant,prompt:'Aura Character · Любовь',preset_code:'character_love',is_watermarked:true};assets.unshift(a);packs[0].asset_ids.push(variant);result={asset:a,pack_added:true};
@@ -58,6 +61,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');assert(await noOverflow(),'Dark UI overflow');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
+
   const ad=slot=>page.locator('[data-ad-slot="'+slot+'"]');
   assert(await ad('studio').isVisible());
   const beforeAdPosts=postCalls.length,beforeQuota=await page.locator('.page-heading .tag').textContent();
@@ -89,6 +97,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
   await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
+  await page.locator('[data-gallery-filter="clean"]').click();assert.equal(await page.locator('[data-asset]:visible').count(),1);
+  await page.locator('[data-gallery-filter="drawing"]').click();assert(await page.locator('#galleryEmpty').isVisible());
+  await page.locator('[data-gallery-filter="all"]').click();
   await page.locator('#gallerySearch').fill('Тестовый');assert.equal(await page.locator('[data-asset]:visible').count(),1);
   await page.locator('[data-asset="'+id+'"]').click();assert(await page.locator('#editSaved').isVisible());
   await page.locator('[data-tab="studio"]').click();await page.locator('#openEditor').click();
@@ -98,6 +109,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   await page.evaluate(()=>{const c=document.getElementById('drawCanvas'),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,512,512);x.fillStyle='#e43649';x.fillRect(156,156,200,200);});
   const n=postCalls.length;
   await page.locator('#drawAutoCut').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,0,1,1).data[3]),0);
+  await page.locator('#drawUndo').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,0,1,1).data[3]),255);
+  // Landscape photo has transparent margins. Fast preparation preserves the object and supports undo.
+  await page.evaluate(()=>{const c=document.getElementById('drawCanvas'),x=c.getContext('2d');x.clearRect(0,0,512,512);x.fillStyle='#fff';x.fillRect(0,96,512,320);x.fillStyle='#e43649';x.fillRect(156,156,200,200);});
+  await page.locator('#drawStickerReady').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,100,1,1).data[3]),0);
+  assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(256,256,1,1).data[0]),228);
+  await page.locator('#drawUndo').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,100,1,1).data[3]),255);
+  await page.locator('#drawAutoCut').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,100,1,1).data[3]),0);
   await page.locator('#drawFit').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(256,256,1,1).data[3]),255);assert.equal(postCalls.length,n);
   await page.locator('#drawLayer').click();assert((await page.locator('#layerState').textContent()).includes('2 слоя'));await page.locator('#drawMerge').click();
   await page.locator('#drawUndo').click();assert((await page.locator('#layerState').textContent()).includes('2 слоя'));await page.locator('#drawRedo').click();assert((await page.locator('#layerState').textContent()).includes('1 слой'));await page.locator('#drawUndo').click();
@@ -126,6 +144,24 @@ async function setup(browser,width,height,guest=false,walletEnabled=false){
   console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
  }
  const {ctx,page,errors}=await setup(browser,390,844,true);assert(await page.locator('#generate').isDisabled());assert(await page.locator('[data-ad-slot="studio"]').isVisible());await page.locator('[data-ad-open="studio"]').click();assert(await page.locator('#generate').isDisabled());await page.locator('#openCharacter').click();assert(await page.getByText('Создание коллекций доступно в Telegram.').isVisible());await page.locator('#closeModal').click();await page.locator('#openEditor').click();assert(await page.locator('#drawGallery').isDisabled());assert(await page.locator('#drawSave').isEnabled());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS guest — AI and gallery gated, local tools available');await ctx.close();
+ // Task-oriented journey: create pack from selected work, append a second owned work, photo opens local tools.
+ {
+  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
+  await page.locator('[data-recent-asset="'+id+'"]').click();await page.locator('#galleryPreview').waitFor();
+  await page.locator('#addToPack').click();await page.locator('#newPackTitle').fill('Мои реакции');
+  await page.locator('#newPackWithAsset').click();await page.locator('#packPanel').getByText('Мои реакции',{exact:true}).waitFor();
+  await page.locator('#closeModal').click();await page.locator('[data-tab="studio"]').click();
+  const sample=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=200;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,320,200);x.fillStyle='#e43649';x.fillRect(80,40,160,120);return c.toDataURL('image/png').split(',')[1];});
+  const fileChooser=page.waitForEvent('filechooser');await page.locator('#openPhotoEditor').click();const chooser=await fileChooser;
+  await chooser.setFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(sample,'base64')});
+  await page.waitForFunction(()=>document.querySelector('#drawCanvas')?.getContext('2d').getImageData(256,256,1,1).data[0]===228);
+  await page.locator('[data-editor-pane="edit"]').waitFor();assert(await page.locator('#drawStickerReady').isVisible());assert(!(await page.locator('#drawAiPanel').isVisible()));
+  await page.locator('#closeModal').click();await page.locator('#prompt').fill('Ещё один стикер');
+  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();await page.locator('#addToPack').click();
+  await page.locator('[data-pack-add]').click();await page.locator('#packPanel').getByText('2 PNG',{exact:true}).waitFor();
+  assert(postCalls.includes('/api/packs/'+pid+'/add'));assert(!postCalls.includes('/api/studio/edit'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
+  console.log('PASS quick pack, existing collection, photo-first workflow');await ctx.close();
+ }
  // The test-only account can select a high-price tier without creating an invoice.
  {
    const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844,false,true);

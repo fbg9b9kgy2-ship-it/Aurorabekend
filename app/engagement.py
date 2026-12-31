@@ -46,6 +46,9 @@ class PackIn(BaseModel):
     title: str=Field(min_length=2,max_length=60)
     asset_ids: list[UUID]=Field(min_length=1,max_length=12)
 
+class PackAddIn(BaseModel):
+    asset_id: UUID
+
 class GameIn(BaseModel):
     day: date
     answer: int=Field(ge=0,le=2)
@@ -161,7 +164,8 @@ def install(app,get_user,get_db,get_cache,lock_user):
     async def packs(uid=Depends(get_user)):
         async with get_db().acquire() as conn:
             rows=await conn.fetch("""SELECT p.pack_id,p.title,p.asset_ids,p.created_at,
-                CASE WHEN n.status='published' THEN n.name END published_name
+                CASE WHEN n.status='published' THEN n.name END published_name,
+                n.status AS publication_status
                 FROM sticker_packs p LEFT JOIN pack_publications n ON n.pack_id=p.pack_id AND n.owner_id=p.owner_id
                 WHERE p.owner_id=$1 ORDER BY p.created_at DESC""",uid)
         return {"items":[dict(r) for r in rows]}
@@ -180,6 +184,26 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 raise HTTPException(404,"Asset not found")
             pid=await conn.fetchval("INSERT INTO sticker_packs(owner_id,title,asset_ids) VALUES($1,$2,$3) RETURNING pack_id",uid,title,body.asset_ids)
         return {"pack_id":pid}
+
+    @app.post("/api/packs/{pid}/add")
+    async def add_pack_asset(pid:UUID,body:PackAddIn,uid=Depends(get_user)):
+        """Append one owned asset to a private local collection; never alter a published set."""
+        await rate(uid,"pack",8)
+        async with get_db().acquire() as conn,conn.transaction():
+            await write_guard(conn,uid,f"/api/packs/{pid}/add")
+            pack=await conn.fetchrow("SELECT asset_ids FROM sticker_packs WHERE pack_id=$1 AND owner_id=$2 FOR UPDATE",pid,uid)
+            if not pack:
+                raise HTTPException(404,"Pack not found")
+            if not await conn.fetchval("SELECT 1 FROM assets WHERE asset_id=$1 AND owner_id=$2",body.asset_id,uid):
+                raise HTTPException(404,"Asset not found")
+            if body.asset_id in pack["asset_ids"]:
+                return {"added":False,"asset_count":len(pack["asset_ids"])}
+            if await conn.fetchval("SELECT 1 FROM pack_publications WHERE pack_id=$1",pid):
+                raise HTTPException(409,"Published or pending pack cannot be edited")
+            if len(pack["asset_ids"])>=12:
+                raise HTTPException(409,"Pack is full")
+            await conn.execute("UPDATE sticker_packs SET asset_ids=array_append(asset_ids,$2::uuid) WHERE pack_id=$1",pid,body.asset_id)
+            return {"added":True,"asset_count":len(pack["asset_ids"])+1}
 
     @app.post("/api/packs/{pid}/remove")
     async def remove_pack(pid:UUID,uid=Depends(get_user)):

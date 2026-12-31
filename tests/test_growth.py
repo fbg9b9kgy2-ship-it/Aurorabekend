@@ -70,7 +70,42 @@ def test_growth_and_native_packs(monkeypatch):
         assert retry.json()==r.json()
         assert calls==["getMe","createNewStickerSet"]
         assert c.get("/api/packs",headers=artist).json()["items"][0]["published_name"]==name
+        r2=c.post("/api/studio/drawing?title=Extra",headers=artist|{"Content-Type":"image/png"},content=art("#ea72a1","circle"))
+        assert r2.status_code==200,r2.text
+        extra=r2.json()["asset"]["asset_id"]
+        assert c.post(f"/api/packs/{pid}/add",headers=artist,json={"asset_id":extra}).status_code==409
+        assert c.get("/api/packs",headers=artist).json()["items"][0]["publication_status"]=="published"
+
         after=c.get("/api/admin/growth",headers=adm).json()
         assert after["published_packs"]==before.json()["published_packs"]+1
         assert after["activated"]==before.json()["activated"]+1
         assert after["template_users"]==before.json()["template_users"]
+
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_pack_add_owned_only_and_idempotent(monkeypatch):
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        artist,other=map(auth,[981511,981512])
+        def draw(h,color,shape):
+            r=c.post("/api/studio/drawing?title=Pack-item",headers=h|{"Content-Type":"image/png"},content=art(color,shape))
+            assert r.status_code==200,r.text
+            return r.json()["asset"]["asset_id"]
+        a=draw(artist,"#d781bc","triangle")
+        b=draw(artist,"#4b85df","square")
+        foreign=draw(other,"#b6ab32","circle")
+        r=c.post("/api/packs",headers=artist,json={"title":"Quick pack","asset_ids":[a]})
+        assert r.status_code==200,r.text
+        pid=r.json()["pack_id"]
+        path=f"/api/packs/{pid}/add"
+        assert c.post(path,headers=other,json={"asset_id":foreign}).status_code==404
+        assert c.post(path,headers=artist,json={"asset_id":foreign}).status_code==404
+        assert c.post(path,headers=artist,json={"asset_id":b}).json()=={"added":True,"asset_count":2}
+        assert c.post(path,headers=artist,json={"asset_id":b}).json()=={"added":False,"asset_count":2}
+        pack=c.get("/api/packs",headers=artist).json()["items"][0]
+        assert pack["asset_ids"]==[a,b] and pack["publication_status"] is None
