@@ -11,6 +11,7 @@ from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps, ImageStat
 from app.config import settings
+from app.ai_quota import storage_reserve, STORAGE_CAP
 from app.admin import is_admin, ensure_action
 from app.images import watermark_png
 from app.security import enforce_sliding_window
@@ -158,7 +159,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             if usage["mine"]>=20 or usage["today"]>=5 or usage["daily"]>=30:
                 raise HTTPException(429,"Drawing save limit reached")
             size=len(clean)+len(preview)
-            if usage["drawings"]+size>25*1024*1024 or usage["total"]+size>150*1024*1024:
+            if usage["drawings"]+size>25*1024*1024 or usage["total"]+size+await storage_reserve(conn)>STORAGE_CAP:
                 raise HTTPException(503,"Drawing storage full")
             row=await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,clean_png,preview_png,is_watermarked,drawing_hash)
                 VALUES($1,'manual_drawing',$5,$2,$3,false,$4) RETURNING """+cols,uid,clean,preview,digest,title)

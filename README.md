@@ -120,3 +120,16 @@ An explicitly allowlisted Telegram account can use a one-time trial balance (T�
 - Views and favorites count distinct accounts and affect only discovery (7/30-day trends), not price. No share counter is invented. Test wallet purchases never enter orders, creator sales, or price metrics. A test-only sample selector demonstrates the five tiers with synthetic buyer counts.
 - Marketplace receipts remain split 60% Aura / 25% author / 5% referral (if eligible, otherwise Aura) / 10% reserve in exact hundredths of XTR. Related, reciprocal, concentrated or high-volume purchases, and restricted participants trigger durable review records. A review decision requires an independent allowlisted administrator and a reason. Flagged sales never increase the price, even after review clearance. Unresolved or blocked accruals never leave the financial hold; clearance is not an authorization to pay, and cannot shorten the 25-day hold. Refunds remove sales and associated accruals from totals. The application has no user-to-user transfer, resale, or cash-out mechanism.
 - The review flags are signals, not proof of misconduct. There is no independent identity verification, regulated AML/KYC program, nor verified account linkage beyond Aura referral and purchase data. Do not enable real payments or payouts before operational, security and legal checks. Original works and personal-use license are still enforced by moderation and policies, not technical prevention of image copying.
+
+### v2.14 — AI-квоты VIP и пакеты (staging)
+
+| Товар | XTR | AI | Срок | HD |
+|---|---:|---:|---:|---:|
+| VIP | 849 | 60 | 30 дней | 45 |
+| AI 10 | 49 | 10 | 90 дней | 0 |
+| AI 30 | 129 | 30 | 90 дней | 0 |
+| AI 50 | 199 | 50 | 90 дней | 0 |
+
+Разовые покупки, без автопродления. HD — отдельные кредиты разблокировки существующих работ. AI-кредиты общие для текста, фото и Character, списываются только при явном выборе `use_paid`, раннее истечение первым. Неудачная попытка возвращает активный кредит, но остаётся в общем счётчике расходов; возврат платежа отзывает остаток гранта. Текущий бесплатный лимит — 5 вызовов за скользящие 24 часа на сервис, в дополнение отдельная ограниченная дорожка для подтверждённых платных кредитов (до 15 на сервис/10 на пользователя за 24 ч). Общий лимит 300 вызовов и 150 MiB хранилища не меняется; перед оплатой резервируется оставшаяся ёмкость с запасом 25% повторных вызовов и 2.1 MiB на невыполненную работу. Это защита staging, не обещание бесконечной доступности. Перед открытием реальных продаж нужны мониторинг использования Cloudflare на уровне аккаунта, фактические размеры и резерв хранения, проверка возвратов/возмещения неиспользуемых кредитов и оценка обязательств на 90 дней. `PAYMENTS_ENABLED=false`, `AI_SALES_ENABLED=false`, `MARKET_PAYMENTS_ENABLED=false` сохраняются; тестовый кошелёк моделирует покупку и списание AI, не вызывает провайдера и не создаёт реальных грантов.
+
+Плановая экономика: ориентир вознаграждения Telegram $0.013/★ (изменяемый, не цена покупки Stars); максимальная рефералка 13%, резерв 10%, условные переменные расходы $0.01/AI для сценарного расчёта, не фактическая себестоимость. Доход после этих вычетов, до постоянных расходов/налогов/HD/поддержки: VIP $7.90; AI 10 $0.39; AI 30 $0.99; AI 50 $1.49. Реальные выплаты и рекламные расходы выключены.

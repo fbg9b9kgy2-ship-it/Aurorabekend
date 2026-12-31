@@ -21,6 +21,8 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from app.config import settings
+from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
+                          grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP)
 from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import enabled as test_wallet_enabled, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
@@ -30,7 +32,7 @@ from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sli
 log = logging.getLogger("aura")
 db = None
 cache = None
-DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd", "creator_pass_7d", "market_sticker_49"}
+DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd", "creator_pass_7d", "market_sticker_49"} | set(AI_PRODUCTS)
 MARKET_PRODUCTS = {"creator_pass_7d", "market_sticker_49"}
 # Avoid HTTP client logs containing the Telegram bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -53,6 +55,7 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(state) FROM image_attempts")
+            await conn.fetchval("SELECT count(*) FROM ai_grants")
             await conn.fetchval("SELECT count(*) FROM market_favorites")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
@@ -72,7 +75,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.13.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.14.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -141,12 +144,14 @@ async def reset_quota(conn, uid):
     # provider budget, since the provider may already have billed the attempt.
     stale=await conn.fetch("""UPDATE image_attempts SET state='abandoned'
         WHERE owner_id=$1 AND state='running' AND created_at<now()-interval '3 minutes'
-        RETURNING quota_kind,quota_day""",uid)
+        RETURNING quota_kind,quota_day,ai_grant_order_id""",uid)
     for job in stale:
-        await restore_job_quota(conn,uid,job["quota_kind"],job["quota_day"])
+        await restore_job_quota(conn,uid,job["quota_kind"],job["quota_day"],job["ai_grant_order_id"])
 
-async def restore_job_quota(conn,uid,kind,day):
-    if kind=="photo":
+async def restore_job_quota(conn,uid,kind,day,grant_id=None):
+    if grant_id is not None:
+        await restore_grant(conn,uid,grant_id)
+    elif kind=="photo":
         await conn.execute("UPDATE users SET photo_quota_left=1 WHERE telegram_id=$1 AND photo_quota_date=$2 AND photo_quota_left=0",uid,day)
     elif kind=="text":
         await conn.execute("UPDATE users SET free_quota_left=free_quota_left+1 WHERE telegram_id=$1 AND quota_date=$2",uid,day)
@@ -160,7 +165,7 @@ async def profile(conn, uid):
         raise HTTPException(401, "Session user no longer exists")
     pending=await conn.fetch("""SELECT quota_kind AS kind,min(created_at)+interval '3 minutes' AS retry_at
         FROM image_attempts WHERE owner_id=$1 AND state='running' GROUP BY quota_kind""",uid)
-    return dict(row)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid),
+    return dict(row)|await quota_summary(conn,uid)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid),
                       "pending_ai":[dict(r) for r in pending]}
 
 def token_key(token):
@@ -245,17 +250,25 @@ def features():
     configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "character":configured and settings.image_edit_enabled,
-            "payments":settings.payments_enabled,"rewarded":settings.rewarded_enabled,
+            "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token)}
 
-async def generation_budget(conn):
+async def generation_budget(conn, paid=False):
     counts = await conn.fetchrow("""SELECT count(*) AS total,
-        count(*) FILTER (WHERE created_at > now()-interval '24 hours') AS recent
+        count(*) FILTER (WHERE created_at > now()-interval '24 hours' AND ai_grant_order_id IS NULL) AS free_recent,
+        count(*) FILTER (WHERE created_at > now()-interval '24 hours' AND ai_grant_order_id IS NOT NULL) AS paid_recent
         FROM image_attempts""")
-    if counts["total"] >= min(300, max(0, settings.image_total_limit)):
+    cap=min(300,max(0,settings.image_total_limit))
+    if counts["total"] >= cap:
         return "total"
-    if counts["recent"] >= min(5, max(0, settings.image_daily_global_limit)):
-        return "daily"
+    if paid:
+        if counts["paid_recent"] >= paid_daily_limit():
+            return "daily"
+    else:
+        if counts["total"]+(await outstanding(conn)*5+3)//4 >= cap:
+            return "reserved"
+        if counts["free_recent"] >= min(5,max(0,settings.image_daily_global_limit)):
+            return "daily"
     return "available"
 
 @app.get("/api/me")
@@ -265,11 +278,15 @@ async def me(uid=Depends(get_user)):
         f["ai_budget_status"] = await generation_budget(conn)
         if f["ai_budget_status"] == "daily":
             f["ai_budget_retry_at"] = await conn.fetchval("""SELECT min(created_at)+interval '24 hours'
-                FROM image_attempts WHERE created_at>now()-interval '24 hours'""")
+                FROM image_attempts WHERE ai_grant_order_id IS NULL AND created_at>now()-interval '24 hours'""")
         f["generation_available"] = f["generation"] and f["ai_budget_status"] == "available"
         f["photo_edit_available"] = f["photo_edit"] and f["generation_available"]
         user=await profile(conn,uid)
+        f["ai_paid_budget_status"] = await generation_budget(conn, paid=True)
+        f["ai_paid_available"] = f["generation"] and f["ai_paid_budget_status"]=="available" and user["ai_paid_daily_left"]>0 and user["ai_credits_left"]>0 and not user["is_frozen"] and not user["restriction"]
+        f["ai_products"] = AI_PRODUCTS
         if user["restriction"]:
+            f["ai_sales"]=False
             f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False})
             if user["restriction"]["mode"]=="full":
                 f.update({"generation":False,"generation_available":False,"photo_edit":False,"photo_edit_available":False})
@@ -336,6 +353,7 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
     return {"sent": True}
 
 class GenerateRequest(BaseModel):
+    use_paid: bool = False
     preset_code: str = "cyber_cat"
     prompt: str = Field(min_length=1,max_length=300)
 
@@ -346,9 +364,10 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
     if body.preset_code not in PRESETS or not body.prompt.strip():
         raise HTTPException(400,"Invalid preset or prompt")
     return await run_image_job(uid, "/api/studio/generate", body.preset_code, body.prompt.strip(),
-                               lambda: generate_image(body.preset_code, body.prompt.strip()))
+                               lambda: generate_image(body.preset_code, body.prompt.strip()), use_paid=body.use_paid)
 
 class EditRequest(BaseModel):
+    use_paid: bool = False
     mode: Literal["enhance","sticker","cartoon","background","custom"]
     prompt: str = Field(default="",max_length=300)
     image_png: str = Field(min_length=1,max_length=1480000)
@@ -370,9 +389,10 @@ async def edit_photo(body: EditRequest, uid=Depends(get_user)):
     titles = {"enhance":"AI · Улучшение фото","sticker":"AI · Стикер из фото","cartoon":"AI · Мультфильм","background":"AI · Простой фон","custom":"AI · Изменение фото"}
     return await run_image_job(uid, "/api/studio/edit", "photo_"+body.mode,
                                 (titles[body.mode]+(": "+prompt if prompt else ""))[:300],
-                                lambda: edit_image(reference, body.mode, prompt))
+                                lambda: edit_image(reference, body.mode, prompt), use_paid=body.use_paid)
 
 class CharacterRequest(BaseModel):
+    use_paid: bool = False
     pack_id: UUID
     emotion: Literal["joy","love","anger","sad","surprise","sleep","win","thanks"]
     consent: Literal[True]
@@ -401,15 +421,15 @@ async def character_variant(body: CharacterRequest, uid=Depends(get_user)):
     label,instruction=CHARACTER_EMOTIONS[body.emotion]
     return await run_image_job(uid,"/api/studio/character","character_"+body.emotion,
                                "Aura Character · "+label,lambda:edit_image(ref,"character",instruction),
-                               pack_ref=(body.pack_id,source_id))
+                               pack_ref=(body.pack_id,source_id), use_paid=body.use_paid)
 
-async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None):
+async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None, use_paid=False):
     photo_job=path in ("/api/studio/edit","/api/studio/character")
     pack_added=False
     # Shared rate, global durable attempt budget, and storage. Personal quotas are separate.
     await enforce_sliding_window(cache,uid,3,60,"gen")
     # All image provider calls reserve a durable budget slot before leaving Postgres.
-    # Free staging traffic can never consume an unimplemented paid/VIP allowance.
+    # Explicit opt-in is required to spend a paid unit; personal and global locks serialize reservations.
     # The attempt remains counted even on timeout or a crash: the provider may bill it.
     async with db.acquire() as conn:
         async with conn.transaction():
@@ -423,7 +443,20 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None)
                     WHERE owner_id=$1 AND pack_id=$2 AND asset_ids[1]=$3
                     AND cardinality(asset_ids)<12""",uid,pack_id,ref_id):
                     raise HTTPException(409,"Pack changed; reopen and try again")
-            if photo_job:
+            grant_id=None
+            await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
+            if use_paid:
+                if await restriction(conn,uid):
+                    raise HTTPException(403,"Account partially restricted")
+                if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+                    raise HTTPException(403,"Account frozen")
+                if (await quota_summary(conn,uid))["ai_paid_daily_left"] <= 0:
+                    raise HTTPException(429,"Paid AI daily quota exhausted")
+                grant_id=await reserve_grant(conn,uid)
+                if grant_id is None:
+                    raise HTTPException(402,"No available AI credits")
+                day=await conn.fetchval("SELECT (now() AT TIME ZONE 'UTC')::date")
+            elif photo_job:
                 day = await conn.fetchval("""UPDATE users SET photo_quota_left=photo_quota_left-1
                    WHERE telegram_id=$1 AND NOT is_frozen AND photo_quota_left>0 RETURNING photo_quota_date""",uid)
                 if day is None:
@@ -433,16 +466,15 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None)
                    WHERE telegram_id=$1 AND NOT is_frozen AND free_quota_left>0 RETURNING quota_date""",uid)
                 if day is None:
                     raise HTTPException(403,"Free quota exhausted or account frozen")
-            await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
-            if await generation_budget(conn) != "available":
+            if await generation_budget(conn,paid=use_paid) != "available":
                 raise HTTPException(429,"Staging generation budget exhausted")
             # Maximum PNG sizes are bounded below; check storage again at write time.
             stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
-            if stored >= 150 * 1024 * 1024:
+            if stored+await storage_reserve(conn)+STORAGE_PER_CREDIT > STORAGE_CAP:
                 raise HTTPException(503,"Staging image storage full")
             kind="photo" if photo_job else "text"
-            attempt_id=await conn.fetchval("""INSERT INTO image_attempts(owner_id,quota_kind,quota_day,state)
-                VALUES($1,$2,$3,'running') RETURNING id""",uid,kind,day)
+            attempt_id=await conn.fetchval("""INSERT INTO image_attempts(owner_id,quota_kind,quota_day,state,ai_grant_order_id)
+                VALUES($1,$2,$3,'running',$4) RETURNING id""",uid,kind,day,grant_id)
     try:
         async with asyncio.timeout(120):
             clean,preview = await provider()
@@ -450,12 +482,14 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None)
             async with conn.transaction():
                 await lock_user(conn,uid)
                 await ensure_action(conn,uid,"POST",path)
+                if grant_id and not await conn.fetchval("SELECT 1 FROM ai_grants WHERE order_id=$1 AND status='active'",grant_id):
+                    raise HTTPException(409,"AI credit refunded while job was running")
                 if not await conn.fetchval("""UPDATE image_attempts SET state='completed'
                     WHERE id=$1 AND state='running' AND created_at>now()-interval '3 minutes' RETURNING 1""",attempt_id):
                     raise HTTPException(409,"Image job expired; refresh quota")
                 await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
                 stored = await conn.fetchval("SELECT coalesce(sum(octet_length(clean_png)::bigint+octet_length(preview_png)),0) FROM assets")
-                if stored + len(clean) + len(preview) > 150 * 1024 * 1024:
+                if stored+len(clean)+len(preview)+await storage_reserve(conn) > STORAGE_CAP:
                     raise HTTPException(503,"Staging image storage full")
                 row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
                     VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
@@ -471,7 +505,7 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None)
         async with db.acquire() as conn,conn.transaction():
             await lock_user(conn,uid)
             if await conn.fetchval("UPDATE image_attempts SET state='failed' WHERE id=$1 AND state='running' RETURNING 1",attempt_id):
-                await restore_job_quota(conn,uid,kind,day)
+                await restore_job_quota(conn,uid,kind,day,grant_id)
         if isinstance(exc, HTTPException):
             raise
         if isinstance(exc, asyncio.CancelledError):
@@ -528,6 +562,8 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
         raise HTTPException(503,"Payments not enabled")
     if body.product_code not in DELIVERABLE:
         raise HTTPException(400,"Product not available")
+    if body.product_code in AI_PRODUCTS and not features()["ai_sales"]:
+        raise HTTPException(503,"AI purchases disabled")
     if body.product_code in MARKET_PRODUCTS and not settings.market_payments_enabled:
         raise HTTPException(503,"Marketplace payments disabled")
     if (body.product_code=="market_sticker_49") != (body.listing_id is not None):
@@ -575,7 +611,9 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
                     AND created_at<now()-interval '15 minutes'""",body.listing_id,uid)
                 if await conn.fetchval("SELECT 1 FROM orders WHERE listing_id=$1 AND user_id=$2 AND status IN ('pending','checkout','paid')",body.listing_id,uid):
                     raise HTTPException(409,"Already purchased or payment pending")
-            if body.product_code in {"bundle_5_hd","pack_15_hd"}:
+            if body.product_code in AI_PRODUCTS and not await sales_allowed(conn,uid,body.product_code):
+                raise HTTPException(409,"AI plan unavailable or capacity reserved")
+            if body.product_code in {"bundle_5_hd","pack_15_hd"} | set(AI_PRODUCTS):
                 await conn.execute("""UPDATE orders SET status='expired' WHERE user_id=$1 AND product_code=$2
                     AND status='pending' AND created_at<now()-interval '15 minutes'""",uid,body.product_code)
                 previous=await conn.fetchrow("""SELECT order_id,invoice_url,expected_xtr,status FROM orders
@@ -645,6 +683,9 @@ async def pre_checkout(q):
                                     allowed = bool(await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                                         WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",
                                         row["listing_id"],payer))
+                        if row and row["product_code"] in AI_PRODUCTS:
+                            await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
+                            allowed=await sales_allowed(conn,payer,row["product_code"],oid) if row["status"]=="pending" else row["status"]=="checkout" and settings.ai_sales_enabled
                         if allowed and await conn.fetchval("SELECT 1 FROM active_account_restrictions WHERE user_id=$1",payer):
                             allowed=False
                         if allowed and row and not row["is_frozen"] and row["expected_xtr"]==int(q["total_amount"]) and row["product_code"] in DELIVERABLE:
@@ -693,6 +734,8 @@ async def successful_payment(update_id,msg):
                 await conn.execute("""INSERT INTO wallet_ledger(user_id,amount,tx_type,reference_id,idempotency_key)
                    VALUES($1,$2,'purchase',$3,$4)""",payer,credits,str(oid),"pay:"+charge)
             await conn.execute("UPDATE orders SET status='paid',telegram_payment_charge_id=$2,paid_at=now() WHERE order_id=$1",oid,charge)
+            if row["product_code"] in AI_PRODUCTS:
+                await grant_paid_order(conn,row)
             if row["product_code"] == "market_sticker_49":
                 await record_sale(conn,row)
                 return
@@ -733,6 +776,8 @@ async def refunded_payment(update_id,msg):
             if order["product_code"] == "market_sticker_49":
                 await conn.execute("SELECT pg_advisory_xact_lock(61431,1)")
             await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",order["order_id"])
+            if order["product_code"] in AI_PRODUCTS:
+                await conn.execute("UPDATE ai_grants SET status='refunded' WHERE order_id=$1",order["order_id"])
             if order["product_code"]=="creator_pass_7d":
                 await conn.execute("UPDATE creator_submissions SET published_at=NULL WHERE publication_order=$1",order["order_id"])
             await conn.execute("UPDATE referral_ledger SET status='cancelled_refund' WHERE source_order_id=$1",order["order_id"])

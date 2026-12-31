@@ -366,3 +366,24 @@ AND b.referrer_id IS DISTINCT FROM a.telegram_id AND bp.referrer_id IS DISTINCT 
 AND a.referrer_id IS DISTINCT FROM b.telegram_id AND ap.referrer_id IS DISTINCT FROM b.telegram_id
 AND NOT EXISTS(SELECT 1 FROM market_sale_reviews mr WHERE mr.order_id=s.order_id)
 AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id IN (b.telegram_id,a.telegram_id));
+
+-- 2.14: grant units only from a confirmed paid order; no transfer or withdrawal.
+INSERT INTO products(product_code,title,price_xtr,credits,is_active) VALUES
+('sub_vip_monthly','Aura VIP · 30 дней',849,45,true),
+('ai_pack_10','10 AI-попыток · 90 дней',49,0,true),
+('ai_pack_30','30 AI-попыток · 90 дней',129,0,true),
+('ai_pack_50','50 AI-попыток · 90 дней',199,0,true)
+ON CONFLICT(product_code) DO UPDATE SET title=excluded.title,price_xtr=excluded.price_xtr,
+ credits=excluded.credits,is_active=excluded.is_active;
+CREATE TABLE IF NOT EXISTS ai_grants (
+ order_id uuid PRIMARY KEY REFERENCES orders(order_id),
+ user_id bigint NOT NULL REFERENCES users(telegram_id),
+ kind text NOT NULL CHECK(kind IN ('vip','pack')),
+ units_total integer NOT NULL CHECK(units_total BETWEEN 1 AND 75),
+ units_left integer NOT NULL CHECK(units_left BETWEEN 0 AND units_total),
+ expires_at timestamptz NOT NULL,
+ status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','refunded')),
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_grants_user ON ai_grants(user_id,expires_at) WHERE status='active';
+ALTER TABLE image_attempts ADD COLUMN IF NOT EXISTS ai_grant_order_id uuid REFERENCES ai_grants(order_id);

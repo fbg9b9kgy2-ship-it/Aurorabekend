@@ -339,7 +339,7 @@ body.modal-open{overflow:hidden}.preview-card{scroll-margin-top:78px}.create-met
 .character-pack{display:grid;grid-template-columns:42px minmax(0,1fr) 16px;gap:10px;align-items:center;text-align:left;color:var(--text);background:var(--surface-raised);border:1px solid var(--border);padding:12px;border-radius:13px;font:inherit;cursor:pointer}.character-pack strong,.character-pack small{display:block;overflow-wrap:anywhere}.character-pack small{font-size:12px;color:var(--muted);margin-top:3px}
 .character-reference{min-height:120px;display:grid;place-items:center;background:repeating-conic-gradient(#d7ded7 0% 25%,#eef0ec 0% 50%) 0 0/18px 18px;border-radius:12px;overflow:hidden}.character-reference img{width:100%;max-height:185px;object-fit:contain}.character-reference .muted{color:#384a3d;padding:15px}.character-emotions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.character-emotions .preset{font-size:11px;min-height:63px}
 @media(max-width:350px){.character-emotions{grid-template-columns:repeat(2,minmax(0,1fr))}.character-emotions .preset{min-height:54px}.character-method{grid-template-columns:38px minmax(0,1fr)}}
-</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.13</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">aura<span style="color:var(--accent)">.</span></div><div class="brand-sub">Тест · v2.14</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="studio"><span class="nav-ico" aria-hidden="true">✦</span>Создать</button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span>Галерея</button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span>Магазин</button><button data-tab="raids"><span class="nav-ico" aria-hidden="true">⚑</span>Клуб</button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span>Профиль</button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -492,6 +492,11 @@ async function api(path, data, binary=false){
     'Already voted this week':'Вы уже голосовали на этой неделе.',
     'Already entered this week':'Вы уже участвуете в конкурсе.',
     'Already played today':'Вы уже сыграли сегодня.',
+    'AI purchases disabled':'Покупки AI пока выключены.',
+    'AI plan unavailable or capacity reserved':'Тариф уже активен или нет мощности для новых покупок.',
+    'No available AI credits':'Нет доступных AI-кредитов.',
+    'Paid AI daily quota exhausted':'Лимит платных AI-попыток за 24 часа исчерпан.',
+    'AI credit refunded while job was running':'Платёж был возвращён во время обработки.',
     'Marketplace payments disabled':'Оплаты магазина пока отключены.',
     'Moderator access required':'Требуется доступ модератора.',
     'Rejection reason required':'Укажите причину отклонения.',
@@ -750,12 +755,13 @@ function openEditor(initialId=null){
   const aiHints={enhance:'Улучшает свет, цвет и детали. AI может немного изменить изображение.',sticker:'Создаёт стикер по фото с узнаваемыми чертами.',cartoon:'Перерисовывает фото в мультяшном стиле.',background:'Упрощает фон, сохраняя главный объект. Не гарантирует прозрачность.',custom:'Опишите изменения своими словами.'};
   const aiRun=$('drawAiRun'),aiStatus=$('drawAiStatus'),aiPanel=$('drawAiPanel');
   function aiAvailability(){
-    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.features.photo_edit_available===false?aiBudgetMessage():state.user?.is_frozen?'Аккаунт ограничен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Дневная квота фото исчерпана. Обновится: '+nextQuotaLabel()+'.'):'Осталось обработок фото: '+state.user.photo_quota_left+' из 1. Отдельно от генерации стикеров.';
+    return !state.token?'Откройте Aura через Telegram.':!state.features.photo_edit?'AI-редактор пока не включён.':state.user?.is_frozen?'Аккаунт ограничен.':quotaHint('photo');
   }
   function updateAiButton(){
     if(!aiRun.isConnected)return;
-    aiRun.disabled=saving||state.busy||!state.token||!state.features.photo_edit||state.features.photo_edit_available===false||!state.user?.photo_quota_left||state.user?.is_frozen||!$('drawAiConsent').checked;
+    aiRun.disabled=saving||state.busy||!state.token||!state.features.photo_edit||!quotaSource('photo')||state.user?.is_frozen||!$('drawAiConsent').checked;
     aiStatus.textContent=aiAvailability();
+    aiRun.textContent=quotaSource('photo')==='paid'?'Обработать · 1 AI-кредит':'Обработать фото';
     $('photoQuotaLabel').textContent='Фото: '+(state.user?.photo_quota_left??'—')+'/1';
   }
   function selectEditorPane(name){document.querySelectorAll('[data-editor-pane]').forEach(p=>p.hidden=p.dataset.editorPane!==name);document.querySelectorAll('[data-editor-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.editorTab===name)));$('modal').querySelector('.editor-panels').scrollTop=0;if(name==='ai')updateAiButton();}
@@ -777,7 +783,7 @@ function openEditor(initialId=null){
     if(!encoded||encoded.length>1480000)return notice('Изображение слишком большое');
     saveDraft(true);$('drawAiError').hidden=true;saving=true;state.busy=true;aiRun.disabled=true;galleryBtn.disabled=true;aiRun.textContent='AI обрабатывает…';aiStatus.textContent='Обычно занимает несколько секунд. Не закрывайте приложение.';$('drawAiResult').hidden=true;
     try{
-      const result=await api('/api/studio/edit',{mode:aiMode,prompt,image_png:encoded,consent:true});
+      const result=await api('/api/studio/edit',{mode:aiMode,prompt,image_png:encoded,consent:true,use_paid:quotaSource('photo')==='paid'});
       aiAsset=result.asset.asset_id;state.active=aiAsset;state.tab='gallery';
       // The result is stored even if the client closes the editor or its network drops.
       notice('AI-версия сохранена в галерею ✓');
@@ -827,17 +833,50 @@ function pendingAiMessage(kind){
   return job?'Обработка ещё выполняется. Если результат не появился, обновите квоту после '+dateLabel(job.retry_at)+'.':'';
 }
 function aiBudgetMessage(){
+  if(state.features.ai_budget_status==='reserved')return 'Мощность зарезервирована для ранее приобретённых пакетов. Бесплатные попытки временно недоступны.';
   if(state.features.ai_budget_status==='total')return 'Общий бюджет теста исчерпан. Рисование и галерея доступны.';
   if(state.features.ai_budget_status==='daily')return 'Общий лимит AI за 24 часа исчерпан.'+(state.features.ai_budget_retry_at?' Следующая возможная попытка: '+dateLabel(state.features.ai_budget_retry_at):'');
   return '';
 }
 function pageHeading(title,sub='',side=''){return '<div class="page-heading"><div><h1>'+h(title)+'</h1>'+(sub?'<p>'+h(sub)+'</p>':'')+'</div>'+side+'</div>';}
 function nextQuotaLabel(){const d=new Date();d.setUTCHours(24,0,0,0);return dateLabel(d.toISOString());}
+function quotaSource(kind){
+  if(!state.token||state.user?.is_frozen)return null;
+  const free=kind==='photo'?state.user?.photo_quota_left:state.user?.free_quota_left;
+  const freeAvailable=kind==='photo'?state.features.photo_edit_available:state.features.generation_available;
+  if(free>0&&freeAvailable!==false)return 'free';
+  if(state.features.ai_paid_available&&state.user?.ai_credits_left>0)return 'paid';
+  return null;
+}
+function quotaHint(kind){
+  const src=quotaSource(kind);
+  if(src==='paid')return 'Будет использован 1 AI-кредит · осталось '+state.user.ai_credits_left+'.';
+  if(src==='free')return 'Будет использована бесплатная попытка.';
+  if(state.user?.ai_credits_left>0)return 'AI-кредиты сохранены. Сейчас нет свободной мощности или достигнут дневной лимит.';
+  return aiBudgetMessage()||pendingAiMessage(kind)||'Квота обновится: '+nextQuotaLabel()+'.';
+}
+function aiQuotaCard(){
+  const u=state.user;
+  return '<section class="card form-stack"><div class="row-between"><div><div class="title-md">AI-кредиты</div><div class="muted">Общий баланс для текста, фото и персонажей</div></div><strong class="title-md">'+h(u?.ai_credits_left??0)+'</strong></div><div class="grid2"><div class="stat"><div class="stat-val">'+h(u?.vip_ai_left??0)+'</div><div class="stat-lbl">VIP</div></div><div class="stat"><div class="stat-val">'+h(u?.pack_ai_left??0)+'</div><div class="stat-lbl">Пакеты</div></div></div>'+ (u?.vip_until?'<div class="muted">VIP до '+h(dateLabel(u.vip_until))+'</div>':'')+'<button id="aiPlans" class="btn btn-ghost">VIP и пакеты AI →</button></section>';
+}
+const aiPlansFallback={
+  sub_vip_monthly:{title:'Aura VIP · 30 дней',price:849,units:60,days:30,hd:45,kind:'vip'},
+  ai_pack_10:{title:'10 AI-попыток · 90 дней',price:49,units:10,days:90,hd:0,kind:'pack'},
+  ai_pack_30:{title:'30 AI-попыток · 90 дней',price:129,units:30,days:90,hd:0,kind:'pack'},
+  ai_pack_50:{title:'50 AI-попыток · 90 дней',price:199,units:50,days:90,hd:0,kind:'pack'}
+};
+function openAiPlans(){
+  const products=state.features.ai_products||aiPlansFallback, u=state.user||{};
+  const text=state.features.ai_sales?'Оплата через Telegram Stars; без автопродления.':'Реальные покупки пока выключены. Цены и условия для тестирования.';
+  sheet('VIP и AI-пакеты','<p class="muted">'+text+'</p><section class="card form-stack"><strong>Ваш баланс: '+h(u.ai_credits_left??0)+' AI</strong><span class="muted">VIP: '+h(u.vip_ai_left??0)+' · пакеты: '+h(u.pack_ai_left??0)+' · платных попыток за 24 ч осталось '+h(u.ai_paid_daily_left??10)+'/10</span>'+ (u.ai_grants||[]).map(g=>'<div class="muted">'+h(g.kind==='vip'?'VIP':'Пакет')+': '+h(g.units_left)+' до '+h(dateLabel(g.expires_at))+'</div>').join('')+'</section>'+Object.entries(products).map(([code,p])=>'<section class="card form-stack"><div class="row-between"><strong>'+h(p.title)+'</strong><strong style="color:var(--accent)">'+h(p.price)+' ★</strong></div><span>'+h(p.units)+' AI-попыток'+(p.hd?' + '+h(p.hd)+' HD-кредитов':'')+'</span><span class="muted">Действует '+h(p.days)+' дней; AI и HD — разные кредиты.</span><button class="btn btn-primary" data-ai-buy="'+h(code)+'" '+(!state.features.ai_sales||p.kind==='vip'&&u.vip_until?'disabled':'')+'>'+(p.kind==='vip'&&u.vip_until?'VIP активен':state.features.ai_sales?'Купить за '+h(p.price)+' ★':'Скоро доступно')+'</button></section>').join('')+'<p class="muted">1 AI = одна генерация текста, обработка фото или новая эмоция. Неудачная обработка возвращает кредит. Сохраняется общий лимит сервиса; при перегрузке кредит не списывается. Кредиты не переводятся и не выводятся.</p>'+(state.features.test_wallet?'<button id="aiTestWallet" class="btn btn-ghost">Проверить с тестовыми T★</button>':''));
+  document.querySelectorAll('[data-ai-buy]').forEach(b=>b.onclick=()=>{const code=b.dataset.aiBuy,p=products[code];offer(code,p.title,p.price);});
+  button('aiTestWallet',()=>openTestWallet());
+}
 function studio(){
   if(state.user?.restriction?.mode==='full')return restrictedCard();
-  const available=state.features.generation&&state.features.generation_available!==false;
+  const available=state.features.generation&&!!quotaSource('text');
   const shown=state.stylesExpanded?presets:[...presets.slice(0,6),...presets.slice(6).filter(p=>p[0]===state.preset)];
-  const reason=!state.token?'Откройте Aura в Telegram, чтобы использовать AI.':state.user?.is_frozen?'Аккаунт ограничен.':aiBudgetMessage()||(!state.user?.free_quota_left?(pendingAiMessage('text')||'Личная квота обновится: '+nextQuotaLabel()+'.'):'Фото имеет отдельную квоту; обе функции используют общий AI-бюджет.');
+  const reason=!state.token?'Откройте Aura в Telegram, чтобы использовать AI.':state.user?.is_frozen?'Аккаунт ограничен.':quotaHint('text');
   return pageHeading('Создайте стикер','Ваша идея — ваш стикер.',state.user?'<span class="tag">'+h(state.user.free_quota_left)+' AI сегодня</span>':'<span class="tag neutral">Тест</span>')+
     '<div class="create-methods"><button id="openEditor" class="method"><span class="method-icon" aria-hidden="true">✎</span><strong>Рисовать</strong><small>Без AI-квоты</small></button><button id="openPhotoEditor" class="method"><span class="method-icon" aria-hidden="true">▧</span><strong>Из фотографии</strong><small>'+(state.user?'Фото · '+h(state.user.photo_quota_left??0)+' AI сегодня':'Фото и AI-редактор')+'</small></button></div>'+
     '<section class="card create-card"><div class="create-top"><span class="feature-mark" aria-hidden="true">✦</span><div><div class="title-md">Из текста</div><div class="muted">AI сгенерирует изображение</div></div></div>'+
@@ -845,8 +884,8 @@ function studio(){
     '<div class="style-pick"><strong>Стиль</strong><button id="toggleStyles" class="text-btn" aria-expanded="'+state.stylesExpanded+'">'+(state.stylesExpanded?'Свернуть':'Все '+presets.length+' →')+'</button></div>'+
     (state.stylesExpanded?'<input id="styleSearch" class="field preset-search" placeholder="Найти стиль" maxlength="50" value="'+h(state.styleQuery)+'">':'')+
     '<div class="presets '+(state.stylesExpanded?'expanded':'')+'">'+shown.map(p=>'<button class="preset '+(p[0]===state.preset?'active':'')+'" aria-pressed="'+(p[0]===state.preset)+'" data-preset="'+p[0]+'" '+(state.stylesExpanded&&state.styleQuery&&!p[2].toLowerCase().includes(state.styleQuery.toLowerCase())?'hidden':'')+'><span class="preset-emoji" aria-hidden="true">'+p[1]+'</span>'+p[2]+'</button>').join('')+'</div>'+
-    '<button id="generate" class="btn btn-primary primary-action" '+(!available||!state.user?.free_quota_left||state.busy||state.user?.is_frozen||!state.prompt.trim()?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.token?'Войдите через Telegram':!state.features.generation?'Генератор пока не подключён':!available?'Тестовый лимит исчерпан':!state.user?.free_quota_left?'Квота исчерпана':'Создать бесплатно')+'</button>'+
-    '<div class="quota-line"><div class="muted" role="status">'+h(reason)+'</div><button id="quotaRefresh" class="text-btn" '+(!state.token||state.busy?'disabled':'')+'>↻ Квоты</button></div></section>'+
+    '<button id="generate" class="btn btn-primary primary-action" '+(!available||state.busy||state.user?.is_frozen||!state.prompt.trim()?'disabled':'')+'>'+(state.busy?'Создаём изображение…':!state.token?'Войдите через Telegram':!state.features.generation?'Генератор пока не подключён':!available?'Квота или лимит исчерпаны':quotaSource('text')==='paid'?'Создать · 1 AI-кредит':'Создать бесплатно')+'</button>'+
+    '<div class="quota-line"><div class="muted" role="status">'+h(reason)+'</div><button id="quotaRefresh" class="text-btn" '+(!state.token||state.busy?'disabled':'')+'>↻ Квоты</button></div></section>'+aiQuotaCard()+
     '<button class="method character-method" id="openCharacter"><span class="method-icon" aria-hidden="true">✺</span><strong>Aura Character</strong><small>Один персонаж · 8 эмоций · коллекция</small></button>'+demoAd('studio')+
     '<section class="card menu-card"><button class="quick-link" id="goGallery"><span><strong>Моя галерея</strong><small>'+h(state.assets.length)+' сохранённых работ</small></span><span aria-hidden="true">›</span></button><button class="quick-link" id="myPacks"><span><strong>Наборы стикеров</strong><small>Собрать свои PNG в ZIP</small></span><span aria-hidden="true">›</span></button></section>';
 }
@@ -1058,6 +1097,7 @@ function profile(){
     '<section class="card form-stack"><div class="profile-intro"><span class="profile-avatar" aria-hidden="true">'+h(state.user?.username?.[0]?.toUpperCase()||'A')+'</span><div><div class="title-md">'+h(username)+'</div><div class="muted">'+(state.user?.is_frozen?'Аккаунт ограничен':state.user?'Вход через Telegram':'Войдите через @AuraIA261bot')+'</div></div></div>'+
     '<div class="grid3"><div class="stat"><div class="stat-val">'+h(state.assets.length)+'</div><div class="stat-lbl">Работы</div></div><div class="stat"><div class="stat-val">'+(state.user?.clean_credits??'—')+'</div><div class="stat-lbl">HD</div></div><div class="stat"><div class="stat-val">'+(state.user?.free_quota_left??'—')+'</div><div class="stat-lbl">AI сегодня</div></div></div>'+
     (state.user?'<details><summary class="filter-summary">Данные аккаунта</summary><div class="row-between"><div><div class="muted">Telegram ID</div><code id="profileTelegramId" style="user-select:all;font-size:15px">'+h(state.user.telegram_id)+'</code></div><button id="copyTelegramId" class="btn btn-ghost">Копировать</button></div></details>':'')+'</section>'+
+    aiQuotaCard()+
     (state.features.test_wallet?'<section class="card menu-card">'+menuLink('testWalletProfile','Тестовый кошелёк · '+(state.features.test_wallet_balance??'—')+' T★','Только тестовые операции, без списания Stars')+'</section>':'')+
     '<section class="card menu-card"><h2 class="section-title">Творчество</h2>'+menuLink('goGallery','Галерея','Все ваши работы')+menuLink('myPacks','Наборы стикеров','Коллекции и экспорт')+menuLink('openCharacter','Aura Character','Коллекции эмоций')+menuLink('creatorMarket','Кабинет автора','Публикации и финансовый реестр')+menuLink('creatorAnalytics','Статистика и приглашения','Просмотры, подписчики и рефералы')+'</section>'+
     '<section class="card menu-card"><h2 class="section-title">Сообщество</h2>'+menuLink('myActivity','Задания и достижения')+menuLink('brandCabinet','Для брендов','Заявки на сотрудничество')+'</section>'+
@@ -1150,12 +1190,13 @@ function render(){
   $('orderStatus').hidden=!state.order;
   document.querySelectorAll('[data-tab]').forEach(x=>{const selected=x.dataset.tab===state.tab||(x.dataset.tab==='raids'&&state.tab==='drops');x.classList.toggle('active',selected);if(selected)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');x.disabled=state.user?.restriction?.mode==='full'&&x.dataset.tab!=='profile';});
   button('testWalletProfile',()=>openTestWallet());
+  button('aiPlans',openAiPlans);
   button('adminOpen',()=>adminPanel());button('myReportsBtn',reportCenter);button('appealBan',()=>reportForm(null,'appeal'));button('restrictionRefresh',()=>refresh().catch(e=>notice(e.message)));
   if($('styleSearch'))$('styleSearch').oninput=function(){state.styleQuery=this.value;const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-preset]').forEach(b=>{b.hidden=!!q&&!b.textContent.toLowerCase().includes(q);});};
   button('toggleStyles',()=>{state.stylesExpanded=!state.stylesExpanded;if(!state.stylesExpanded)state.styleQuery='';render();});
   document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>{const old=presets.find(p=>p[0]===state.preset);state.preset=x.dataset.preset;if(!state.prompt.trim()||state.prompt===old?.[3])state.prompt=presets.find(p=>p[0]===state.preset)[3];render();});
   document.querySelectorAll('[data-asset]').forEach(x=>x.onclick=()=>{state.active=x.dataset.asset;render();$('galleryPreview')?.scrollIntoView({block:'start',behavior:'auto'});});
-  const prompt=$('prompt');if(prompt)prompt.oninput=()=>{state.prompt=prompt.value;$('promptCount').textContent=state.prompt.length+'/300';$('generate').disabled=!state.prompt.trim()||!state.features.generation||state.features.generation_available===false||!state.user?.free_quota_left||state.busy||state.user?.is_frozen;};
+  const prompt=$('prompt');if(prompt)prompt.oninput=()=>{state.prompt=prompt.value;$('promptCount').textContent=state.prompt.length+'/300';$('generate').disabled=!state.prompt.trim()||!state.features.generation||!quotaSource('text')||state.busy||state.user?.is_frozen;};
   if(state.tab==='market')bindMarket();
   if(state.tab==='gallery')bindThumbs();
   if($('gallerySearch'))$('gallerySearch').oninput=function(){state.galleryQuery=this.value;const q=this.value.trim().toLowerCase();document.querySelectorAll('[data-asset]').forEach(b=>{const a=state.assets.find(x=>x.asset_id===b.dataset.asset);b.hidden=!!q&&!((a?.prompt||'').toLowerCase().includes(q)||(a?.preset_code||'').toLowerCase().includes(q));});};
@@ -1168,7 +1209,7 @@ function render(){
   button('creatorMarket',creatorMarket);
   button('creativeChallenge',creativeChallenge);
   button('generate',async()=>{if(state.busy||!state.prompt.trim())return;state.busy=true;render();try{
-    const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt});
+    const result=await api('/api/studio/generate',{preset_code:state.preset,prompt:state.prompt,use_paid:quotaSource('text')==='paid'});
     state.active=result.asset.asset_id;state.tab='gallery';await refresh();window.scrollTo(0,0);notice('Стикер готов!');
   }catch(e){notice(e.message);try{await refresh()}catch{}}finally{state.busy=false;render();}});
   const active=state.assets.find(a=>a.asset_id===state.active);
@@ -1224,11 +1265,13 @@ async function openTestWallet(preselect=null){
     testWalletBalance(w);
     const assets=state.assets.filter(a=>a.is_watermarked);
     panel.innerHTML='<section class="card form-stack"><div class="title-xs">Тестовый баланс</div><div class="title-md" style="font-size:28px">'+h(w.balance)+' T★</div><div class="muted">Это не Telegram Stars. Нельзя вывести, передать или обменять.</div><div class="grid2"><div class="stat"><div class="stat-val">'+h(w.hd)+'</div><div class="stat-lbl">Тестовые HD</div></div><div class="stat"><div class="stat-val">'+h(w.listings.length)+'</div><div class="stat-lbl">Покупок в каталоге</div></div></div><div class="muted">Тестовый Creator Pass: '+(w.pass_expires>Date.now()/1000?'до '+h(new Date(w.pass_expires*1000).toLocaleDateString('ru-RU')):'не активен')+'</div></section>'+
-      '<section class="card form-stack"><strong>Проверить покупку</strong>'+['bundle_5_hd','pack_15_hd','creator_pass_7d'].map(code=>'<button class="btn btn-ghost" data-test-product="'+code+'" '+(w.balance<w.products[code].price?'disabled':'')+'>'+h(w.products[code].title)+(code==='market_sticker_49'?' (пример)':'')+' · '+h(w.products[code].price)+' T★</button>').join('')+'</section>'+
+      '<section class="card form-stack"><strong>Проверить покупку</strong>'+['bundle_5_hd','pack_15_hd','creator_pass_7d','sub_vip_monthly','ai_pack_10','ai_pack_30','ai_pack_50'].filter(code=>w.products[code]).map(code=>'<button class="btn btn-ghost" data-test-product="'+code+'" '+(w.balance<w.products[code].price||(code==='sub_vip_monthly'&&w.vip_until>Date.now()/1000)?'disabled':'')+'>'+h(w.products[code].title)+(code==='market_sticker_49'?' (пример)':'')+' · '+h(w.products[code].price)+' T★</button>').join('')+'</section>'+
+      (w.products.use_ai?'<section class="card form-stack"><strong>Тест VIP и AI-баланса</strong><div class="muted">AI: '+h(w.ai_credits_left||0)+' · доступно за 24 ч: '+h(w.ai_daily_left??10)+' · VIP: '+(w.vip_until>Date.now()/1000?h(dateLabel(new Date(w.vip_until*1000).toISOString())):'не активен')+'</div><button id="testUseAi" class="btn btn-ghost" '+(!w.ai_credits_left||!w.ai_daily_left?'disabled':'')+'>Симулировать 1 AI-попытку</button><span class="muted">Проверяет списание кредита без вызова Cloudflare и без затрат.</span></section>':'')+
       '<section class="card form-stack"><strong>Симулятор цены магазина</strong><span class="muted">Выберите условное число проверенных покупателей. Тест не меняет реальные продажи, рейтинг или цену товара.</span><label for="testPriceTier" class="muted">Условные продажи</label><select id="testPriceTier" class="field">'+w.price_tiers.map(([n,p])=>'<option value="'+h(n)+'">'+h(n)+' покупателей · '+h(p)+' T★</option>').join('')+'</select><button id="testPriceBuy" class="btn btn-primary">Проверить покупку</button></section>'+
       (assets.length?'<section class="card form-stack"><strong>Тест HD на своей работе</strong><select class="field" id="testAsset">'+assets.map(a=>'<option value="'+h(a.asset_id)+'" '+(preselect===a.asset_id?'selected':'')+'>'+h(a.prompt.slice(0,75))+(w.unlocked.includes(a.asset_id)?' · тест HD ✓':'')+'</option>').join('')+'</select><button id="testAssetPay" class="btn btn-gold">Снять знак за 35 T★</button><button id="testAssetCredit" class="btn btn-ghost">Использовать 1 тестовый HD</button><button id="testAssetPreview" class="btn btn-primary">Посмотреть тестовый HD</button><div id="testHdImage"></div></section>':'')+
-      '<section class="card form-stack"><strong>Журнал тестовых операций</strong>'+(w.receipts.length?w.receipts.slice().reverse().map(r=>'<div class="rank"><strong>'+h(r.title)+' · '+(r.amount?'-'+h(r.amount)+' T★':'1 HD')+'</strong><div class="muted">Остаток: '+h(r.balance)+' T★ · '+h(new Date(r.created_at*1000).toLocaleString('ru-RU'))+'</div>'+testReceiptSplit(r)+'</div>').join(''):'<span class="muted">Пока нет покупок.</span>')+'</section><p class="muted">Журнал изолирован: авторы не получают выплаты, пропуск не даёт права реальной публикации, AI-квоты не меняются.</p>';
+      '<section class="card form-stack"><strong>Журнал тестовых операций</strong>'+(w.receipts.length?w.receipts.slice().reverse().map(r=>'<div class="rank"><strong>'+h(r.title)+' · '+(r.amount?'-'+h(r.amount)+' T★':r.product_code==='use_ai'?'1 AI':'1 HD')+'</strong><div class="muted">Остаток: '+h(r.balance)+' T★ · '+h(new Date(r.created_at*1000).toLocaleString('ru-RU'))+'</div>'+testReceiptSplit(r)+'</div>').join(''):'<span class="muted">Пока нет покупок.</span>')+'</section><p class="muted">Журнал изолирован: авторы не получают выплаты, пропуск не даёт права реальной публикации, AI-квоты не меняются.</p>';
     panel.querySelectorAll('[data-test-product]').forEach(b=>b.onclick=()=>{const code=b.dataset.testProduct;testPurchase(code,w.products[code].title,w.products[code].price);});
+    button('testUseAi',()=>testPurchase('use_ai','Симулировать 1 AI-попытку',0));
     function syncTier(){const [n,price]=w.price_tiers.find(([n])=>n===Number($('testPriceTier').value));$('testPriceBuy').textContent='Тест покупки · '+price+' T★';$('testPriceBuy').disabled=w.balance<price;}
     $('testPriceTier').onchange=syncTier;syncTier();
     button('testPriceBuy',()=>{const [n,price]=w.price_tiers.find(([n])=>n===Number($('testPriceTier').value));testPurchase('market_sticker_49','Тест цены · '+n+' покупателей',price,null,null,n);});
@@ -1252,7 +1295,7 @@ function testPurchase(code,title,price,asset_id=null,listing_id=null,demo_sales=
   const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
   const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   const request_id=hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
-  sheet('Тестовая покупка','<section class="card form-stack"><strong>'+h(title)+'</strong><span class="title-md">'+(price?h(price)+' T★':'1 тестовый HD')+'</span><span class="muted">Только внутренний тестовый баланс. Настоящие Stars не списываются.</span><button id="testConfirm" class="btn btn-primary">Подтвердить тест</button></section>',()=>openTestWallet(asset_id));
+  sheet('Тестовая покупка','<section class="card form-stack"><strong>'+h(title)+'</strong><span class="title-md">'+(price?h(price)+' T★':code==='use_ai'?'1 тестовый AI':'1 тестовый HD')+'</span><span class="muted">Только внутренний тестовый баланс. Настоящие Stars не списываются.</span><button id="testConfirm" class="btn btn-primary">Подтвердить тест</button></section>',()=>openTestWallet(asset_id));
   button('testConfirm',async()=>{const b=$('testConfirm');b.disabled=true;try{const w=await api('/api/test-wallet/purchase',{product_code:code,request_id,asset_id,listing_id,demo_sales,expected_price_xtr:price});testWalletBalance(w);notice('Тестовая операция выполнена');if(b.isConnected)openTestWallet(asset_id);render();}catch(e){notice(e.message);if(b.isConnected)b.disabled=false;}});
 }
 function saveBlob(blob,name){
@@ -1260,9 +1303,9 @@ function saveBlob(blob,name){
 }
 const characterEmotions=[['joy','😊','Радость'],['love','💚','Любовь'],['anger','😤','Злость'],['sad','😢','Грусть'],['surprise','😮','Удивление'],['sleep','😴','Усталость'],['win','🏆','Победа'],['thanks','🙏','Спасибо']];
 function characterAvailability(){
-  return !state.token?'Откройте Aura в Telegram.':state.user?.restriction||state.user?.is_frozen?'Функция недоступна при ограничении аккаунта.':!state.features.character?'AI для персонажей пока не подключён.':state.features.photo_edit_available===false?aiBudgetMessage()||'AI временно недоступен.':!state.user?.photo_quota_left?(pendingAiMessage('photo')||'Лимит фото обновится: '+nextQuotaLabel()+'.'):'Доступна 1 фото-AI-попытка. Новая эмоция использует её и общий лимит.';
+  return !state.token?'Откройте Aura в Telegram.':state.user?.restriction||state.user?.is_frozen?'Функция недоступна при ограничении аккаунта.':!state.features.character?'AI для персонажей пока не подключён.':quotaHint('photo');
 }
-function characterReady(){return !!(state.token&&state.features.character&&state.features.photo_edit_available!==false&&state.user?.photo_quota_left&&!state.user?.restriction&&!state.user?.is_frozen&&!state.busy);}
+function characterReady(){return !!(state.token&&state.features.character&&quotaSource('photo')&&!state.user?.restriction&&!state.user?.is_frozen&&!state.busy);}
 async function openCharacterHub(preselect=null){
   sheet('Aura Character','<section class="character-intro"><div class="character-emblem" aria-hidden="true">✺</div><h2>Один персонаж, много эмоций</h2><p>Выберите свою работу из галереи. На её основе создавайте новые реакции по одной, сохраняя их в набор.</p></section><div id="characterPanel" class="form-stack">Загрузка…</div>');
   const p=$('characterPanel');
@@ -1288,7 +1331,7 @@ async function openCharacterPack(pid,resultId=null){
       '<div class="card form-stack"><strong>Выберите эмоцию</strong><div class="character-emotions">'+characterEmotions.map(([k,emoji,label])=>'<button class="preset '+(k==='joy'?'active':'')+'" data-emotion="'+k+'" aria-pressed="'+(k==='joy')+'"><span class="preset-emoji">'+emoji+'</span>'+label+'</button>').join('')+'</div><label class="field-note"><input type="checkbox" id="characterConsent"> Разрешаю отправить исходный стикер в Cloudflare AI. У меня есть права на него.</label><div id="characterQuota" role="status" class="field-note"></div><button id="characterGenerate" class="btn btn-primary" disabled>Создать эмоцию · 1 фото-AI</button><button id="characterRefresh" class="btn btn-ghost">↻ Обновить квоту</button></div>'+
       '<div class="card form-stack"><strong>Работы в наборе</strong>'+pack.asset_ids.map((aid,i)=>'<button class="quick-link" data-character-view="'+h(aid)+'"><span>'+h(state.assets.find(a=>a.asset_id===aid)?.prompt||('Стикер '+(i+1)))+(i===0?'<small>Референс</small>':'')+'</span><span>›</span></button>').join('')+'<button id="characterZip" class="btn btn-ghost">Скачать ZIP</button></div>';
     let emotion='joy';const generate=$('characterGenerate');
-    const update=()=>{if(!generate.isConnected)return;generate.disabled=full||!characterReady()||!$('characterConsent').checked;$('characterQuota').textContent=full?'Набор заполнен (12 изображений).':characterAvailability();};
+    const update=()=>{if(!generate.isConnected)return;generate.textContent=quotaSource('photo')==='paid'?'Создать эмоцию · 1 AI-кредит':'Создать эмоцию · 1 фото-AI';generate.disabled=full||!characterReady()||!$('characterConsent').checked;$('characterQuota').textContent=full?'Набор заполнен (12 изображений).':characterAvailability();};
     p.querySelectorAll('[data-emotion]').forEach(b=>b.onclick=()=>{emotion=b.dataset.emotion;p.querySelectorAll('[data-emotion]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b));});});
     function view(aid){if(!state.assets.some(a=>a.asset_id===aid))return notice('Работа вне последних 100 в галерее. Она доступна в ZIP.');state.active=aid;closeModal();navigate('gallery');}
     p.querySelectorAll('[data-character-view]').forEach(b=>b.onclick=()=>view(b.dataset.characterView));
@@ -1299,7 +1342,7 @@ async function openCharacterPack(pid,resultId=null){
     button('characterGenerate',async()=>{
       if(generate.disabled||!characterReady())return;state.busy=true;generate.disabled=true;generate.textContent='Создаём эмоцию…';$('characterQuota').textContent='Обрабатывается один стикер. Результат сохранится в галерее.';
       let created=null,added=false;
-      try{const r=await api('/api/studio/character',{pack_id:pid,emotion,consent:true});created=r.asset.asset_id;added=r.pack_added;state.active=created;notice(added?'Эмоция добавлена в набор ✓':'Эмоция сохранена в галерее');await refresh();}
+      try{const r=await api('/api/studio/character',{pack_id:pid,emotion,consent:true,use_paid:quotaSource('photo')==='paid'});created=r.asset.asset_id;added=r.pack_added;state.active=created;notice(added?'Эмоция добавлена в набор ✓':'Эмоция сохранена в галерее');await refresh();}
       catch(e){notice(e.message);try{if(state.token)await refresh();}catch{}}
       finally{state.busy=false;render();if(p.isConnected){if(created&&added)openCharacterPack(pid,created);else{generate.textContent='Создать эмоцию · 1 фото-AI';$('characterConsent').checked=false;update();}}}
     });

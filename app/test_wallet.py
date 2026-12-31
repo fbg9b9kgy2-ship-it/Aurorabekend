@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from redis.exceptions import WatchError
 from app.config import settings
+from app.ai_quota import AI_PRODUCTS, PAID_USER_DAILY_LIMIT
 from app.admin import restriction
 from app.market import split_sale
 from app.economy import PRICE_TIERS, market_price, price_for_listing
@@ -22,6 +23,8 @@ PRODUCTS = {
     "creator_pass_7d": {"price": 99, "title": "Creator Pass — 7 дней"},
     "market_sticker_49": {"price": 49, "title": "Покупка стикера"},
     "use_hd": {"price": 0, "title": "Использование 1 HD-кредита"},
+    "use_ai": {"price": 0, "title": "Симуляция 1 AI-попытки"},
+    **AI_PRODUCTS,
 }
 
 def enabled(uid):
@@ -47,11 +50,14 @@ async def seed(cache):
                 "AURA_TEST_WALLET initialized=%s balance=%s", bool(created), json.loads(raw)["balance"])
 
 def snapshot(wallet):
-    return {**wallet, "products": PRODUCTS, "currency": "T★", "price_tiers":PRICE_TIERS}
+    now=int(time.time())
+    grants=[g for g in wallet.get("ai_grants",[]) if g["expires"]>now]
+    used=sum(r["product_code"]=="use_ai" and r["created_at"]>now-86400 for r in wallet["receipts"])
+    return {**wallet, "ai_credits_left":sum(g["left"] for g in grants), "vip_until":max((g["expires"] for g in grants if g["kind"]=="vip"),default=0), "ai_daily_left":max(0,PAID_USER_DAILY_LIMIT-used), "products": PRODUCTS, "currency": "T★", "price_tiers":PRICE_TIERS}
 
 class Purchase(BaseModel):
     product_code: Literal["remove_watermark_35","bundle_5_hd","pack_15_hd",
-                          "creator_pass_7d","market_sticker_49","use_hd"]
+                          "creator_pass_7d","market_sticker_49","use_hd","use_ai","sub_vip_monthly","ai_pack_10","ai_pack_30","ai_pack_50"]
     request_id: UUID
     asset_id: UUID | None = None
     listing_id: UUID | None = None
@@ -91,6 +97,20 @@ def spend(wallet, body, now, has_ref=False, quoted_price=None):
         wallet["hd"] += 15
     if code == "creator_pass_7d":
         wallet["pass_expires"] = max(now, wallet["pass_expires"]) + 7 * 86400
+    if code in AI_PRODUCTS:
+        p=AI_PRODUCTS[code]
+        grants=wallet.setdefault("ai_grants",[])
+        if p["kind"]=="vip" and any(g["kind"]=="vip" and g["expires"]>now for g in grants):
+            raise HTTPException(409,"Тестовый VIP уже активен")
+        grants.append({"kind":p["kind"],"left":p["units"],"expires":now+p["days"]*86400})
+        wallet["hd"]+=p["hd"]
+    if code == "use_ai":
+        if sum(r["product_code"]=="use_ai" and r["created_at"]>now-86400 for r in wallet["receipts"])>=PAID_USER_DAILY_LIMIT:
+            raise HTTPException(429,"Дневной тестовый лимит AI исчерпан")
+        grants=[g for g in wallet.get("ai_grants",[]) if g["expires"]>now and g["left"]>0]
+        if not grants:
+            raise HTTPException(402,"Нет тестовых AI-кредитов")
+        min(grants,key=lambda g:g["expires"])["left"]-=1
     if code == "market_sticker_49" and body.listing_id:
         listing = str(body.listing_id)
         if listing in wallet["listings"]:
@@ -137,7 +157,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 "SELECT 1 FROM assets WHERE asset_id=$1 AND owner_id=$2 AND is_watermarked AND clean_png IS NOT NULL",
                 body.asset_id,uid):
                 raise HTTPException(404,"Стикер не найден")
-            if code != "use_hd" and not await conn.fetchval(
+            if code not in {"use_hd","use_ai"} and not await conn.fetchval(
                 "SELECT 1 FROM products WHERE product_code=$1 AND is_active AND price_xtr=$2",code,PRODUCTS[code]["price"]):
                 raise HTTPException(409,"Цена тестового товара изменилась")
             has_ref = False
