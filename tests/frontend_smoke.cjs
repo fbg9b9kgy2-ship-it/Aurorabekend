@@ -9,7 +9,7 @@ const testUrl='https://aura-ui.test/';
 async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let invited=false,accepted=false;
+ let invited=false,accepted=false,creatorSubmissions=[];
  const checklistItems=[{id:'access',group:'1. Вход и интерфейс',title:'Вход и приглашение',instruction:'Откройте бота.'},{id:'tabs',group:'1. Вход и интерфейс',title:'Навигация',instruction:'Откройте вкладки.'},{id:'ai_text',group:'2. Студия',title:'AI по тексту',instruction:'При наличии квоты.'}];
  const checklistStates={};
  const checklistSnapshot=()=>{const items=checklistItems.map(x=>({...x,result:checklistStates[x.id]||'todo'}));const counts=Object.fromEntries(['todo','passed','issue','blocked'].map(k=>[k,items.filter(x=>x.result===k).length]));return {version:'beta-checklist-v1',items,counts,total:items.length,checked:counts.passed+counts.issue,self_reported:true};};
@@ -41,7 +41,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
     ai_pack_50:{title:'50 AI',price:199,units:50,days:90,hd:0,kind:'pack',status:'disabled'},
     sub_vip_monthly:{title:'Aura VIP',price:849,units:60,days:30,hd:45,kind:'vip',status:'disabled'}}};
   else if(url.pathname==='/api/test-wallet')result=wallet;
-  else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,99);assert.equal(d.product_code,'market_sticker_49');wallet.balance-=99;wallet.receipts.push({title:'Покупка стикера',amount:99,balance:wallet.balance,created_at:1767000000,split:{platform_cents:2970,author_cents:5940,referral_cents:0,reserve_cents:990}});result=wallet;}
+  else if(url.pathname==='/api/test-wallet/purchase'){const d=route.request().postDataJSON();assert.equal(d.product_code,'market_sticker_49');assert(d.request_id);if(d.listing_id){assert.equal(d.listing_id,other);assert.equal(d.expected_price_xtr,29);assert(!wallet.listings.includes(other));wallet.listings.push(other);wallet.balance-=29;wallet.receipts.push({title:'Покупка стикера',listing_title:'Тестовый стикер',listing_id:other,product_code:d.product_code,request_id:d.request_id,amount:29,balance:wallet.balance,created_at:1767000000});}else{assert.equal(d.demo_sales,500);assert.equal(d.expected_price_xtr,99);wallet.balance-=99;wallet.receipts.push({title:'Покупка стикера',amount:99,balance:wallet.balance,created_at:1767000000,split:{platform_cents:2970,author_cents:5940,referral_cents:0,reserve_cents:990}});}result=wallet;}
   else if(url.pathname==='/api/admin/users')result={items:[{telegram_id:34567,username:'beta_tester',open_reports:0,protected:false,is_frozen:false}]};
   else if(url.pathname==='/api/admin/testers/34567'){if(route.request().method()==='POST')betaActive=route.request().postDataJSON().action==='grant';result={active:betaActive,expires_at:betaActive?1799000000:0,initial_balance:3000,max_active:10};}
   else if(url.pathname==='/api/admin/launch-readiness')result={version:'2.35.0-staging',counts:{attempts_7d:10,completed_7d:8,moderation_pending:3,published:4,reports_open:0,support_open:1,checkout_pending:0,checkout_stale:0,pending_stale:1,pending_without_link:1,charge_conflicts:0,payment_exceptions:0,risk_pending:0},flags:{generation_configured:true,beta_sandbox:true,payments_enabled:false,market_payments_enabled:false,ai_sales_enabled:false},capacity:{total_cap:30,total_left:20,free_daily_cap:5,free_daily_left:3,paid_daily_cap:15,paid_daily_left:15,outstanding_ai:0,storage_remaining_bytes:104857600,storage_cap_bytes:157286400}};
@@ -83,7 +83,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   }
   else if(url.pathname==='/api/reports')result={items:[]};
   else if(url.pathname==='/api/activity')result={xp:0,level:1,tasks:[],badges:[],stats:{}};
-  else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,free_publication_limit:3,free_publications_left:3,can_publish:true,pass_price_xtr:49,publication_limit:10,base_price_xtr:29,shares_percent:{platform:25,author:60,referral:5,reserve:10},ledger:[],submissions:[],sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0};
+  else if(url.pathname==='/api/creator/draft'){const d=route.request().postDataJSON();assert.equal(d.asset_id,id);assert.equal(d.rights_confirmed,true);assert.equal(d.title,'BOT Стикер автора');creatorSubmissions.push({...d,submission_id:pid,status:'pending'});result={submission_id:pid,status:'pending'};}
+  else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,free_publication_limit:3,free_publications_left:3,can_publish:true,pass_price_xtr:49,publication_limit:10,base_price_xtr:29,shares_percent:{platform:25,author:60,referral:5,reserve:10},ledger:[],submissions:creatorSubmissions,sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0};
   return route.fulfill({json:result,headers});
  });
  await page.goto(testUrl);
@@ -345,6 +346,30 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert(postCalls.includes('/api/creative-requests'));assert(!postCalls.includes('/api/billing/create-invoice'));
   await page.locator('#ordersModerate').click();await page.getByText('На модерации ничего нет.').waitFor();
   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS creative orders beta: create, offer, moderation, no invoice');await ctx.close();
+ }
+ // Purchase from the card, receipt and direct gallery-to-author flow.
+ {
+  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,320,568,false,true);
+  await page.locator('[data-tab="market"]').click();await page.locator('[data-market-buy]').click();
+  await page.locator('#testMarketPay').waitFor();
+  assert(await page.getByText('После покупки',{exact:true}).isVisible());
+  assert(await page.getByText('4971 T★',{exact:true}).isVisible());
+  await page.locator('#testMarketPay').click();
+  await page.getByText('✓ Тестовая покупка сохранена',{exact:true}).waitFor();
+  assert.equal(postCalls.filter(x=>x==='/api/test-wallet/purchase').length,1);
+  await page.locator('#marketReceipt').click();await page.locator('#marketPurchasesPanel').getByText('Тестовый стикер',{exact:true}).waitFor();
+  assert(await page.locator('[data-market-refund]').isVisible());
+  await page.locator('#closeModal').click();await page.locator('[data-market-buy]').click();
+  await page.getByText('✓ Тестовая покупка сохранена',{exact:true}).waitFor();assert.equal(await page.locator('#testMarketPay').count(),0);
+  await page.locator('#closeModal').click();
+  await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();await page.locator('#sellSaved').click();
+  await page.locator('#creatorAsset').waitFor();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
+  await page.locator('#creatorTitle').fill('BOT Стикер автора');
+  await page.locator('#creatorSaveDraft').click();assert(!postCalls.includes('/api/creator/draft'));
+  await page.locator('#creatorRights').check();await page.locator('#creatorSaveDraft').click();
+  await page.getByText('BOT Стикер автора',{exact:true}).waitFor();assert(postCalls.includes('/api/creator/draft'));
+  assert(!postCalls.includes('/api/billing/create-invoice'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
+  console.log('PASS market purchase UX: direct checkout, receipt, duplicate guard, selected artwork and rights');await ctx.close();
  }
  // The test-only account can select a high-price tier without creating an invoice.
  {

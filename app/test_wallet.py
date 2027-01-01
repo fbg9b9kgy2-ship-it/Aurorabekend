@@ -102,7 +102,7 @@ class Purchase(BaseModel):
     expected_price_xtr: int | None = Field(default=None,ge=0,le=2490)
     demo_sales: Literal[0,10,50,150,500] | None = None
 
-def spend(wallet, body, now, has_ref=False, quoted_price=None):
+def spend(wallet, body, now, has_ref=False, quoted_price=None, listing_title=None):
     """Pure transition, called within a watched Redis transaction."""
     rid = str(body.request_id)
     for receipt in wallet["receipts"]:
@@ -160,6 +160,8 @@ def spend(wallet, body, now, has_ref=False, quoted_price=None):
                "title": PRODUCTS[code]["title"], "amount": price, "created_at": now,
                "balance": wallet["balance"], "demo_sales":body.demo_sales,"expected_price_xtr":body.expected_price_xtr}
     if code == "market_sticker_49":
+        if body.listing_id and listing_title is not None:
+            receipt["listing_title"] = listing_title
         receipt["split"] = split_sale(price, has_ref)
     wallet["receipts"].append(receipt)
     return True
@@ -240,12 +242,15 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 raise HTTPException(409,"Цена тестового товара изменилась")
             has_ref = False
             quoted_price=None
+            listing_title=None
             if body.listing_id:
-                seller = await conn.fetchval("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                listing = await conn.fetchrow("""SELECT s.owner_id,s.title FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
                     AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid)
-                if not seller:
+                if not listing:
                     raise HTTPException(404,"Товар недоступен")
+                seller=listing["owner_id"]
+                listing_title=listing["title"]
                 quoted_price=await price_for_listing(conn,body.listing_id)
                 has_ref = bool(await conn.fetchval("""SELECT r.telegram_id FROM users u JOIN users r ON r.telegram_id=u.referrer_id
                     WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2
@@ -259,7 +264,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                         if not raw:
                             raise HTTPException(503,"Тестовый кошелёк не инициализирован")
                         wallet=json.loads(raw)
-                        if not spend(wallet, body, int(time.time()), has_ref,quoted_price):
+                        if not spend(wallet, body, int(time.time()), has_ref,quoted_price,listing_title):
                             return snapshot(wallet)
                         tx.multi()
                         tx.set(key(uid),json.dumps(wallet))

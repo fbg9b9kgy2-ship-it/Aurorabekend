@@ -45,6 +45,19 @@ def test_wallet_isolation_and_arithmetic(sandbox,monkeypatch):
     monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","production")
     assert not enabled(sandbox)
 
+def test_listing_purchase_receipt_and_no_second_debit(sandbox):
+    w=initial_state()
+    sid=uuid4()
+    body=Purchase(product_code="market_sticker_49",request_id=uuid4(),listing_id=sid,expected_price_xtr=29)
+    assert spend(w,body,100,quoted_price=29,listing_title="BOT Оригинальный стикер")
+    assert w["receipts"][-1]["listing_title"]=="BOT Оригинальный стикер"
+    assert w["listings"]==[str(sid)] and w["balance"]==4971
+    assert not spend(w,body,110,quoted_price=29,listing_title="Изменённое имя")
+    assert w["receipts"][-1]["listing_title"]=="BOT Оригинальный стикер"
+    with pytest.raises(HTTPException) as e:
+        spend(w,Purchase(product_code="market_sticker_49",request_id=uuid4(),listing_id=sid,expected_price_xtr=29),111,quoted_price=29)
+    assert e.value.status_code==409 and w["balance"]==4971 and len(w["receipts"])==1
+
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires integration services")
 def test_staging_wallet_http(sandbox):
     with TestClient(main.app) as c:
