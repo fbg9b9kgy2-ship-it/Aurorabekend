@@ -101,6 +101,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
+  assert.equal(await page.locator('.create-methods .method').count(),4);
+  assert(await page.locator('.create-methods').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60),'Creation methods visible on first screen');
+  assert.equal(await page.locator('#studioAdvanced').getAttribute('open'),null);
+  assert.equal(await page.locator('#homeGallery,#homeMarket,#homeChallenge').count(),0);
+  assert(await page.locator('#prompt').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'Prompt starts in first viewport');
+
   const nav=await page.locator('.nav button').evaluateAll(nodes=>nodes.map(n=>({tab:n.dataset.tab,x:n.getBoundingClientRect().x,center:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2,y:n.getBoundingClientRect().bottom})));
   assert.equal(nav.length,5);assert.equal(nav[0].tab,'feed');assert.equal(nav[2].tab,'studio');assert(Math.abs(nav[2].center-width/2)<2);
   assert(nav.every(n=>Math.abs(n.y-nav[2].y)<2),'all tabs must share one row');
@@ -155,7 +161,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#clearTextDraft').click();assert.equal(await page.locator('#prompt').inputValue(),'');
   assert.equal(await page.evaluate(()=>localStorage.getItem('aura:text-draft:v1:12345')),null);
   await page.locator('[data-prompt-idea="0"]').click();
-  await page.locator('#homeGallery').click();await page.locator('#galleryPreview').waitFor();
+  await page.locator('[data-tab="gallery"]').click();await page.locator('#galleryPreview').waitFor();
   await page.locator('#exportSticker').click();await page.locator('[data-export-fx="wiggle"]').click();assert.equal(await page.locator('#exportImage').getAttribute('data-effect'),'wiggle');await page.locator('#exportVideo').click();await page.waitForFunction(()=>document.getElementById('exportStatus')?.textContent.includes('Файл готов.'));assert(calls.some(p=>p.endsWith('/export')));assert(await noOverflow(),'Export modal overflow');await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
   const beforePlans=postCalls.length;
@@ -199,6 +205,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('[data-preset="space"]').click();await page.locator('#toggleStyles').click();
   await page.locator('#prompt').fill('Кот на Луне');await page.locator('[data-preset="cute_pet"]').click();
   assert.equal(await page.locator('#prompt').inputValue(),'Кот на Луне','prompt should survive style change');
+  assert.equal(await page.locator('#studioAdvanced').getAttribute('open'),null);
+  await page.locator('#studioAdvanced summary').click();
   const beforeBuilder=postCalls.length;
   await page.locator('#promptDetails').click();await page.locator('#vScene').fill('чёткий контур');await page.locator('#vLight').selectOption('Неоновый');await page.locator('#vAvoid').fill('буквы');
   assert(await noOverflow(),'Prompt builder overflow');
@@ -253,7 +261,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   if(width===390)await page.screenshot({path:'/tmp/aura-market-new.png'});
   await page.locator('[data-market-buy]').click();assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());assert(await page.getByRole('button',{name:'Оплатить 29 ★'}).isDisabled());assert.equal(await page.locator('#modal [data-ad-slot]').count(),0,'no ads during checkout');await page.locator('#closeModal').click();
   await page.locator('[data-favorite]').click();await page.waitForFunction(()=>document.querySelector('[data-favorite]')?.getAttribute('aria-pressed')==='true');
-  await page.locator('#marketFilters summary').click();await page.locator('#marketCategory').selectOption('animals');await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'animals');await ad('market').waitFor({state:'detached'});
+  await page.locator('#marketFilters summary').click();await page.locator('#marketCategory').selectOption('animals');await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'animals');await page.locator('.applied-filters').getByText('Животные',{exact:true}).waitFor();assert(await page.locator('#marketClearVisible').isVisible());await ad('market').waitFor({state:'detached'});await page.locator('#marketClearVisible').click();await page.locator('.applied-filters').waitFor({state:'detached'});await page.locator('#marketGrid').waitFor();assert.equal(await page.locator('#marketCategory').inputValue(),'');assert.equal(await page.locator('.applied-filters').count(),0);
   await page.locator('[data-tab="feed"]').click();await page.locator('#feedRaids').click();await page.locator('#createGuild').waitFor();assert(await ad('raids').isVisible());await page.locator('[data-community-tab="drops"]').click();assert.equal(await page.locator('[data-tab="feed"]').getAttribute('aria-current'),'page');assert(await page.getByText('Коллекция Aura').isVisible());assert(await ad('drops').isVisible());await page.locator('#creativeChallenge').click();await page.locator('#challengePanel').getByText('Тестовая тема').waitFor();assert(await ad('contests').isVisible());await page.locator('[data-ad-open="contests"]').click();assert(await ad('contests').getByText('Тестовое размещение',{exact:false}).isVisible());await page.locator('#closeModal').click();
   await page.locator('[data-tab="profile"]').click();assert(await page.locator('#adminOpen').isVisible());assert(await noOverflow(),'Profile overflow');await page.locator('#creatorMarket').click();await page.locator('#creatorWorksTab').waitFor();assert(await page.locator('#creatorSaveDraft').isVisible());assert(await page.getByText('Начните бесплатно',{exact:true}).isVisible());assert(await page.getByText('60%',{exact:true}).isVisible());assert(await ad('creator').isVisible());await page.locator('#creatorIncomeTab').click();assert(await page.getByText('Финансовый реестр',{exact:true}).isVisible());assert(!(await ad('creator').isVisible()),'no ad in financial ledger');await page.locator('#closeModal').click();
   assert.equal(errors.length,0,errors.join('\n'));assert.equal(externalCalls.length,0,externalCalls.join(','));assert(!postCalls.some(x=>x.includes('/ads/')||x.includes('rewarded')));assert(!calls.some(x=>x.includes('create-invoice')));assert(!calls.some(x=>x.includes('/studio/edit')));
