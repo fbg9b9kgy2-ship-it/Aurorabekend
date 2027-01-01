@@ -14,6 +14,7 @@ from app.admin import is_admin, restriction
 from app.test_wallet import STAGING_ID, sandbox_open, enabled, access_expiry, key
 from app.security import enforce_sliding_window
 
+VOLUNTEER_TARGET = 10
 POLICY_VERSION = "beta-2027-01-01-v1"
 POLICY = {
     "version": POLICY_VERSION,
@@ -179,6 +180,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
         async with get_db().acquire() as conn:
             result=await status(conn,get_cache(),uid)
             result["applied"]=bool(await conn.fetchval("SELECT 1 FROM beta_volunteer_applications WHERE user_id=$1",uid)) if required() else False
+            result["recruitment_full"]=bool(await conn.fetchval("SELECT count(*) FROM beta_volunteer_applications")>=VOLUNTEER_TARGET) if required() else False
             return result
 
     @app.post("/api/beta/apply")
@@ -198,12 +200,15 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 return {"applied":True,"created":False}
             await enforce_sliding_window(get_cache(),0,10,3600,"beta-apply-global")
             await conn.execute("SELECT pg_advisory_xact_lock(61428,2)")
-            if await conn.fetchval("SELECT count(*) FROM beta_volunteer_applications")>=50:
-                raise HTTPException(429,"Beta application capacity reached")
+            count=await conn.fetchval("SELECT count(*) FROM beta_volunteer_applications")
+            if count>=VOLUNTEER_TARGET:
+                raise HTTPException(429,"Набор завершён")
             created=await conn.fetchval("""INSERT INTO beta_volunteer_applications(user_id,platform,policy_version)
                 VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1""",uid,body.platform,body.version)
         if created:
             logging.getLogger("aura").warning("AURA_BETA_VOLUNTEER_APPLICATION platform=%s",body.platform)
+            if count+1==VOLUNTEER_TARGET:
+                logging.getLogger("aura").warning("AURA_BETA_RECRUITMENT_FULL total=%s",VOLUNTEER_TARGET)
         return {"applied":True,"created":bool(created)}
 
     @app.get("/api/admin/beta/applications")
@@ -220,7 +225,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
             item=dict(row)
             item["active"]=bool(await access_expiry(get_cache(),row["telegram_id"]))
             items.append(item)
-        return {"items":items,"limit":50}
+        return {"items":items,"limit":VOLUNTEER_TARGET,"recruitment_full":len(items)>=VOLUNTEER_TARGET}
 
     @app.post("/api/beta/accept")
     async def accept(body:Acceptance,uid=Depends(get_user)):

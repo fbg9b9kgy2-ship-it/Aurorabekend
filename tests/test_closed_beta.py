@@ -5,16 +5,18 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from app import main
+from app import beta_access
 from app.beta_access import POLICY_VERSION, CHECKLIST_VERSION, CHECKLIST, CHECKLIST_IDS
 from app.test_wallet import STAGING_ID,BETA_ACTIVE,BETA_ALL
 from tests.test_security import signed_init,TOKEN
 
 def test_checklist_catalog():
+    assert beta_access.VOLUNTEER_TARGET==10
     assert len(CHECKLIST)==len(CHECKLIST_IDS)==23
     assert len({x[1] for x in CHECKLIST})==7
 
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires local Postgres/Redis")
-def test_closed_beta_permissions_policy_and_refund(monkeypatch):
+def test_closed_beta_permissions_policy_and_refund(monkeypatch,caplog):
     monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
     for k,v in {"bot_token":TOKEN,"aura_admin_ids":"997801","closed_beta_enabled":True,
                 "payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False,
@@ -38,12 +40,19 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         volunteer={"version":POLICY_VERSION,"platform":"ios","adult":True,"privacy_acknowledged":True}
         assert c.post("/api/beta/apply",json=volunteer).status_code==401
         assert c.post("/api/beta/apply",headers=a,json=volunteer|{"adult":False}).status_code==422
+        assert not c.get("/api/beta/status",headers=a).json()["recruitment_full"]
+        monkeypatch.setattr(beta_access,"VOLUNTEER_TARGET",1)
         assert c.post("/api/beta/apply",headers=a,json=volunteer).json()=={"applied":True,"created":True}
+        assert c.get("/api/beta/status",headers=b).json()["recruitment_full"] is True
+        assert c.post("/api/beta/apply",headers=b,json=volunteer).status_code==429
+        assert "AURA_BETA_RECRUITMENT_FULL total=1" in caplog.text
         assert c.post("/api/beta/apply",headers=a,json=volunteer).json()=={"applied":True,"created":False}
         assert c.get("/api/beta/status",headers=a).json()["applied"] is True
         assert c.get("/api/beta/status",headers=a).json()["eligible"] is False
         assert c.get("/api/admin/beta/applications",headers=a).status_code==403
-        queue=c.get("/api/admin/beta/applications",headers=admin).json()["items"]
+        snapshot=c.get("/api/admin/beta/applications",headers=admin).json()
+        assert snapshot["limit"]==1 and snapshot["recruitment_full"]
+        queue=snapshot["items"]
         assert len([x for x in queue if x["telegram_id"]==997802])==1
         assert next(x for x in queue if x["telegram_id"]==997802)["platform"]=="ios"
         assert c.post(path,headers=b,json={"action":"grant"}).status_code==403
