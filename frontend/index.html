@@ -315,7 +315,7 @@ body{overflow-x:hidden}.app{max-width:560px;min-height:100dvh}
 @media(max-height:600px){#drawCanvas{width:min(100%,29dvh,240px)!important;max-height:29dvh}.editor-sheet{gap:5px}.editor-quick .btn{min-height:36px}.editor-tabs button{min-height:34px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
-body.modal-open{overflow:hidden}.preview-card{scroll-margin-top:78px}.create-methods{gap:8px}.method{display:grid;grid-template-columns:35px minmax(0,1fr);grid-template-rows:auto auto;column-gap:9px;row-gap:2px;align-items:center;min-height:73px;padding:10px}.method-icon{width:35px;height:35px;font-size:20px;grid-row:1 / 3}.method strong{grid-column:2;font-size:14px;line-height:1.2}.method small{grid-column:2;font-size:11px;line-height:1.25}.create-card{gap:10px}#creatorPanel{display:flex;flex-direction:column;gap:12px}.sheet .form-stack{gap:10px}.sheet .card+.card{margin-top:8px}.market-meta{flex-wrap:wrap}.market-meta .market-price{flex:1}.author-link{min-height:40px}.text-btn:disabled{color:var(--muted);cursor:not-allowed}
+html:has(body.modal-open),body.modal-open{overflow:hidden;overscroll-behavior:none}.preview-card{scroll-margin-top:78px}.create-methods{gap:8px}.method{display:grid;grid-template-columns:35px minmax(0,1fr);grid-template-rows:auto auto;column-gap:9px;row-gap:2px;align-items:center;min-height:73px;padding:10px}.method-icon{width:35px;height:35px;font-size:20px;grid-row:1 / 3}.method strong{grid-column:2;font-size:14px;line-height:1.2}.method small{grid-column:2;font-size:11px;line-height:1.25}.create-card{gap:10px}#creatorPanel{display:flex;flex-direction:column;gap:12px}.sheet .form-stack{gap:10px}.sheet .card+.card{margin-top:8px}.market-meta{flex-wrap:wrap}.market-meta .market-price{flex:1}.author-link{min-height:40px}.text-btn:disabled{color:var(--muted);cursor:not-allowed}
 @media(max-width:350px){.method{grid-template-columns:28px minmax(0,1fr);padding:8px;gap:4px}.method-icon{width:28px;height:28px;font-size:17px}.method strong{font-size:12px}.method small{font-size:10px}.market-meta .btn{min-width:36px}.market-price{font-size:16px}}
 /* Test advertising inventory. Local-only; never report a synthetic view to an ad provider. */
 .ad-slot{--ad-ink:#bde8c5;--ad-bg:#233b2b;--ad-line:#45604b;min-width:0;display:grid;gap:6px;padding:11px 13px 12px;border-radius:16px;border:1px solid var(--ad-line);background:linear-gradient(110deg,var(--ad-bg),#1b2921 78%);overflow:hidden}
@@ -434,7 +434,9 @@ html,body{background:var(--bg)!important;color:var(--text);font-size:15px;line-h
 
 
 .template-workbench{display:grid;gap:10px}.template-stage{position:relative;min-height:178px;padding:8px;background:radial-gradient(ellipse at 48% 36%,#504365,#211b34 68%)!important}.template-stage[data-bg="1"]{background:#f7f3e9!important}.template-stage[data-bg="2"]{background:repeating-conic-gradient(#dadddf 0% 25%,#f0f1f3 0% 50%) 0 0/18px 18px!important}.template-stage canvas{width:min(100%,176px)}.template-stage .btn{position:absolute;bottom:8px;min-width:44px;min-height:44px;background:#26243c!important;color:#fff!important}.template-stage #templateBg{left:8px}.template-stage #templateShuffle{right:8px}.template-looks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.template-looks .btn{font-size:12px;padding:6px 2px;min-height:42px}.template-looks [aria-pressed=true]{background:var(--accent)!important;color:#171522!important}.template-colors{gap:5px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}.template-colors button{width:100%;height:34px;border-radius:12px}.template-library{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px;max-height:210px;overflow:auto;padding:2px;overscroll-behavior:contain}.template-library .template-tile{min-height:88px;padding:4px;align-content:start;border-width:1px}.template-library .template-tile canvas{width:100%;max-width:82px}.template-library .template-tile strong{font-size:11px;line-height:1.1;overflow-wrap:anywhere;text-align:center}.template-bottom{display:grid;grid-template-columns:1.5fr 1fr;gap:8px;position:sticky;bottom:0;padding:8px 0;background:var(--surface);z-index:1}.template-bottom .btn{min-height:46px}
-.export-stage img{object-fit:contain;max-width:100%;transform-origin:center}.export-stage img[data-effect="pulse"]{animation:aura-pulse 2s ease-in-out infinite}.export-stage img[data-effect="float"]{animation:aura-float 2s ease-in-out infinite}.export-stage img[data-effect="wiggle"]{animation:aura-wiggle 2s ease-in-out infinite}@keyframes aura-pulse{0%,100%{transform:scale(1)}50%{transform:scale(.9)}}@keyframes aura-float{0%,100%{transform:translateY(0)}25%{transform:translateY(7px)}75%{transform:translateY(-7px)}}@keyframes aura-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(7deg)}75%{transform:rotate(-7deg)}}[data-export-fx][aria-pressed=true]{border:2px solid var(--accent)!important;color:var(--accent-ink)!important}@media(prefers-reduced-motion:reduce){.export-stage img{animation:none!important}}</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">AURA<span class="vibe-word"> VIBE ✦</span></div><div class="brand-sub">Тест · v2.34</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="feed"><span class="nav-ico" aria-hidden="true">▤</span><span>Лента</span></button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span><span>Маркет</span></button><button data-tab="studio" class="nav-studio"><span class="nav-ico" aria-hidden="true">✦</span><span>Студия</span></button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span><span>Работы</span></button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span><span>Профиль</span></button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
+
+.template-sheet{height:min(780px,calc(92dvh - env(safe-area-inset-top)));max-height:calc(92dvh - env(safe-area-inset-top));overflow:hidden;gap:10px}.template-sheet>.row-between,.template-sheet>.template-bottom{flex:none}.template-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:2px 2px 8px}.template-scroll>*{flex:none}.template-scroll .template-library{max-height:none;overflow:visible}.template-sheet .template-bottom{position:static;padding:4px 0 0;background:transparent}.template-scroll .filter-chips{min-height:36px}.template-scroll .template-tile{min-height:96px}.template-scroll .template-tile canvas{max-height:82px}.template-scroll .template-stage{min-height:150px}.template-scroll .template-stage canvas{width:min(100%,150px)}@media(max-height:620px){.template-scroll .template-stage{min-height:124px}.template-scroll .template-stage canvas{width:min(100%,124px)}}
+.export-stage img{object-fit:contain;max-width:100%;transform-origin:center}.export-stage img[data-effect="pulse"]{animation:aura-pulse 2s ease-in-out infinite}.export-stage img[data-effect="float"]{animation:aura-float 2s ease-in-out infinite}.export-stage img[data-effect="wiggle"]{animation:aura-wiggle 2s ease-in-out infinite}@keyframes aura-pulse{0%,100%{transform:scale(1)}50%{transform:scale(.9)}}@keyframes aura-float{0%,100%{transform:translateY(0)}25%{transform:translateY(7px)}75%{transform:translateY(-7px)}}@keyframes aura-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(7deg)}75%{transform:rotate(-7deg)}}[data-export-fx][aria-pressed=true]{border:2px solid var(--accent)!important;color:var(--accent-ink)!important}@media(prefers-reduced-motion:reduce){.export-stage img{animation:none!important}}</style></head><body><div class="app"><header class="topbar"><div class="brand"><div class="logo">A</div><div><div class="brand-title">AURA<span class="vibe-word"> VIBE ✦</span></div><div class="brand-sub">Закрытая бета · v2.35</div></div></div><div class="row-gap"><button class="btn btn-ghost btn-sm" id="topTheme" aria-label="Сменить тему">☾</button><button class="btn btn-ghost btn-sm" id="topSupport" aria-label="Поддержка">?</button><button class="star-pill" id="testWalletTop" hidden aria-label="Тестовый кошелёк"></button><span class="star-pill" id="creditCount">— HD</span></div></header><div class="status" id="status" hidden></div><div class="status row-between" id="orderStatus" hidden><span>Заказ ожидает подтверждения</span><button class="btn btn-sm btn-ghost" id="checkOrder">Проверить</button></div><main class="content" id="screen"></main><nav class="nav" aria-label="Основная навигация"><button data-tab="feed"><span class="nav-ico" aria-hidden="true">▤</span><span>Лента</span></button><button data-tab="market"><span class="nav-ico" aria-hidden="true">◇</span><span>Маркет</span></button><button data-tab="studio" class="nav-studio"><span class="nav-ico" aria-hidden="true">✦</span><span>Студия</span></button><button data-tab="gallery"><span class="nav-ico" aria-hidden="true">▦</span><span>Работы</span></button><button data-tab="profile"><span class="nav-ico" aria-hidden="true">◉</span><span>Профиль</span></button></nav></div><div class="overlay hidden" id="modal"></div><div class="toast" id="toast"></div>
 <script>// Set ONLY to an HTTPS Aura deployment you control before releasing this file.
 // Never accept a URL from query parameters/localStorage: initData is sensitive.
 const API_BASE = 'https://aura-api-staging-f1206148.up.railway.app';
@@ -540,9 +542,9 @@ function notice(msg) {
 }
 function banner(msg){$('status').textContent=msg;$('status').hidden=!msg;if(msg&&!tg?.initData){const a=document.createElement('a');a.href='https://t.me/AuraIA261bot';a.textContent=' Открыть бота →';a.style.fontWeight='700';$('status').append(a);}}
 function button(id,fn){const el=$(id);if(el)el.onclick=fn;}
-function assertReady(){if(!state.token)throw new Error('Откройте Aura в Telegram после настройки сервера');}
+function assertReady(){if(!state.token)throw new Error('Откройте Aura через меню бота в Telegram.');}
 async function api(path, data, binary=false){
-  if(!API_BASE || !API_BASE.startsWith('https://'))throw new Error('Адрес сервера ещё не настроен');
+  if(!API_BASE || !API_BASE.startsWith('https://'))throw new Error('Сервис временно недоступен. Попробуйте позже.');
   const headers={};
   const requestToken=state.token;
   if(requestToken)headers.Authorization='Bearer '+requestToken;
@@ -551,7 +553,7 @@ async function api(path, data, binary=false){
   let res;
   try{
     res=await fetch(API_BASE+path,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:upload?data:JSON.stringify(data),cache:'no-store'});
-  }catch{throw new Error('Сервер недоступен. Повторите позже.');}
+  }catch{throw new Error('Не удалось подключиться. Проверьте интернет и повторите попытку.');}
   if(requestToken!==state.token)throw new Error('Сессия изменилась. Откройте Aura заново.');
   if(res.status===401){
     state.token='';state.user=null;state.community=null;state.features={};state.assets=[];state.active=null;state.messages=[];state.order=null;
@@ -646,8 +648,77 @@ async function api(path, data, binary=false){
     'Complete a raid first':'Сначала завершите рейд.',
     'Drop sold out':'Тираж исчерпан.',
     'Claim this drop first':'Сначала получите этот стикер.',
+    "Account frozen":"Действия аккаунта ограничены.",
+    "Account restricted":"Действия аккаунта ограничены.",
+    "Already purchased or payment pending":"Работа уже куплена или ожидает оплаты.",
+    "AntiFraud scan already running":"Проверка уже запущена.",
+    "Artwork not found":"Работа не найдена.",
+    "Artwork unavailable":"Работа недоступна.",
+    "Asset not found":"Работа не найдена.",
+    "Author unavailable":"Автор недоступен.",
+    "Beta tester capacity reached":"Все места для тестировщиков заняты.",
+    "Brand request limit reached":"Лимит заявок на сотрудничество достигнут.",
+    "Cannot vote for this entry":"Нельзя голосовать за эту работу.",
+    "Contest full":"Все места в конкурсе заняты.",
+    "Creative request limit reached":"Лимит заявок достигнут.",
+    "Creator Pass already active":"Creator Pass уже активен.",
+    "Favorites limit reached":"Лимит избранного достигнут.",
+    "Follow limit reached":"Лимит подписок достигнут.",
+    "Image generation is not enabled":"Генерация пока недоступна. Попробуйте готовые шаблоны.",
+    "Invalid creative brief":"Проверьте описание заказа.",
+    "Invalid drawing title":"Проверьте название работы.",
+    "Invalid initData":"Откройте Aura через меню бота в Telegram.",
+    "Invalid or expired initData":"Сессия Telegram истекла. Откройте Aura снова.",
+    "Invalid preset or prompt":"Проверьте стиль и описание.",
+    "Join a guild first":"Сначала вступите в гильдию.",
+    "Likes limit reached":"Лимит отметок «Нравится» достигнут.",
+    "Listing unavailable":"Работа недоступна.",
+    "No available HD credits":"Нет доступных HD-кредитов.",
+    "Not in a guild":"Вы не состоите в гильдии.",
+    "Offer limit reached":"Лимит предложений достигнут.",
+    "Offer unavailable":"Предложение недоступно.",
+    "Open Aura in Telegram":"Откройте Aura через меню бота в Telegram.",
+    "Order no longer available; refresh status":"Обновите статус заказа.",
+    "Order not found":"Заказ не найден.",
+    "Pack assets unavailable":"Один или несколько стикеров недоступны.",
+    "Pack publication not confirmed":"Публикация ещё не подтверждена. Проверьте набор позже.",
+    "Pack publication started; create a new pack":"Публикация уже началась. Создайте новый набор.",
+    "Pack too large":"Набор слишком большой. Уменьшите число стикеров.",
+    "Payment already pending":"Заказ уже ожидает подтверждения. Проверьте его статус.",
+    "Payments not enabled":"Реальные платежи пока выключены.",
+    "Product inactive":"Товар временно недоступен.",
+    "Product not available":"Товар временно недоступен.",
+    "Publication outcome is pending; retry before removing the pack":"Сначала проверьте статус публикации набора.",
+    "Quiz expired":"Время викторины истекло.",
+    "Request is not open":"Заявка закрыта.",
+    "Request unavailable":"Заявка недоступна.",
+    "Risk case already reviewed":"Сигнал уже рассмотрен.",
+    "Session expired; reopen Aura":"Сессия истекла. Откройте Aura заново.",
+    "Telegram API unavailable":"Telegram временно не ответил. Повторите позже.",
+    "Telegram initData already redeemed; reopen Aura":"Откройте Aura заново через меню бота.",
+    "Telegram may have published the pack; retry for confirmation":"Проверьте публикацию набора позже; не создавайте дубликат.",
+    "Upload a PNG":"Загрузите изображение PNG.",
+    "Аккаунт ограничен":"Аккаунт ограничен",
+    "Дневной тестовый лимит AI исчерпан":"Дневной тестовый лимит AI исчерпан",
+    "Лимит тестовых операций достигнут":"Лимит тестовых операций достигнут",
+    "Недостаточно тестовых T★":"Недостаточно тестовых T★",
+    "Некорректный тестовый товар":"Некорректный тестовый товар",
+    "Нет тестовых AI-кредитов":"Нет тестовых AI-кредитов",
+    "Нет тестовых HD-кредитов":"Нет тестовых HD-кредитов",
+    "Повторите запрос":"Повторите запрос",
+    "Стикер не найден":"Стикер не найден",
+    "Стикер уже куплен в тестовом режиме":"Стикер уже куплен в тестовом режиме",
+    "Тестовый HD не открыт":"Тестовый HD не открыт",
+    "Тестовый VIP уже активен":"Тестовый VIP уже активен",
+    "Тестовый кошелёк не инициализирован":"Тестовый кошелёк не инициализирован",
+    "Тестовый кошелёк недоступен":"Тестовый кошелёк недоступен",
+    "Товар недоступен":"Товар недоступен",
+    "Цена изменилась. Обновите каталог.":"Цена изменилась. Обновите каталог.",
+    "Цена тестового товара изменилась":"Цена тестового товара изменилась",
+    "Этот идентификатор уже использован":"Этот идентификатор уже использован",
+    "Этот стикер уже открыт в тестовом кошельке":"Этот стикер уже открыт в тестовом кошельке",
     'Account frozen or missing':'Аккаунт ограничен. Обратитесь в поддержку.' 
-  };throw new Error(typeof d.detail==='string'?(ru[d.detail]||d.detail):'Ошибка сервера');}
+  };const fallback={400:'Проверьте данные и повторите попытку.',402:'Недостаточно доступных кредитов или оплата пока недоступна.',403:'Это действие сейчас недоступно для вашего аккаунта.',404:'Не удалось найти запрошенный объект.',409:'Данные изменились. Обновите экран и повторите попытку.',422:'Проверьте введённые данные.',429:'Слишком много запросов. Попробуйте немного позже.'};throw new Error((typeof d.detail==='string'&&Object.hasOwn(ru,d.detail)?ru[d.detail]:null)||fallback[res.status]||'Не удалось выполнить запрос. Попробуйте позже или обратитесь в поддержку.');}
   return binary?res.blob():res.json();
 }
 async function refresh(){
@@ -754,7 +825,8 @@ function openTemplates(){
   if(state.user?.restriction?.mode==='full')return notice('Аккаунт ограничен');
   growthEvent('template_open');let selected=0,t={...localTemplates[0]},group='Все',bg=0;
   const groups=['Все','Чат','Мемы','Милые','Игры','Праздники'];
-  sheet('Студия шаблонов','<div class="template-workbench"><div class="template-preview template-stage" data-bg="0"><canvas id="templatePreview" width="512" height="512" aria-label="Предпросмотр стикера"></canvas><button id="templateBg" class="btn btn-ghost" aria-label="Сменить фон предпросмотра">◐</button><button id="templateShuffle" class="btn btn-ghost" aria-label="Случайный шаблон">↻</button></div><div class="template-controls"><label for="templateText">Надпись</label><input id="templateText" class="field" maxlength="24"><div class="template-looks" aria-label="Стиль">'+templateLooks.map(([id,label])=>'<button type="button" class="btn btn-ghost" data-template-look="'+id+'">'+label+'</button>').join('')+'</div><div class="template-colors" aria-label="Цвет шаблона">'+['#a98cf4','#f3b960','#f5908c','#8ce2bd','#ec99c8','#8edce9','#d7fa75','#ff7456'].map((x,i)=>'<button data-template-color="'+x+'" aria-label="Цвет '+(i+1)+'" style="background:'+x+'"></button>').join('')+'</div></div></div><div class="row-between"><strong>Коллекция</strong><span class="muted">20 шаблонов · без AI</span></div><div class="filter-chips" aria-label="Категория">'+groups.map(x=>'<button data-template-group="'+x+'">'+x+'</button>').join('')+'</div><div id="templateGrid" class="template-grid template-library"></div><div class="template-bottom"><button id="templateEdit" class="btn btn-primary">В редактор →</button><button id="templateDownload" class="btn btn-ghost">↓ PNG</button></div>');
+  sheet('Студия шаблонов','<div class="template-scroll"><div class="template-workbench"><div class="template-preview template-stage" data-bg="0"><canvas id="templatePreview" width="512" height="512" aria-label="Предпросмотр стикера"></canvas><button id="templateBg" class="btn btn-ghost" aria-label="Сменить фон предпросмотра">◐</button><button id="templateShuffle" class="btn btn-ghost" aria-label="Случайный шаблон">↻</button></div><div class="template-controls"><label for="templateText">Надпись</label><input id="templateText" class="field" maxlength="24"><div class="template-looks" aria-label="Стиль">'+templateLooks.map(([id,label])=>'<button type="button" class="btn btn-ghost" data-template-look="'+id+'">'+label+'</button>').join('')+'</div><div class="template-colors" aria-label="Цвет шаблона">'+['#a98cf4','#f3b960','#f5908c','#8ce2bd','#ec99c8','#8edce9','#d7fa75','#ff7456'].map((x,i)=>'<button data-template-color="'+x+'" aria-label="Цвет '+(i+1)+'" style="background:'+x+'"></button>').join('')+'</div></div></div><div class="row-between"><strong>Коллекция</strong><span class="muted">20 готовых шаблонов</span></div><div class="filter-chips" aria-label="Категория">'+groups.map(x=>'<button data-template-group="'+x+'">'+x+'</button>').join('')+'</div><div id="templateGrid" class="template-grid template-library"></div></div><div class="template-bottom"><button id="templateEdit" class="btn btn-primary">В редактор →</button><button id="templateDownload" class="btn btn-ghost">↓ PNG</button></div>');
+  $('modal').querySelector('.sheet').classList.add('template-sheet');
   const preview=$('templatePreview'),field=$('templateText');
   function update(){paintTemplate(preview.getContext('2d'),t);field.value=t.text;document.querySelectorAll('[data-template]').forEach(b=>{const active=Number(b.dataset.template)===selected;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active));});document.querySelectorAll('[data-template-color],[data-template-look],[data-template-group]').forEach(b=>{const active=b.dataset.templateColor===t.color||b.dataset.templateLook===t.style||b.dataset.templateGroup===group;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active));});}
   function drawGrid(){ $('templateGrid').innerHTML=localTemplates.map((x,i)=>group==='Все'||x.group===group?'<button class="template-tile" data-template="'+i+'" aria-pressed="false"><canvas width="256" height="256" aria-hidden="true"></canvas><strong>'+h(x.name)+'</strong></button>':'').join('');document.querySelectorAll('[data-template]').forEach(b=>{const i=Number(b.dataset.template),ctx=b.querySelector('canvas').getContext('2d');ctx.scale(.5,.5);paintTemplate(ctx,localTemplates[i]);b.onclick=()=>{selected=i;t={...localTemplates[i]};update();};});update();}
@@ -782,8 +854,10 @@ async function openLaunchReadiness(){
       section('Сообщество',[['Опубликовано',c.published],['На модерации',c.moderation_pending],['Открытые жалобы',c.reports_open],['Поддержка',c.support_open]])+
       section('Платежи и бета',[['Тестовый режим',f.beta_sandbox===undefined?'Нет данных':(f.beta_sandbox?'Открыт':'Закрыт')],['Stars',f.payments_enabled?'Включены':'Отключены'],['Маркет',f.market_payments_enabled?'Включён':'Отключён'],['AI-квоты',f.ai_sales_enabled?'Включены':'Отключены'],['Незавершённые checkout',c.checkout_pending],['Checkout старше часа',c.checkout_stale],['Просроченные счета',c.pending_stale??'—'],['Из них без ссылки',c.pending_without_link??'—'],['Конфликты повторных уведомлений',c.charge_conflicts??'—'],['Финансовые исключения',c.payment_exceptions],['Проверка риска',c.risk_pending]])+
       '<button id="launchReconcile" class="btn btn-ghost">Очередь сверки платежей</button>'+
+      '<section class="card form-stack"><strong>Закрытая бета</strong><div class="muted">Приглашайте до 10 тестировщиков одновременно (20 за весь период). Доступ на 7 дней, 3 000 T★ при первом подключении. Участие бесплатно.</div><strong>Получение выручки после запуска</strong><div class="muted">Цифровые покупки оплачиваются Telegram Stars. Владелец бота может вывести доступное вознаграждение в TON через официальный Fragment. Подключение кошелька и подтверждение вывода выполняет только владелец. Реальные платежи и автоматические выплаты не включены.</div><button id="launchFragment" class="btn btn-ghost">Официальный Fragment ↗</button></section>'+
       '<section class="card form-stack"><strong>Проверить вручную до запуска</strong><ul class="muted"><li>iOS и Android, новые аккаунты</li><li>Расходы и возвраты</li><li>Правила, приватность, права авторов</li><li>Резервное копирование и поддержка</li><li>Согласование рекламы и оплаты</li></ul><button id="launchGrowth" class="btn btn-primary">Рост и каналы привлечения →</button></section></div>';
-    button('launchGrowth',openGrowth);button('launchReconcile',()=>openPaymentReconciliation());
+    button('launchGrowth',openGrowth);button('launchFragment',()=>{try{if(tg?.openLink)tg.openLink('https://fragment.com');else window.open('https://fragment.com','_blank','noopener,noreferrer');}catch{notice('Откройте fragment.com самостоятельно.');}});
+    button('launchReconcile',()=>openPaymentReconciliation());
   }catch(e){if(p.isConnected)p.textContent=e.message;}
 }
 
@@ -1606,8 +1680,8 @@ async function adminTester(target){
   }catch(e){if(p.isConnected)p.textContent=e.message;}
 }
 function openBetaGuide(){
-  sheet('Бета-тест Aura','<section class="card form-stack"><strong>Что проверить</strong><div>1. Откройте студию, создайте рисунок и сохраните его. Проверьте галерею и экспорт.</div><div>2. Откройте магазин, поиск и карточку стикера. Если вы подключены к тестовому кошельку — проверьте покупку T★, VIP и пакеты AI.</div><div>3. Проверьте кабинет автора, модерацию и сообщения об ошибках.</div><div>4. Проверьте интерфейс при слабом интернете и повторном открытии.</div><div class="muted">Не используйте реальные платежи, чужие аккаунты или чужие данные. AI ограничен общим тестовым бюджетом. Не отправляйте пароли и токены.</div></section><button id="betaFeedback" class="btn btn-primary">Сообщить о проблеме</button><button id="betaHistory" class="btn btn-ghost">История обращений</button>');
-  button('betaFeedback',()=>{reportForm(null,'other');const m=$('reportMessage');if(m)m.value='Бета-тест Aura v2.18: \nРаздел: \nШаги: \nОжидание: \nРезультат: \nУстройство: ';});
+  sheet('Бета-тест Aura','<section class="card form-stack"><strong>Что проверить</strong><div>1. Откройте студию, создайте рисунок и сохраните его. Проверьте галерею и экспорт.</div><div>2. Откройте магазин, поиск и карточку стикера. Если вам выдан тестовый баланс, проверьте покупку за T★, VIP и пакеты AI.</div><div>3. Проверьте кабинет автора, модерацию и сообщения об ошибках.</div><div>4. Проверьте интерфейс при слабом интернете и повторном открытии.</div><div class="muted">Участие бесплатное, реальные платежи выключены. T★ — тестовые единицы без денежной ценности. AI работает в пределах доступных квот. Используйте только свои данные. Не отправляйте пароли и токены.</div></section><button id="betaFeedback" class="btn btn-primary">Сообщить о проблеме</button><button id="betaHistory" class="btn btn-ghost">История обращений</button>');
+  button('betaFeedback',()=>{reportForm(null,'other');const m=$('reportMessage');if(m)m.value='Бета-тест Aura: \nРаздел: \nШаги: \nОжидание: \nРезультат: \nУстройство: ';});
   button('betaHistory',reportCenter);
 }
 async function adminRestrict(target,reportId=null){
@@ -2116,7 +2190,7 @@ async function openAdminWork(kind,closed=false,offset=0){
 async function boot(){
   render();
   try{tg?.ready();tg?.expand();}catch{}
-  if(!API_BASE){banner('Сервер ещё не настроен. Реальные платежи выключены.');return;}
+  if(!API_BASE){banner('Сервис временно недоступен. Реальные платежи выключены.');return;}
   if(!tg?.initData){banner('Откройте приложение через меню @AuraIA261bot.');return;}
   try{
     state.token=sessionStorage.getItem(sessionKey)||'';

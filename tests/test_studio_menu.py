@@ -3,7 +3,8 @@ from app import main
 from app.test_wallet import STAGING_ID
 
 def test_staging_menu_checks_bot_identity_and_readback(monkeypatch):
-    for k,v in {"railway_environment_name":"staging","public_base_url":main.STAGING_BASE,"payments_enabled":False,"bot_token":"test-only"}.items():
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+    for k,v in {"railway_environment_name":"staging","public_base_url":main.STAGING_BASE,"payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False,"bot_token":"test-only"}.items():
         monkeypatch.setattr(main.settings,k,v)
     calls=[]
     username="AuraIA27bot"
@@ -35,6 +36,10 @@ def test_staging_menu_checks_bot_identity_and_readback(monkeypatch):
     asyncio.run(main.sync_staging_bot_menu())
     assert not calls
     monkeypatch.setattr(main.settings,"railway_environment_name","staging")
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","not-staging")
+    asyncio.run(main.sync_staging_bot_menu())
+    assert not calls
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
     monkeypatch.setattr(main.settings,"payments_enabled",True)
     asyncio.run(main.sync_staging_bot_menu())
     assert not calls
