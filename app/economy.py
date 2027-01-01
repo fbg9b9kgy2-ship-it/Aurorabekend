@@ -18,6 +18,12 @@ async def price_for_listing(conn, sid):
         WHERE listing_id=$1 AND available_at<=now() AND paid_at<=now()-interval '25 days'""",sid)
     return market_price(count)
 
+# Pending evidence accumulates; recorded decisions and their evidence stay immutable.
+RISK_UPSERT = """INSERT INTO market_sale_reviews(order_id,flags)
+    VALUES($1,$2) ON CONFLICT(order_id) DO UPDATE SET flags=ARRAY(
+        SELECT DISTINCT flag FROM unnest(market_sale_reviews.flags || excluded.flags) AS flag ORDER BY flag)
+    WHERE market_sale_reviews.status='pending'"""
+
 async def flag_sale(conn, order_id, buyer, author):
     """Call after ledger insert, in the payment transaction, under global market lock."""
     flags=[]
@@ -34,23 +40,28 @@ async def flag_sale(conn, order_id, buyer, author):
         if len(cluster)>=limit:
             flags.append(flag)
             # Flag the complete burst, not just the order crossing the threshold.
-            await conn.executemany("""INSERT INTO market_sale_reviews(order_id,flags)
-                VALUES($1,ARRAY[$2]::text[]) ON CONFLICT(order_id) DO NOTHING""",
-                [(r["order_id"],flag) for r in cluster if r["order_id"]!=order_id])
+            await conn.executemany(RISK_UPSERT,
+                [(r["order_id"],[flag]) for r in cluster if r["order_id"]!=order_id])
+    cohort=await conn.fetch("""SELECT s.order_id,o.user_id FROM creator_sales s
+        JOIN orders o USING(order_id) JOIN users u ON u.telegram_id=o.user_id
+        WHERE s.author_id=$2 AND o.status='paid' AND o.paid_at>now()-interval '24 hours'
+        AND u.referrer_id=(SELECT referrer_id FROM users WHERE telegram_id=$1)""",buyer,author)
+    if len({r["user_id"] for r in cohort})>=3:
+        flags.append("shared_referrer_purchases")
+        await conn.executemany(RISK_UPSERT,
+            [(r["order_id"],["shared_referrer_purchases"]) for r in cohort if r["order_id"]!=order_id])
     reciprocal=await conn.fetch("""SELECT s.order_id FROM creator_sales s JOIN orders o USING(order_id)
         WHERE s.author_id=$1 AND o.user_id=$2 AND o.status='paid'""",buyer,author)
     if reciprocal:
         flags.append("reciprocal_purchases")
         # Both sides flagged; don't erase a previous recorded decision.
-        await conn.executemany("""INSERT INTO market_sale_reviews(order_id,flags)
-            VALUES($1,ARRAY['reciprocal_purchases']::text[]) ON CONFLICT(order_id) DO NOTHING""",
-            [(r["order_id"],) for r in reciprocal])
+        await conn.executemany(RISK_UPSERT,
+            [(r["order_id"],["reciprocal_purchases"]) for r in reciprocal])
     if await conn.fetchval("""SELECT 1 FROM users u WHERE u.telegram_id IN ($1,$2)
         AND (u.is_frozen OR EXISTS(SELECT 1 FROM active_account_restrictions r WHERE r.user_id=u.telegram_id)) LIMIT 1""",buyer,author):
         flags.append("restricted_account")
     if flags:
-        await conn.execute("""INSERT INTO market_sale_reviews(order_id,flags)
-            VALUES($1,$2) ON CONFLICT(order_id) DO NOTHING""",order_id,flags)
+        await conn.execute(RISK_UPSERT,order_id,flags)
 
 class RiskDecision(BaseModel):
     decision: Literal["cleared","blocked"]

@@ -129,5 +129,48 @@ def test_market_pricing_and_review(monkeypatch):
         assert post("/api/tg/webhook",wh,{"update_id":9330004,"message":{"refunded_payment":pay}}).status_code==200
         assert get("/api/creator/status",a)["review_cents"]==0
         assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==29
+        # Three distinct BOT buyers referred by the author within a day:
+        # add cohort evidence to pending sales, preserve prior review decisions.
+        async def cohort():
+            async with main.db.acquire() as conn,conn.transaction():
+                ids=[]
+                for n in range(3):
+                    buyer=933200+n
+                    await conn.execute("INSERT INTO users(telegram_id,username,referrer_id) VALUES($1,$2,$3)",
+                                       buyer,f"BOT_cohort_{n}",uid)
+                    oid=await conn.fetchval("""INSERT INTO orders(user_id,product_code,listing_id,expected_xtr,status,telegram_payment_charge_id,paid_at)
+                        VALUES($1,'market_sticker_49',$2,29,'paid',$3,now()) RETURNING order_id""",buyer,sid,f"BOT-cohort-pay-{n}")
+                    await record_sale(conn,await conn.fetchrow("SELECT * FROM orders WHERE order_id=$1",oid))
+                    ids.append(oid)
+                    if n==0:
+                        await conn.execute("""UPDATE market_sale_reviews SET status='cleared',reviewed_by=$2,
+                            reviewed_at=now(),decision_reason='BOT reviewed before cohort' WHERE order_id=$1""",oid,admin)
+                first=await conn.fetchrow("SELECT status,flags FROM market_sale_reviews WHERE order_id=$1",ids[0])
+                assert first["status"]=="cleared" and first["flags"]==["referral_link"]
+                for oid in ids[1:]:
+                    row=await conn.fetchrow("SELECT status,flags FROM market_sale_reviews WHERE order_id=$1",oid)
+                    assert row["status"]=="pending" and set(row["flags"])=={"referral_link","shared_referrer_purchases"}
+                    await flag_sale(conn,oid,await conn.fetchval("SELECT user_id FROM orders WHERE order_id=$1",oid),uid)
+                    assert len(await conn.fetchval("SELECT flags FROM market_sale_reviews WHERE order_id=$1",oid))==2
+                assert await conn.fetchval("SELECT count(*) FROM market_clean_sales WHERE order_id=ANY($1::uuid[])",ids)==0
+                # A separate common referrer (no direct buyer-author link):
+                # only the third distinct purchaser triggers the whole cohort.
+                ref=933210
+                await conn.execute("INSERT INTO users(telegram_id,username) VALUES($1,'BOT_independent_referrer')",ref)
+                unrelated=[]
+                for n in range(3):
+                    buyer=933211+n
+                    await conn.execute("INSERT INTO users(telegram_id,username,referrer_id) VALUES($1,$2,$3)",
+                                       buyer,f"BOT_independent_{n}",ref)
+                    oid=await conn.fetchval("""INSERT INTO orders(user_id,product_code,listing_id,expected_xtr,status,telegram_payment_charge_id,paid_at)
+                        VALUES($1,'market_sticker_49',$2,29,'paid',$3,now()) RETURNING order_id""",buyer,sid,f"BOT-independent-pay-{n}")
+                    await record_sale(conn,await conn.fetchrow("SELECT * FROM orders WHERE order_id=$1",oid))
+                    unrelated.append(oid)
+                    if n<2:
+                        assert await conn.fetchval("SELECT flags FROM market_sale_reviews WHERE order_id=$1",oid) is None
+                for oid in unrelated:
+                    assert await conn.fetchval("SELECT flags FROM market_sale_reviews WHERE order_id=$1",oid)==["shared_referrer_purchases"]
+                assert await conn.fetchval("SELECT count(*) FROM market_clean_sales WHERE order_id=ANY($1::uuid[])",unrelated)==0
+        c.portal.call(cohort)
         # Keep the shared integration database's public catalog isolated from later tests.
         assert post(f"/api/moderation/{sid}/review",m,{"approve":False,"reason":"End of isolated pricing fixture"}).status_code==200

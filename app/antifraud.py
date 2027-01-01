@@ -71,12 +71,22 @@ WITH recent_likes AS (
         GROUP BY r.creator_key HAVING count(*)>=5
     UNION ALL SELECT 'reciprocal_like_cluster',u.creator_key,r.n FROM reciprocal_likes r JOIN users u ON u.telegram_id=r.actor
     UNION ALL SELECT 'vote_cycle',u.creator_key,3 FROM vote_cycles v JOIN users u ON u.telegram_id=v.actor
+    UNION ALL SELECT 'follow_referral_cluster',target,max(n) FROM (
+        SELECT a.creator_key target,count(*) n FROM creator_follows f
+        JOIN users u ON u.telegram_id=f.user_id JOIN users a ON a.telegram_id=f.author_id
+        WHERE f.created_at>now()-interval '24 hours' AND u.referrer_id IS NOT NULL
+        GROUP BY a.creator_key,u.referrer_id HAVING count(*)>=3
+    ) clusters GROUP BY target
     UNION ALL SELECT 'follow_new_accounts',a.creator_key,count(*) FROM creator_follows f
         JOIN users u ON u.telegram_id=f.user_id JOIN users a ON a.telegram_id=f.author_id
         WHERE f.created_at>now()-interval '24 hours' AND u.created_at>f.created_at-interval '24 hours'
         GROUP BY a.creator_key HAVING count(*)>=5
 )
-SELECT kind,target,n FROM signals ORDER BY n DESC,kind,target LIMIT $1
+SELECT s.kind,s.target,s.n,c.case_id FROM signals s
+LEFT JOIN antifraud_cases c ON c.kind=s.kind AND c.target_key=s.target
+    AND c.scan_day=(now() AT TIME ZONE 'UTC')::date
+WHERE c.case_id IS NULL OR (c.status='pending' AND s.n>c.evidence_count)
+ORDER BY (c.case_id IS NULL),s.n DESC,s.kind,s.target LIMIT $1
 """
 
 def monitor_enabled():
@@ -95,7 +105,7 @@ async def scan_once(conn, automatic=False):
     ):
         return None
     status="success"
-    created=detected=0
+    created=updated=detected=0
     limited=False
     try:
         # Savepoint: a bounded query failure is rolled back independently so
@@ -109,8 +119,14 @@ async def scan_once(conn, automatic=False):
             detected=len(rows[:SCAN_LIMIT])
             remaining=max(0,min(SCAN_LIMIT-today,CASE_CAP-existing))
             for row in rows[:SCAN_LIMIT]:
+                if row["case_id"] is not None:
+                    if await conn.fetchval("""UPDATE antifraud_cases SET evidence_count=$2
+                        WHERE case_id=$1 AND status='pending' AND evidence_count<$2 RETURNING 1""",
+                        row["case_id"],row["n"]):
+                        updated+=1
+                    continue
                 if created>=remaining:
-                    break
+                    continue
                 if await conn.fetchval("""INSERT INTO antifraud_cases(kind,target_key,scan_day,evidence_count)
                     VALUES($1,$2,$3,$4) ON CONFLICT(kind,target_key,scan_day) DO NOTHING RETURNING 1""",
                     row["kind"],row["target"],day,row["n"]):
@@ -118,15 +134,15 @@ async def scan_once(conn, automatic=False):
             limited=len(rows)>SCAN_LIMIT or today+created>=SCAN_LIMIT or existing+created>=CASE_CAP
     except asyncpg.PostgresError as exc:
         status="failed"
-        created=detected=0
+        created=updated=detected=0
         limited=False
         log.warning("antifraud scan failed: %s",type(exc).__name__)
-    await conn.execute("""INSERT INTO antifraud_scan_log(source,status,created_count,detected_count,limited)
-        VALUES($1,$2,$3,$4,$5)""","automatic" if automatic else "manual",status,created,detected,limited)
+    await conn.execute("""INSERT INTO antifraud_scan_log(source,status,created_count,detected_count,limited,updated_count)
+        VALUES($1,$2,$3,$4,$5,$6)""","automatic" if automatic else "manual",status,created,detected,limited,updated)
     # Only the module's own journal is pruned. Review decisions remain intact.
     await conn.execute("""DELETE FROM antifraud_scan_log WHERE run_id IN
         (SELECT run_id FROM antifraud_scan_log ORDER BY run_id DESC OFFSET $1)""",RUN_LOG_CAP)
-    return {"status":status,"created":created,"detected":detected,"limited":limited,"automatic_sanctions":False}
+    return {"status":status,"created":created,"updated":updated,"detected":detected,"limited":limited,"automatic_sanctions":False}
 
 async def monitor_loop(pool):
     """Run inside the existing API process: no extra service or external calls."""
@@ -145,7 +161,7 @@ async def monitor_loop(pool):
         await asyncio.sleep(MONITOR_POLL)
 
 async def monitor_status(conn):
-    rows=await conn.fetch("""SELECT source,status,created_count,detected_count,limited,ran_at
+    rows=await conn.fetch("""SELECT source,status,created_count,detected_count,limited,ran_at,updated_count
         FROM antifraud_scan_log ORDER BY run_id DESC LIMIT 10""")
     last_auto=await conn.fetchrow("SELECT status,ran_at FROM antifraud_scan_log WHERE source='automatic' ORDER BY run_id DESC LIMIT 1")
     last_success=await conn.fetchval("SELECT max(ran_at) FROM antifraud_scan_log WHERE status='success' AND source='automatic'")

@@ -91,7 +91,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.32.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.33.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -780,7 +780,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.32"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.33"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.

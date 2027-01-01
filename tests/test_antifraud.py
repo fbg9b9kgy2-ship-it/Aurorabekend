@@ -50,7 +50,7 @@ def test_antifraud_closed_beta(monkeypatch):
         assert scan.json()["created"]>=6 and scan.json()["automatic_sanctions"] is False
         assert post(path+"/scan",admin).json()["created"]==0
         q=c.get(path,headers=admin).json()
-        expected={"like_referral_cluster","vote_referral_cluster","like_new_accounts","vote_new_accounts","referral_burst","follow_new_accounts"}
+        expected={"like_referral_cluster","vote_referral_cluster","like_new_accounts","vote_new_accounts","referral_burst","follow_new_accounts","follow_referral_cluster"}
         cases=[x for x in q["items"] if x["target_key"] in (sid,eid,key)]
         assert {x["kind"] for x in cases}==expected
         assert all(x["evidence_count"]==5 and "reviewed_by" not in x for x in cases)
@@ -62,6 +62,19 @@ def test_antifraud_closed_beta(monkeypatch):
         assert post(target,admin,{"decision":"reviewed","reason":"changed decision"}).status_code==409
         assert post(path+"/scan",admin).json()["created"]==0
         assert c.get(path+"?status=dismissed",headers=admin).json()["items"][0]["status"]=="dismissed"
+        # A growing cohort refreshes pending peaks, not the reviewed snapshot.
+        sixth=auth(992308,992302)
+        for endpoint,payload in ((lp,{"enabled":True}),(fp,{"enabled":True}),
+                                 ("/api/contests/vote",{"entry_id":eid})):
+            assert post(endpoint,sixth,payload).status_code==200
+        changed=post(path+"/scan",admin).json()
+        assert changed["created"]==0 and changed["updated"]==6 and changed["detected"]==6,changed
+        updated=c.get(path,headers=admin).json()
+        assert updated["monitor"]["runs"][0]["updated_count"]==6
+        assert all(x["evidence_count"]==6 for x in updated["items"] if x["target_key"] in (sid,eid,key))
+        assert c.get(path+"?status=dismissed",headers=admin).json()["items"][0]["evidence_count"]==5
+        repeat=post(path+"/scan",admin).json()
+        assert repeat["created"]==repeat["updated"]==repeat["detected"]==0
         # Removing remains available after reaching budget; re-adding is a new action.
         assert post(lp,actors[0],{"enabled":False}).status_code==200
         assert post(lp,actors[0],{"enabled":True}).status_code==429
@@ -176,3 +189,28 @@ def test_monitor_reciprocal_groups_and_journal(monkeypatch):
             async with main.db.acquire() as conn:
                 await conn.execute("UPDATE creator_submissions SET status='rejected' WHERE owner_id=ANY($1::bigint[])",ids)
         c.portal.call(cleanup)
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires isolated Redis")
+def test_concurrent_reaction_budget(monkeypatch):
+    import asyncio
+    from fastapi import HTTPException
+    from app.security import enforce_sliding_window
+    # Scope is unique to the local test. 128 simultaneous calls must not allow
+    # more than 20 positive actions, even when they share Redis server time.
+    with TestClient(main.app) as c:
+        async def burst():
+            async def attempt():
+                try:
+                    await enforce_sliding_window(main.cache,992499,20,86400,"BOT-qa-reaction-load")
+                    return 200
+                except HTTPException as exc:
+                    return exc.status_code
+            try:
+                results=await asyncio.gather(*(attempt() for _ in range(128)))
+                assert await main.cache.zcard("rl:{BOT-qa-reaction-load:992499}:events")==20
+                assert 0<await main.cache.ttl("rl:{BOT-qa-reaction-load:992499}:events")<=86400
+                return results
+            finally:
+                await main.cache.delete("rl:{BOT-qa-reaction-load:992499}:events","rl:{BOT-qa-reaction-load:992499}:seq")
+        results=c.portal.call(burst)
+        assert results.count(200)==20 and results.count(429)==108
