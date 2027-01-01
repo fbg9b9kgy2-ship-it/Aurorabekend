@@ -65,6 +65,13 @@ def test_payment_and_refund(monkeypatch):
         q={"id":"q1","from":{"id":123},"currency":"XTR","total_amount":35,"invoice_payload":oid}
         assert c.post("/api/tg/webhook",json={"update_id":1,"pre_checkout_query":q},headers=wh).status_code==200
         assert calls[-1][1]["ok"] is True
+        async def checkout_stamp():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT checkout_at FROM orders WHERE order_id=$1",UUID(oid))
+        started=c.portal.call(checkout_stamp)
+        assert started is not None
+        assert c.post("/api/tg/webhook",json={"update_id":101001,"pre_checkout_query":q},headers=wh).status_code==200
+        assert calls[-1][1]["ok"] is True and c.portal.call(checkout_stamp)==started
         assert c.get(url,headers=auth).content==pngs[1]
         q["id"]="q2"
         c.post("/api/tg/webhook",json={"update_id":2,"pre_checkout_query":q},headers=wh)
@@ -183,7 +190,7 @@ def test_payment_reconciliation_is_private_and_read_only(monkeypatch):
     monkeypatch.setattr(main.settings,"bot_token",TOKEN)
     monkeypatch.setattr(main.settings,"aura_admin_ids","989001")
     monkeypatch.setattr(main.settings,"payments_enabled",False)
-    old,fresh,paid=uuid4(),uuid4(),uuid4()
+    old,fresh,paid,legacy,pending,linked_pending=tuple(uuid4() for _ in range(6))
     with TestClient(main.app) as c:
         def auth(uid):
             r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
@@ -192,9 +199,11 @@ def test_payment_reconciliation_is_private_and_read_only(monkeypatch):
         admin,user=auth(989001),auth(989002)
         async def seed():
             async with main.db.acquire() as conn:
-                for oid,status,age in ((old,"checkout",2),(fresh,"checkout",0),(paid,"paid",3)):
-                    await conn.execute("""INSERT INTO orders(order_id,user_id,product_code,expected_xtr,status,created_at)
-                        VALUES($1,989002,'bundle_5_hd',149,$2,now()-$3*interval '1 hour')""",oid,status,age)
+                for oid,status,age,checkout in ((old,"checkout",3,2),(fresh,"checkout",3,0),(paid,"paid",3,None),
+                                                (legacy,"checkout",2,None),(pending,"pending",1,None),(linked_pending,"pending",1,None)):
+                    await conn.execute("""INSERT INTO orders(order_id,user_id,product_code,expected_xtr,status,created_at,checkout_at)
+                        VALUES($1,989002,'bundle_5_hd',149,$2,now()-$3*interval '1 hour',now()-$4::int*interval '1 hour')""",oid,status,age,checkout)
+                await conn.execute("UPDATE orders SET invoice_url='https://t.me/BOT_fixture' WHERE order_id=$1",linked_pending)
                 await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason,refunded_at)
                     VALUES('qa-open', $1,989002,29,'fixture',NULL),('qa-closed',$2,989002,29,'fixture',now())""",uuid4(),uuid4())
         c.portal.call(seed)
@@ -207,9 +216,17 @@ def test_payment_reconciliation_is_private_and_read_only(monkeypatch):
         assert r.json()["read_only"] and r.json()["manual_reconciliation_required"]
         items=r.json()["items"]
         assert str(old) in {x["order_id"] for x in items}
+        assert str(legacy) in {x["order_id"] for x in items}
+        assert next(x for x in items if x["order_id"]==str(legacy))["checkout_at"] is None
         assert str(fresh) not in {x["order_id"] for x in items}
         assert str(paid) not in {x["order_id"] for x in items}
         assert all("user_id" not in x and "telegram_id" not in x for x in items)
+        r=c.get(path+"?kind=pending",headers=admin)
+        assert r.status_code==200,r.text
+        items={x["order_id"]:x for x in r.json()["items"]}
+        assert items[str(pending)]["invoice_ready"] is False and items[str(linked_pending)]["invoice_ready"] is True
+        assert all("invoice_url" not in x and "user_id" not in x for x in items.values())
+        assert c.get(path+"?kind=pending",headers=user).status_code==403
         r=c.get(path+"?kind=exception",headers=admin)
         assert r.status_code==200,r.text
         assert "qa-open" in {x["charge_id"] for x in r.json()["items"]}
@@ -220,9 +237,132 @@ def test_payment_reconciliation_is_private_and_read_only(monkeypatch):
                 return await conn.fetchval("SELECT status FROM orders WHERE order_id=$1",old)
         assert c.portal.call(confirm)=="checkout"
         assert c.post(path,headers=admin,json={}).status_code==405
+        async def freeze(value):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET is_frozen=$1 WHERE telegram_id=989001",value)
+        c.portal.call(freeze,True)
+        assert c.get(path+"?kind=pending",headers=admin).status_code==403
+        c.portal.call(freeze,False)
+        from app.test_wallet import STAGING_ID
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+        monkeypatch.setattr(main.settings,"market_payments_enabled",False)
+        monkeypatch.setattr(main.settings,"ai_sales_enabled",False)
+        ready=c.get("/api/admin/launch-readiness",headers=admin).json()
+        assert ready["flags"]["beta_sandbox"] is True and ready["manual_launch_review_required"] is True
+        assert ready["counts"]["pending_stale"]>=2 and ready["counts"]["pending_without_link"]>=1
+        monkeypatch.setattr(main.settings,"ai_sales_enabled",True)
+        assert c.get("/api/admin/launch-readiness",headers=admin).json()["flags"]["beta_sandbox"] is False
         # Keep the test suite's shared fixture database isolated from later cases.
         async def clean():
             async with main.db.acquire() as conn:
-                await conn.execute("DELETE FROM orders WHERE order_id=ANY($1::uuid[])",[old,fresh,paid])
+                await conn.execute("DELETE FROM orders WHERE order_id=ANY($1::uuid[])",[old,fresh,paid,legacy,pending,linked_pending])
                 await conn.execute("DELETE FROM payment_exceptions WHERE charge_id IN ('qa-open','qa-closed')")
         c.portal.call(clean)
+
+def test_charge_exception_is_terminal_and_concurrent_receipts(monkeypatch):
+    from uuid import uuid4
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import Counter
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    monkeypatch.setattr(main.settings,"telegram_webhook_secret","BOT-fixture-payment-secret")
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
+    users=[989101,989102]
+    with TestClient(main.app) as c:
+        async def seed():
+            async with main.db.acquire() as conn,conn.transaction():
+                for uid in users:
+                    await conn.execute("INSERT INTO users(telegram_id,username) VALUES($1,$2)",uid,f"BOT_payment_{uid}")
+                ids=[]
+                for uid,status in ((users[0],"pending"),(users[0],"checkout"),(users[1],"checkout"),(users[0],"checkout")):
+                    ids.append(await conn.fetchval("""INSERT INTO orders(user_id,product_code,expected_xtr,credits_granted,status)
+                        VALUES($1,'bundle_5_hd',149,5,$2) RETURNING order_id""",uid,status))
+                return ids
+        early,a,b,reordered=c.portal.call(seed)
+        def payment(oid,charge):
+            return {"invoice_payload":str(oid),"telegram_payment_charge_id":charge,"total_amount":149,"currency":"XTR"}
+        def event(n,kind,pay,uid=users[0]):
+            return c.post("/api/tg/webhook",headers=wh,json={"update_id":9891000+n,"message":{"from":{"id":uid},kind:pay}})
+        first=payment(early,"BOT-exception-terminal")
+        # Initially no accepted checkout. Refund is reconciled against the exception.
+        assert event(0,"successful_payment",first).status_code==200
+        assert event(1,"refunded_payment",first).status_code==200
+        async def checkout():
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE orders SET status='checkout',checkout_at=now() WHERE order_id=$1",early)
+        c.portal.call(checkout)
+        assert event(2,"successful_payment",first).status_code==200
+        # An opaque legacy invoice payload is retained for exact refund matching.
+        opaque=payment("BOT-opaque-payload","BOT-opaque-charge")
+        assert event(3,"successful_payment",opaque).status_code==200
+        assert event(4,"refunded_payment",opaque|{"invoice_payload":"wrong"}).status_code==400
+        assert event(4,"refunded_payment",opaque).status_code==200
+        foreign=payment("BOT-other-currency","BOT-currency-charge")|{"currency":"USD"}
+        assert event(8,"successful_payment",foreign).status_code==200
+        assert event(9,"refunded_payment",foreign|{"currency":"XTR"}).status_code==400
+        assert event(9,"refunded_payment",foreign).status_code==200
+        assert event(5,"successful_payment",first|{"total_amount":True}).status_code==400
+        assert event(5,"successful_payment",first|{"telegram_payment_charge_id":""}).status_code==400
+        assert event(5,"successful_payment",first|{"invoice_payload":"\x00"}).status_code==400
+        # A refund arriving first must remain retryable, not be deduplicated.
+        late=payment(reordered,"BOT-reordered-charge")
+        assert event(6,"refunded_payment",late).status_code==503
+        assert event(7,"successful_payment",late).status_code==200
+        assert event(6,"refunded_payment",late).status_code==200
+        # One charge, different payers and valid orders: only one can receive value.
+        def race(i):
+            uid=users[i%2]
+            return event(10+i,"successful_payment",payment((a,b)[i%2],"BOT-race-charge"),uid).status_code
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert list(pool.map(race,range(16)))==[200]*16
+        async def verify():
+            async with main.db.acquire() as conn:
+                assert await conn.fetchval("SELECT status FROM orders WHERE order_id=$1",early)=="checkout"
+                assert await conn.fetchval("SELECT count(*) FROM wallet_ledger WHERE idempotency_key='pay:BOT-exception-terminal'")==0
+                assert await conn.fetchval("SELECT refunded_at IS NOT NULL FROM payment_exceptions WHERE charge_id='BOT-exception-terminal'")
+                assert await conn.fetchval("SELECT refunded_at IS NOT NULL FROM payment_exceptions WHERE charge_id='BOT-opaque-charge'")
+                assert await conn.fetchval("SELECT count(*) FROM webhook_events WHERE event_type='payment_charge_conflict' AND update_id BETWEEN 9891010 AND 9891025")==8
+                assert await conn.fetchval("SELECT count(*) FROM wallet_ledger WHERE idempotency_key='pay:BOT-race-charge'")==1
+                assert await conn.fetchval("SELECT sum(clean_credits) FROM users WHERE telegram_id=ANY($1::bigint[])",users)==5
+                row=await conn.fetchrow("SELECT order_id,user_id FROM orders WHERE telegram_payment_charge_id='BOT-race-charge'")
+                return row["order_id"],row["user_id"]
+        oid,uid=c.portal.call(verify)
+        def refund(i):
+            return event(30+i,"refunded_payment",payment(oid,"BOT-race-charge"),uid).status_code
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            assert Counter(pool.map(refund,range(16)))=={200:16}
+        async def final():
+            async with main.db.acquire() as conn:
+                assert await conn.fetchval("SELECT count(*) FROM wallet_ledger WHERE idempotency_key='refund:BOT-race-charge'")==1
+                assert await conn.fetchval("SELECT sum(clean_credits) FROM users WHERE telegram_id=ANY($1::bigint[])",users)==0
+                assert await conn.fetchval("SELECT status FROM orders WHERE order_id=$1",oid)=="refunded"
+        c.portal.call(final)
+
+def test_cancel_during_invoice_creation(monkeypatch):
+    # Local mock of Telegram returning a link after a concurrent cancellation.
+    for k,v in {"bot_token":TOKEN,"telegram_webhook_secret":"BOT-fixture-invoice-cancel-secret-123456",
+                "payments_enabled":True,"image_generation_enabled":True,
+                "cloudflare_account_id":"0"*32,"cloudflare_api_token":"BOT-test-only"}.items():
+        monkeypatch.setattr(main.settings,k,v)
+    ids=[]
+    async def fake_tg(method,payload,timeout=5):
+        assert method=="createInvoiceLink"
+        oid=UUID(payload["payload"])
+        ids.append(oid)
+        async with main.db.acquire() as conn:
+            await conn.execute("UPDATE orders SET status='expired' WHERE order_id=$1 AND status='pending'",oid)
+        return "https://t.me/BOT_expired_invoice"
+    monkeypatch.setattr(main,"tg_call",fake_tg)
+    with TestClient(main.app) as c:
+        uid=989103
+        r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra={"user":json.dumps({"id":uid,"username":"BOT_invoice_race"})})})
+        assert r.status_code==200
+        h={"Authorization":"Bearer "+r.json()["access_token"]}
+        response=c.post("/api/billing/create-invoice",headers=h,json={"product_code":"bundle_5_hd"})
+        assert response.status_code==409 and "invoice_url" not in response.json()
+        assert len(ids)==1
+        assert c.get("/api/orders/"+str(ids[0]),headers=h).json()["status"]=="expired"
+        async def check():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT invoice_url FROM orders WHERE order_id=$1",ids[0])
+        assert c.portal.call(check) is None

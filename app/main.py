@@ -91,7 +91,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.33.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.34.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -401,7 +401,10 @@ async def launch_readiness(uid=Depends(get_user)):
             (SELECT count(*) FROM abuse_reports WHERE status IN ('open','reviewing')) reports_open,
             (SELECT count(*) FROM support_tickets WHERE status IN ('open','escalated')) support_open,
             (SELECT count(*) FROM orders WHERE status='checkout') checkout_pending,
-            (SELECT count(*) FROM orders WHERE status='checkout' AND created_at<now()-interval '1 hour') checkout_stale,
+            (SELECT count(*) FROM orders WHERE status='checkout' AND coalesce(checkout_at,created_at)<now()-interval '1 hour') checkout_stale,
+            (SELECT count(*) FROM orders WHERE status='pending' AND created_at<now()-interval '15 minutes') pending_stale,
+            (SELECT count(*) FROM orders WHERE status='pending' AND invoice_url IS NULL AND created_at<now()-interval '15 minutes') pending_without_link,
+            (SELECT count(*) FROM webhook_events WHERE event_type='payment_charge_conflict') charge_conflicts,
             (SELECT count(*) FROM market_sale_reviews WHERE status='pending') risk_pending,
             (SELECT count(*) FROM payment_exceptions WHERE refunded_at IS NULL) payment_exceptions""")
         storage=await storage_availability(conn)
@@ -415,7 +418,7 @@ async def launch_readiness(uid=Depends(get_user)):
             "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
                      "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
                      "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
-                     "rewarded_enabled":settings.rewarded_enabled},
+                     "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open()},
             "counts":dict(counts),"capacity":{"total_cap":total_cap,"total_left":max(0,total_cap-counts["total_attempts"]),
                "free_daily_cap":free_cap,"free_daily_left":max(0,free_cap-counts["free_attempts_24h"]),
                "paid_daily_cap":paid_cap,"paid_daily_left":max(0,paid_cap-counts["paid_attempts_24h"]),
@@ -426,7 +429,7 @@ async def launch_readiness(uid=Depends(get_user)):
             "manual_launch_review_required":True}
 
 @app.get("/api/admin/payment-reconciliation")
-async def payment_reconciliation(kind:Literal["checkout","exception"]="checkout",offset:int=0,uid=Depends(get_user)):
+async def payment_reconciliation(kind:Literal["checkout","pending","exception"]="checkout",offset:int=0,uid=Depends(get_user)):
     """Owner-only, bounded read-only queue. Never assumes that a stale order was unpaid."""
     if not is_admin(uid):
         raise HTTPException(403,"Administrator access required")
@@ -439,11 +442,16 @@ async def payment_reconciliation(kind:Literal["checkout","exception"]="checkout"
             raise HTTPException(403,"Administrator access required")
         if kind=="checkout":
             # Age is only a review signal; late successful_payment can still arrive.
-            rows=await conn.fetch("""SELECT order_id,product_code,expected_xtr AS amount_xtr,created_at
-                FROM orders WHERE status='checkout' AND created_at<now()-interval '1 hour'
+            rows=await conn.fetch("""SELECT order_id,product_code,expected_xtr AS amount_xtr,created_at,checkout_at
+                FROM orders WHERE status='checkout' AND coalesce(checkout_at,created_at)<now()-interval '1 hour'
+                ORDER BY coalesce(checkout_at,created_at),order_id LIMIT 26 OFFSET $1""",offset)
+        elif kind=="pending":
+            rows=await conn.fetch("""SELECT order_id,product_code,expected_xtr AS amount_xtr,created_at,
+                invoice_url IS NOT NULL AS invoice_ready
+                FROM orders WHERE status='pending' AND created_at<now()-interval '15 minutes'
                 ORDER BY created_at,order_id LIMIT 26 OFFSET $1""",offset)
         else:
-            rows=await conn.fetch("""SELECT charge_id,order_id,amount_xtr,reason,created_at
+            rows=await conn.fetch("""SELECT charge_id,order_id,amount_xtr,currency,reason,created_at
                 FROM payment_exceptions WHERE refunded_at IS NULL
                 ORDER BY created_at,charge_id LIMIT 26 OFFSET $1""",offset)
     return {"kind":kind,"items":[dict(r) for r in rows[:25]],"has_more":len(rows)>25,
@@ -780,7 +788,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.33"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.34"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -809,7 +817,7 @@ async def sync_staging_bot_menu():
                 await asyncio.sleep(1)
             confirmed=await tg_call("getChatMenuButton",{})
             if matches(confirmed):
-                log.warning("AURA_STAGING_MENU verified version=2.27")
+                log.warning("AURA_STAGING_MENU verified version=%s",app.version)
                 return
         # Do not print the returned URL: it may contain untrusted or sensitive parameters.
         kind=confirmed.get("type") if isinstance(confirmed,dict) else None
@@ -927,7 +935,9 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
         if not isinstance(url,str) or not url.startswith("https://t.me/"):
             raise HTTPException(502,"Invalid Telegram invoice link")
         async with db.acquire() as conn:
-            await conn.execute("UPDATE orders SET invoice_url=$1 WHERE order_id=$2",url,order["order_id"])
+            if not await conn.fetchval("""UPDATE orders SET invoice_url=$1
+                WHERE order_id=$2 AND status='pending' RETURNING 1""",url,order["order_id"]):
+                raise HTTPException(409,"Order no longer available; refresh status")
     except Exception:
         async with db.acquire() as conn:
             await conn.execute("UPDATE orders SET status='expired' WHERE order_id=$1 AND status='pending'",order["order_id"])
@@ -986,7 +996,7 @@ async def pre_checkout(q):
                             if row["status"]=="checkout" and row["checkout_query_id"]==q["id"]:
                                 ok=True
                             elif row["status"]=="pending" and await conn.fetchval("SELECT created_at>now()-interval '15 minutes' FROM orders WHERE order_id=$1",oid):
-                                await conn.execute("UPDATE orders SET status='checkout',checkout_query_id=$2 WHERE order_id=$1",oid,q["id"])
+                                await conn.execute("UPDATE orders SET status='checkout',checkout_query_id=$2,checkout_at=now() WHERE order_id=$1",oid,q["id"])
                                 ok=True
     except (KeyError,ValueError,TypeError,TimeoutError):
         ok=False
@@ -999,25 +1009,69 @@ async def dedup(conn, update_id, event):
     return await conn.fetchval("""INSERT INTO webhook_events(update_id,event_type) VALUES($1,$2)
         ON CONFLICT DO NOTHING RETURNING 1""",update_id,event)
 
+def payment_fields(data):
+    # Strict signed-webhook field validation, without echoing identifiers.
+    if not isinstance(data,dict):
+        raise HTTPException(400,"Invalid payment payload")
+    charge,payload,currency,amount=(data.get(k) for k in
+        ("telegram_payment_charge_id","invoice_payload","currency","total_amount"))
+    if (not isinstance(charge,str) or not 1<=len(charge)<=512 or "\x00" in charge
+            or not isinstance(payload,str) or not 1<=len(payload)<=512 or "\x00" in payload
+            or not isinstance(currency,str) or not re.fullmatch(r"[A-Z]{3}",currency)
+            or type(amount) is not int or not 0<amount<2**31):
+        raise HTTPException(400,"Invalid payment payload")
+    try:
+        charge.encode("utf-8")
+        payload.encode("utf-8")
+    except UnicodeError:
+        raise HTTPException(400,"Invalid payment payload") from None
+    return charge,payload,currency,amount
+
+async def lock_charge(conn,charge):
+    # A separate shared namespace serializes a charge across orders, exceptions
+    # and refunds (including different payer IDs). Always acquire before user lock.
+    await conn.execute("SELECT pg_advisory_xact_lock(61436,hashtext($1::text))",charge)
+
 async def successful_payment(update_id,msg):
-    sp=msg["successful_payment"]
-    oid=UUID(sp["invoice_payload"])
-    payer=int(msg["from"]["id"])
-    charge=sp["telegram_payment_charge_id"]
-    amount=int(sp["total_amount"])
+    charge,payload,currency,amount=payment_fields(msg["successful_payment"])
+    sender=msg.get("from")
+    payer=sender.get("id") if isinstance(sender,dict) else None
+    if type(payer) is not int or not 0<payer<2**52:
+        raise HTTPException(400,"Invalid payment payer")
+    try:
+        oid=UUID(payload)
+    except ValueError:
+        oid=None
     async with db.acquire() as conn:
         async with conn.transaction():
+            await lock_charge(conn,charge)
             await lock_user(conn,payer)
             if not await dedup(conn,update_id,"successful_payment"):
                 return
-            if await conn.fetchval("SELECT 1 FROM orders WHERE telegram_payment_charge_id=$1",charge):
+            existing=await conn.fetchrow("""SELECT order_id,user_id,expected_xtr
+                FROM orders WHERE telegram_payment_charge_id=$1""",charge)
+            exception=await conn.fetchrow("""SELECT order_id,payer_id,amount_xtr,currency,invoice_payload
+                FROM payment_exceptions WHERE charge_id=$1""",charge)
+            if existing or exception:
+                # First durable receipt wins. An exception, even refunded, can
+                # never be promoted to fulfilled by a later successful update.
+                if existing:
+                    matches=(existing["order_id"]==oid and payload==str(oid) and existing["user_id"]==payer
+                             and existing["expected_xtr"]==amount and currency=="XTR")
+                else:
+                    matches=((exception["invoice_payload"] or str(exception["order_id"]))==payload
+                             and exception["payer_id"]==payer and exception["amount_xtr"]==amount
+                             and exception["currency"]==currency)
+                if not matches:
+                    await conn.execute("UPDATE webhook_events SET event_type='payment_charge_conflict' WHERE update_id=$1",update_id)
+                    log.warning("Conflicting duplicate payment; review required")
                 return
             row=await conn.fetchrow("SELECT * FROM orders WHERE order_id=$1 FOR UPDATE",oid)
-            if not row or row["user_id"]!=payer or row["expected_xtr"]!=amount or sp["currency"]!="XTR" or row["status"]!="checkout" or row["product_code"] not in DELIVERABLE:
+            if not row or payload!=str(oid) or row["user_id"]!=payer or row["expected_xtr"]!=amount or currency!="XTR" or row["status"]!="checkout" or row["product_code"] not in DELIVERABLE:
                 # Don't silently count an unmatched payment as fulfilled. Persist a
                 # reconciliation record; an operator must investigate/refund separately.
-                await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason)
-                     VALUES($1,$2,$3,$4,'unmatched_successful_payment') ON CONFLICT DO NOTHING""",charge,oid,payer,amount)
+                await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason,invoice_payload,currency)
+                     VALUES($1,$2,$3,$4,'unmatched_successful_payment',$5,$6) ON CONFLICT DO NOTHING""",charge,oid,payer,amount,payload,currency)
                 log.error("Unmatched successful_payment; reconciliation required")
                 return
             if row["asset_id"]:
@@ -1047,18 +1101,18 @@ async def successful_payment(update_id,msg):
                       VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING""",ref,oid,level,Decimal(amount),Decimal(amount)*rate)
 
 async def refunded_payment(update_id,msg):
-    rp=msg["refunded_payment"]
-    charge=rp["telegram_payment_charge_id"]
+    charge,payload,currency,amount=payment_fields(msg["refunded_payment"])
     async with db.acquire() as conn:
         async with conn.transaction():
+            await lock_charge(conn,charge)
             payer=await conn.fetchval("SELECT user_id FROM orders WHERE telegram_payment_charge_id=$1",charge)
             if payer is None:
                 # A refund may arrive before a successful_payment retry. Do not mark it
                 # processed until original payment is reconciled.
-                exception=await conn.fetchrow("SELECT order_id,amount_xtr FROM payment_exceptions WHERE charge_id=$1 FOR UPDATE",charge)
+                exception=await conn.fetchrow("SELECT order_id,amount_xtr,invoice_payload,currency FROM payment_exceptions WHERE charge_id=$1 FOR UPDATE",charge)
                 if exception:
-                    if (rp.get("currency")!="XTR" or rp.get("total_amount")!=exception["amount_xtr"]
-                            or rp.get("invoice_payload")!=str(exception["order_id"])):
+                    if (currency!=exception["currency"] or amount!=exception["amount_xtr"]
+                            or payload!=(exception["invoice_payload"] or str(exception["order_id"]))):
                         raise HTTPException(400,"Refund mismatch")
                     if await dedup(conn,update_id,"refunded_exception"):
                         await conn.execute("UPDATE payment_exceptions SET refunded_at=coalesce(refunded_at,now()) WHERE charge_id=$1",charge)
@@ -1068,10 +1122,10 @@ async def refunded_payment(update_id,msg):
             if not await dedup(conn,update_id,"refunded_payment"):
                 return
             order=await conn.fetchrow("SELECT * FROM orders WHERE telegram_payment_charge_id=$1 FOR UPDATE",charge)
+            if currency!="XTR" or amount!=order["expected_xtr"] or payload!=str(order["order_id"]):
+                raise HTTPException(400,"Refund mismatch")
             if order["status"]=="refunded":
                 return
-            if rp.get("currency")!="XTR" or int(rp.get("total_amount",0))!=order["expected_xtr"] or rp.get("invoice_payload")!=str(order["order_id"]):
-                raise HTTPException(400,"Refund mismatch")
             if order["product_code"] == "market_sticker_49":
                 await conn.execute("SELECT pg_advisory_xact_lock(61431,1)")
             await conn.execute("UPDATE orders SET status='refunded',refunded_at=now() WHERE order_id=$1",order["order_id"])
@@ -1104,10 +1158,16 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
         await pre_checkout(update["pre_checkout_query"])
     else:
         msg=update.get("message") or {}
-        if "successful_payment" in msg:
-            await successful_payment(int(update["update_id"]),msg)
-        elif "refunded_payment" in msg:
-            await refunded_payment(int(update["update_id"]),msg)
+        if not isinstance(msg,dict):
+            raise HTTPException(400,"Invalid webhook payload")
+        if "successful_payment" in msg or "refunded_payment" in msg:
+            update_id=update.get("update_id")
+            if type(update_id) is not int or not 0<=update_id<2**63 or ("successful_payment" in msg and "refunded_payment" in msg):
+                raise HTTPException(400,"Invalid payment update")
+            if "successful_payment" in msg:
+                await successful_payment(update_id,msg)
+            else:
+                await refunded_payment(update_id,msg)
         elif msg.get("chat", {}).get("type") == "private":
             command = str(msg.get("text") or "").split(" ")[0].split("@")[0]
             if command in ("/start", "/paysupport", "/support"):

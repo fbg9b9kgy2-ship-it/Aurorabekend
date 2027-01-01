@@ -495,3 +495,10 @@ CREATE INDEX IF NOT EXISTS idx_antifraud_scan_time ON antifraud_scan_log(ran_at)
 -- v2.33: count changes to pending evidence separately from new cases.
 ALTER TABLE antifraud_scan_log ADD COLUMN IF NOT EXISTS updated_count integer NOT NULL DEFAULT 0
     CHECK(updated_count BETWEEN 0 AND 100);
+
+-- v2.34: real checkout age; legacy checkouts retain their unknown timestamp.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS checkout_at timestamptz;
+ALTER TABLE payment_exceptions ADD COLUMN IF NOT EXISTS invoice_payload text;
+ALTER TABLE payment_exceptions ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'XTR';
+CREATE INDEX IF NOT EXISTS idx_orders_checkout_age ON orders (coalesce(checkout_at,created_at),order_id) WHERE status='checkout';
+CREATE INDEX IF NOT EXISTS idx_orders_pending_age ON orders(created_at,order_id) WHERE status='pending';
