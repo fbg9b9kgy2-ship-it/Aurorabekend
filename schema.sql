@@ -518,3 +518,13 @@ CREATE TABLE IF NOT EXISTS beta_refund_requests (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(user_id,kind,reference_id)
 );
+
+-- v2.37: private per-participant beta checklist; no reward or real payment.
+CREATE TABLE IF NOT EXISTS beta_checklist_results (
+  user_id bigint NOT NULL REFERENCES users(telegram_id),
+  version text NOT NULL CHECK(char_length(version) BETWEEN 1 AND 64),
+  task_id text NOT NULL CHECK(char_length(task_id) BETWEEN 1 AND 32),
+  result text NOT NULL CHECK(result IN ('passed','issue','blocked')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(user_id,version,task_id)
+);

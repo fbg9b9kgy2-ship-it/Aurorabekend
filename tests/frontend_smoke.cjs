@@ -10,6 +10,10 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let invited=false,accepted=false;
+ const checklistItems=[{id:'access',group:'1. Вход и интерфейс',title:'Вход и приглашение',instruction:'Откройте бота.'},{id:'tabs',group:'1. Вход и интерфейс',title:'Навигация',instruction:'Откройте вкладки.'},{id:'ai_text',group:'2. Студия',title:'AI по тексту',instruction:'При наличии квоты.'}];
+ const checklistStates={};
+ const checklistSnapshot=()=>{const items=checklistItems.map(x=>({...x,result:checklistStates[x.id]||'todo'}));const counts=Object.fromEntries(['todo','passed','issue','blocked'].map(k=>[k,items.filter(x=>x.result===k).length]));return {version:'beta-checklist-v1',items,counts,total:items.length,checked:counts.passed+counts.issue,self_reported:true};};
+
  let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[],creativeDrafts=[],fraudScanned=false,fraudReviewed=false;
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
@@ -24,6 +28,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
   else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,available:true,version:'beta-2027-01-01-v1'};
+  else if(url.pathname==='/api/beta/checklist'||url.pathname==='/api/admin/beta/checklist/34567'){if(route.request().method()==='POST'){assert.equal(url.pathname,'/api/beta/checklist');const d=route.request().postDataJSON();assert.equal(d.version,'beta-checklist-v1');assert(checklistItems.some(x=>x.id===d.task_id));checklistStates[d.task_id]=d.result;}result=checklistSnapshot();}
   else if(url.pathname==='/api/beta/policy')result={version:'beta-2027-01-01-v1',terms:['Участие бесплатно.'],privacy:['Тестовая политика приватности.'],refunds:['Тестовые операции без денег.']};
   else if(url.pathname==='/api/beta/accept'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',terms:true,privacy_acknowledged:true,adult:true});accepted=true;result={eligible:true};}
   else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true,antifraud:true}};
@@ -301,6 +306,33 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   page.once('dialog',d=>d.accept());await page.locator('#betaApply').click();await page.getByText('Предоставить тестовый доступ',{exact:true}).waitFor();
   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));assert(!postCalls.includes('/api/billing/create-invoice'));
   console.log('PASS VIBE lab isolation, safe comments, beta grants and feedback');await ctx.close();
+ }
+ // Persistent beta checklist: fixture responses simulate server persistence.
+ {
+  const {ctx,page,errors,noOverflow}=await setup(browser,320,568);
+  await page.locator('[data-tab="profile"]').click();await page.locator('#betaGuide').click();
+  const panel=page.locator('#betaChecklistPanel');
+  await panel.getByText('Проверено 0 из 3',{exact:true}).waitFor();
+  await panel.locator('[data-beta-task="access"]').selectOption('passed');
+  await panel.getByText('Проверено 1 из 3',{exact:true}).waitFor();
+  await panel.locator('[data-beta-task="tabs"]').selectOption('issue');
+  await panel.getByText('Проверено 2 из 3',{exact:true}).waitFor();
+  await panel.locator('[data-beta-filter="issue"]').click();
+  assert.equal(await panel.locator('[data-beta-task]').count(),1);
+  await panel.locator('[data-beta-issue="tabs"]').click();
+  assert((await page.locator('#reportMessage').inputValue()).includes('Навигация'));
+  await page.locator('#closeModal').click();await page.locator('#betaGuide').click();
+  await panel.getByText('Проверено 2 из 3',{exact:true}).waitFor();
+  await panel.locator('[data-beta-task="ai_text"]').selectOption('blocked');
+  await panel.locator('[data-beta-task="ai_text"]').locator('option:checked').filter({hasText:'Не удалось'}).waitFor({state:'attached'});
+  await panel.locator('[data-beta-filter="todo"]').click();
+  assert.equal(await panel.locator('[data-beta-task]').count(),1);
+  assert(await noOverflow());
+  await page.locator('#closeModal').click();
+  await page.locator('#adminOpen').click();await page.locator('#adminUsers').click();await page.locator('[data-beta="34567"]').click();await page.locator('#betaTesterProgress').click();
+  await panel.getByText('Проверено 2 из 3',{exact:true}).waitFor();
+  assert.equal(await panel.locator('select').count(),0);assert(await noOverflow());
+  assert.equal(errors.length,0,errors.join('\n'));console.log('PASS beta checklist: persistence, filters, issues, blocked, read-only owner');await ctx.close();
  }
  // Real beta request UI, with synthetic API responses only.
  {

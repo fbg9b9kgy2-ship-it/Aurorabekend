@@ -5,9 +5,13 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from app import main
-from app.beta_access import POLICY_VERSION
+from app.beta_access import POLICY_VERSION, CHECKLIST_VERSION, CHECKLIST, CHECKLIST_IDS
 from app.test_wallet import STAGING_ID,BETA_ACTIVE,BETA_ALL
 from tests.test_security import signed_init,TOKEN
+
+def test_checklist_catalog():
+    assert len(CHECKLIST)==len(CHECKLIST_IDS)==23
+    assert len({x[1] for x in CHECKLIST})==7
 
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires local Postgres/Redis")
 def test_closed_beta_permissions_policy_and_refund(monkeypatch):
@@ -26,7 +30,7 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         assert c.get("/api/beta/policy").json()["version"]==POLICY_VERSION
         assert c.get("/api/beta/status").status_code==401
         assert c.get("/api/beta/status",headers=a).json()["eligible"] is False
-        for p in ("/api/me","/api/assets","/api/market","/api/test-wallet","/api/admin/users"):
+        for p in ("/api/beta/checklist","/api/me","/api/assets","/api/market","/api/test-wallet","/api/admin/users"):
             assert c.get(p,headers=a).status_code==403,p
         assert c.post("/api/studio/generate",headers=a,json={"prompt":"BOT test"}).status_code==403
         data={"version":POLICY_VERSION,"terms":True,"privacy_acknowledged":True,"adult":True}
@@ -35,11 +39,30 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         assert c.post(path,headers=admin,json={"action":"grant"}).status_code==200
         assert c.get("/api/beta/status",headers=a).json()["invited"] is True
         assert c.get("/api/me",headers=a).status_code==403
+        assert c.get("/api/beta/checklist",headers=a).status_code==403
         for bad in ({"version":"old"},{"adult":False},{"terms":False},{"privacy_acknowledged":False},{"adult":"true"}):
             assert c.post("/api/beta/accept",headers=a,json=data|bad).status_code==422
         assert c.post("/api/beta/accept",headers=a,json=data).json()["eligible"] is True
         assert c.post("/api/beta/accept",headers=a,json=data).json()["eligible"] is True
         assert c.get("/api/me",headers=a).status_code==200
+        checklist="/api/beta/checklist"
+        owner_check="/api/admin/beta/checklist/997802"
+        first=c.get(checklist,headers=a).json()
+        assert first["total"]==23 and first["checked"]==0 and first["self_reported"]
+        def mark(task,result,h=a,version=CHECKLIST_VERSION):
+            return c.post(checklist,headers=h,json={"version":version,"task_id":task,"result":result})
+        assert mark("access","passed",b).status_code==403
+        assert mark("unknown","passed").status_code==422
+        assert mark("access","passed",version="old").status_code==422
+        assert mark("access","passed").json()["checked"]==1
+        assert mark("access","passed").json()["counts"]["passed"]==1
+        assert mark("tabs","issue").json()["counts"]["issue"]==1
+        assert mark("layout","blocked").json()["checked"]==2
+        assert c.get(checklist,headers=a).json()["counts"]=={"todo":20,"passed":1,"issue":1,"blocked":1}
+        assert c.get(owner_check,headers=admin).json()==c.get(checklist,headers=a).json()
+        assert c.get(owner_check,headers=a).status_code==403
+        assert c.get("/api/admin/beta/checklist/997803",headers=admin).json()["checked"]==0
+        assert mark("layout","todo").json()["counts"]["blocked"]==0
         assert c.get("/api/admin/users",headers=a).status_code==403
         assert c.post("/api/billing/create-invoice",headers=a,json={"product_code":"bundle_5_hd"}).status_code==503
         receipt=str(uuid4())
@@ -56,8 +79,10 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         assert any(x["ticket_id"]==r.json()["ticket_id"] for x in c.get("/api/support/history",headers=a).json()["items"])
         assert c.post(path,headers=admin,json={"action":"revoke"}).status_code==200
         assert c.get("/api/me",headers=a).status_code==403
+        assert c.get(checklist,headers=a).status_code==403
         assert c.get("/api/support/history",headers=a).status_code==200
         assert c.post(path,headers=admin,json={"action":"grant"}).status_code==200
+        assert c.get(checklist,headers=a).json()["checked"]==2
         async def expire_and_count():
             async with main.db.acquire() as conn:
                 count=await conn.fetchval("SELECT count(*) FROM beta_policy_acceptances WHERE user_id=997802")
@@ -65,9 +90,11 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
             return count
         assert c.portal.call(expire_and_count)==1
         assert c.get("/api/me",headers=a).status_code==403
+        assert c.get(checklist,headers=a).status_code==403
         # Staging-only gate; existing production behavior is not changed.
         monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","not-staging")
         assert c.get("/api/me",headers=b).status_code==200
+        assert c.get(checklist,headers=a).status_code==404
         monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
         async def clean():
             await main.cache.zrem(BETA_ACTIVE,"997802")

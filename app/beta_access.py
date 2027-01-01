@@ -78,7 +78,91 @@ class RefundRequest(BaseModel):
     reference_id: UUID
     reason: str=Field(min_length=5,max_length=400)
 
+# Fixed server-owned catalog. Results are a tester's self-report, not automated evidence.
+CHECKLIST_VERSION = "beta-checklist-v1"
+CHECKLIST = (
+    ("access","1. Вход и интерфейс","Вход и приглашение","Откройте тестового бота, проверьте вход, условия и доступ."),
+    ("tabs","1. Вход и интерфейс","Навигация","Откройте все 5 разделов; проверьте кнопки, возврат, закрытие окон."),
+    ("layout","1. Вход и интерфейс","Экран и клавиатура","Проверьте прокрутку, мелкие экраны, светлую и тёмную темы, ввод текста."),
+    ("template","2. Студия","Шаблоны","Выберите шаблон, измените надпись, цвет и стиль, сохраните PNG."),
+    ("drawing","2. Студия","Редактор","Нарисуйте изображение, проверьте инструменты и сохранение работы."),
+    ("ai_text","2. Студия","AI по тексту","При наличии квоты попробуйте одну генерацию, оцените результат. Не повторяйте запросы при исчерпании квоты."),
+    ("ai_photo","2. Студия","AI по фото","При наличии квоты обработайте собственное неконфиденциальное фото. Подтвердите передачу провайдеру."),
+    ("gallery","3. Работы и Telegram","Галерея и экспорт","Найдите сохранённую работу, откройте предпросмотр и доступный формат экспорта."),
+    ("sticker","3. Работы и Telegram","Отправка стикера","Отправьте собственный стикер в Telegram; проверьте вид и прозрачность."),
+    ("pack","3. Работы и Telegram","Стикерпак","По возможности соберите набор, установите его и отправьте стикер в чат."),
+    ("market","4. Маркет и авторы","Каталог и поиск","Откройте карточки, фильтры, поиск и список избранного."),
+    ("creator","4. Маркет и авторы","Кабинет автора","Подготовьте свою работу к публикации, проверьте статус модерации."),
+    ("orders","4. Маркет и авторы","Творческая заявка","Если функция доступна, создайте тестовую заявку без оплаты."),
+    ("feed","5. Сообщество","Лента и реакции","Просмотрите ленту, отметьте понравившуюся работу, отмените отметку, проверьте доступные комментарии."),
+    ("community","5. Сообщество","Конкурсы и гильдии","Откройте задания, конкурсы и гильдии. Участвуйте только от своего аккаунта без накруток."),
+    ("invite","5. Сообщество","Приглашения","Проверьте ссылку приглашения без массовых рассылок."),
+    ("wallet","6. Кошелёк и возвраты","Тестовый баланс","Проверьте баланс T★. Совершите одну тестовую покупку и сравните остаток с ценой. Реальные платежи не нужны."),
+    ("history","6. Кошелёк и возвраты","История операций","Проверьте наличие тестовой операции и понятность описания."),
+    ("refund","6. Кошелёк и возвраты","Заявка на возврат","Подайте заявку на проверку своей тестовой операции. Повторный запрос не должен создавать дубликат или менять баланс."),
+    ("reopen","7. Стабильность и отзыв","Повторный вход","Закройте приложение, откройте снова, проверьте сохранённые работы и свой прогресс."),
+    ("network","7. Стабильность и отзыв","Интернет и ошибки","Переключитесь между Wi-Fi и мобильной сетью; проверьте понятность сообщений. Не создавайте нагрузку."),
+    ("privacy","7. Стабильность и отзыв","Приватность и помощь","Убедитесь, что видите только свои приватные данные. Откройте правила и поддержку, не проверяйте чужие аккаунты."),
+    ("feedback","7. Стабильность и отзыв","Итоговый отзыв","Отправьте через поддержку оценку дизайна, удобства, скорости, AI и интереса к маркету; назовите 3 плюса и 3 улучшения."),
+)
+CHECKLIST_IDS = frozenset(x[0] for x in CHECKLIST)
+
+class ChecklistResult(BaseModel):
+    version: str = Field(max_length=64)
+    task_id: str = Field(max_length=32)
+    result: Literal["todo","passed","issue","blocked"]
+
+async def checklist_snapshot(conn,uid):
+    rows=await conn.fetch("SELECT task_id,result FROM beta_checklist_results WHERE user_id=$1 AND version=$2",uid,CHECKLIST_VERSION)
+    states={r["task_id"]:r["result"] for r in rows}
+    items=[{"id":i,"group":g,"title":t,"instruction":d,"result":states.get(i,"todo")} for i,g,t,d in CHECKLIST]
+    counts={k:sum(x["result"]==k for x in items) for k in ("todo","passed","issue","blocked")}
+    return {"version":CHECKLIST_VERSION,"items":items,"counts":counts,"total":len(items),
+            "checked":counts["passed"]+counts["issue"],"self_reported":True}
+
 def install(app,get_user,get_db,get_cache,lock_user):
+    async def checklist_gate(conn,uid):
+        if not required() or not sandbox_open():
+            raise HTTPException(404,"Beta testing is unavailable")
+        if not (await status(conn,get_cache(),uid))["eligible"]:
+            raise HTTPException(403,"Closed beta invitation required")
+        if await restriction(conn,uid) or await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Account restricted")
+
+    @app.get("/api/beta/checklist")
+    async def get_checklist(uid=Depends(get_user)):
+        async with get_db().acquire() as conn:
+            await checklist_gate(conn,uid)
+            return await checklist_snapshot(conn,uid)
+
+    @app.post("/api/beta/checklist")
+    async def save_checklist(body:ChecklistResult,uid=Depends(get_user)):
+        await enforce_sliding_window(get_cache(),uid,40,60,"beta-checklist")
+        if body.version!=CHECKLIST_VERSION or body.task_id not in CHECKLIST_IDS:
+            raise HTTPException(422,"Invalid beta checklist task")
+        async with get_db().acquire() as conn,conn.transaction():
+            await lock_user(conn,uid)
+            await checklist_gate(conn,uid)
+            if body.result=="todo":
+                await conn.execute("DELETE FROM beta_checklist_results WHERE user_id=$1 AND version=$2 AND task_id=$3",uid,CHECKLIST_VERSION,body.task_id)
+            else:
+                await conn.execute("""INSERT INTO beta_checklist_results(user_id,version,task_id,result) VALUES($1,$2,$3,$4)
+                    ON CONFLICT(user_id,version,task_id) DO UPDATE SET result=excluded.result,updated_at=now()
+                    WHERE beta_checklist_results.result<>excluded.result""",uid,CHECKLIST_VERSION,body.task_id,body.result)
+            return await checklist_snapshot(conn,uid)
+
+    @app.get("/api/admin/beta/checklist/{target}")
+    async def admin_checklist(target:int,uid=Depends(get_user)):
+        if not is_admin(uid):
+            raise HTTPException(403,"Administrator access required")
+        if not 0<target<2**52:
+            raise HTTPException(404,"User not found")
+        async with get_db().acquire() as conn:
+            await checklist_gate(conn,uid)
+            if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",target):
+                raise HTTPException(404,"User not found")
+            return await checklist_snapshot(conn,target)
+
     @app.get("/api/beta/policy")
     async def policy():
         return POLICY
