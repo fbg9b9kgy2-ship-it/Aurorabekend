@@ -5,12 +5,14 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app import main, studio_agents as agents
+from app.test_wallet import STAGING_ID
 from tests.test_security import signed_init,TOKEN
 
 def enable(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
     for k,v in {"bot_token":TOKEN,"public_base_url":agents.STAGING_URL,
                 "image_generation_enabled":True,"cloudflare_account_id":"0"*32,
-                "cloudflare_api_token":"fake-only","payments_enabled":False}.items():
+                "cloudflare_api_token":"fake-only","payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False}.items():
         monkeypatch.setattr(main.settings,k,v)
 
 def test_provider_contract(monkeypatch):
@@ -33,6 +35,26 @@ def test_provider_contract(monkeypatch):
     monkeypatch.setattr(main.settings,"public_base_url",agents.STAGING_URL)
     monkeypatch.setattr(main.settings,"payments_enabled",True)
     assert not agents.configured()
+    monkeypatch.setattr(main.settings,"payments_enabled",False)
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","wrong")
+    assert not agents.configured()
+
+def test_provider_rejects_invalid_and_oversized_response(monkeypatch):
+    import asyncio
+    enable(monkeypatch)
+    original=httpx.AsyncClient
+    payloads=[
+        httpx.Response(200,content=b"x"*65537),
+        httpx.Response(200,json={"success":True,"result":{"response":"bad\u0000text"}}),
+        httpx.Response(200,json={"success":True,"result":{"response":"text","tool_calls":[{}]}}),
+    ]
+    async def respond(request):
+        return payloads.pop(0)
+    monkeypatch.setattr(agents.httpx,"AsyncClient",lambda **kwargs:original(transport=httpx.MockTransport(respond),**kwargs))
+    for _ in range(3):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(agents.call_model("idea","кот"))
+        assert e.value.status_code==502
 
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires test Postgres/Redis")
 def test_agent_limits_and_isolation(monkeypatch):
@@ -63,6 +85,7 @@ def test_agent_limits_and_isolation(monkeypatch):
         assert c.post(url+"/run",headers=a,json=data|{"model":"arbitrary"}).status_code==422
         assert c.post(url+"/run",headers=a,json=data|{"prompt":" "*3}).status_code==422
         assert c.post(url+"/run",headers=a,json=data|{"prompt":"x"*601}).status_code==422
+        assert c.post(url+"/run",headers=a,json=data|{"prompt":"bad\u0000text"}).status_code==422
         assert c.post(url+"/run",headers=a,json=data|{"agent":"arbitrary"}).status_code==422
         res=c.post(url+"/run",headers=a,json=data)
         assert res.status_code==200,res.text

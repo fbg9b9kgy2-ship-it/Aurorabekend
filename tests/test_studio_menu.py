@@ -1,5 +1,6 @@
 import asyncio
 from app import main
+from app.test_wallet import STAGING_ID
 
 def test_staging_menu_checks_bot_identity_and_readback(monkeypatch):
     for k,v in {"railway_environment_name":"staging","public_base_url":main.STAGING_BASE,"payments_enabled":False,"bot_token":"test-only"}.items():
@@ -39,16 +40,26 @@ def test_staging_menu_checks_bot_identity_and_readback(monkeypatch):
     assert not calls
 
 def test_engine_catalog_staging_only(monkeypatch):
-    for k,v in {"public_base_url":main.STAGING_BASE,"image_generation_enabled":True,"cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake","payments_enabled":False}.items():
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+    for k,v in {"public_base_url":main.STAGING_BASE,"image_generation_enabled":True,"cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake","payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False}.items():
         monkeypatch.setattr(main.settings,k,v)
     assert main.features()["image_engines"]==["flux_schnell","flux_klein"]
+    catalog={m["id"]:m for m in main.features()["image_catalog"]}
+    assert catalog["auto"]["text"]=="available"
+    assert catalog["flux_schnell"]["photo"]=="unsupported"
+    for key in ("nano_banana","gpt_image","stable_diffusion"):
+        assert catalog[key]["text"]==catalog[key]["photo"]=="not_connected"
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","other")
+    assert main.features()["image_engines"]==["flux_schnell"]
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
     monkeypatch.setattr(main.settings,"public_base_url","https://production.example")
     assert main.features()["image_engines"]==["flux_schnell"]
 
 def test_engine_dispatch_is_allowlisted(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
     from fastapi import HTTPException
     import pytest
-    for k,v in {"public_base_url":main.STAGING_BASE,"image_generation_enabled":True,"cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake","payments_enabled":False}.items():
+    for k,v in {"public_base_url":main.STAGING_BASE,"image_generation_enabled":True,"cloudflare_account_id":"0"*32,"cloudflare_api_token":"fake","payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False}.items():
         monkeypatch.setattr(main.settings,k,v)
     calls=[]
     async def fast(*args):
@@ -66,8 +77,9 @@ def test_engine_dispatch_is_allowlisted(monkeypatch):
     assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="auto"),123))=="fast"
     assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="flux_klein"),123))=="klein"
     assert calls==["fast","klein"]
-    with pytest.raises(ValueError):
-        main.GenerateRequest(prompt="cat",engine="https://example.com")
+    for engine in ("https://example.com","nano_banana","gpt_image","stable_diffusion"):
+        with pytest.raises(ValueError):
+            main.GenerateRequest(prompt="cat",engine=engine)
     monkeypatch.setattr(main.settings,"public_base_url","https://production.example")
     with pytest.raises(HTTPException) as e:
         asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="flux_klein"),123))

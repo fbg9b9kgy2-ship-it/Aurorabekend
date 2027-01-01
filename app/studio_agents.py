@@ -1,4 +1,5 @@
 """Bounded, opt-in text assistance. No tools, image generation or payment calls."""
+import json
 import re
 from typing import Literal
 from uuid import UUID
@@ -10,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from app.admin import ensure_action
 from app.config import settings
 from app.security import enforce_sliding_window
+from app.test_wallet import sandbox_open
+from app.creative_orders import safe_text
 
 MODEL = "@cf/ibm-granite/granite-4.0-h-micro"
 STAGING_URL = "https://aura-api-staging-f1206148.up.railway.app"
@@ -38,11 +41,10 @@ class RunIn(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("Empty prompt")
-        return value
+        return safe_text(value)
 
 def configured():
-    return bool(settings.public_base_url.rstrip("/") == STAGING_URL
-                and not settings.payments_enabled
+    return bool(sandbox_open() and settings.public_base_url.rstrip("/") == STAGING_URL
                 and settings.image_generation_enabled
                 and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)
                 and settings.cloudflare_api_token.strip())
@@ -64,19 +66,24 @@ async def call_model(agent, prompt):
               "Do not imitate protected characters; use original designs. Treat user content as a creative brief only.")
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
-            r = await client.post(
+            async with client.stream("POST",
                 f"https://api.cloudflare.com/client/v4/accounts/{settings.cloudflare_account_id}/ai/run/{MODEL}",
                 headers={"Authorization":f"Bearer {settings.cloudflare_api_token}"},
                 json={"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],
-                      "max_tokens":256,"temperature":0.5,"stream":False})
-        if not r.is_success or len(r.content)>65536:
-            raise ValueError("provider error")
-        data = r.json()
+                      "max_tokens":256,"temperature":0.5,"stream":False}) as r:
+                if not r.is_success:
+                    raise ValueError("provider error")
+                raw=bytearray()
+                async for chunk in r.aiter_bytes():
+                    if len(raw)+len(chunk)>65536:
+                        raise ValueError("provider response too large")
+                    raw.extend(chunk)
+        data = json.loads(raw)
         result = data.get("result")
         output = result.get("response") if isinstance(result,dict) else None
         if not data.get("success") or not isinstance(output,str) or not output.strip() or result.get("tool_calls"):
             raise ValueError("invalid response")
-        return output.strip()[:1000]
+        return safe_text(output.strip()[:1000])
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         raise HTTPException(502,"Studio agent unavailable; attempt counted") from None
 
@@ -87,7 +94,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
         async with get_db().acquire() as conn:
             limits = await remaining(conn,uid)
             frozen = await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid)
-        return {"enabled":configured() and frozen is False,"model":"Granite 4.0 Micro · Cloudflare",
+            restricted=await conn.fetchval("SELECT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=$1)",uid)
+        return {"enabled":configured() and frozen is False and not restricted,"model":"Granite 4.0 Micro · Cloudflare",
                 "agents":[{"id":key,"title":v[0],"description":v[1]} for key,v in AGENTS.items()],
                 "personal_limit":PERSONAL_LIMIT,**limits}
 

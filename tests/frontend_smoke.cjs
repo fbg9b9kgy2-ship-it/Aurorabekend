@@ -113,7 +113,14 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
-  await page.locator('#studioAgents').click();
+  const beforeCopilot=postCalls.length;
+  await page.locator('#studioAgents').click();await page.locator('#copilotBrief').fill('x'.repeat(1000));await page.locator('#copilotBuild').click();await page.locator('[data-copilot-variant="0"]').click();assert(await page.locator('#copilotApply').isDisabled());await page.locator('#copilotBrief').fill('BOT кот');
+  await page.locator('#copilotKind').selectOption('pack');await page.locator('#copilotBuild').click();
+  assert.equal(await page.locator('[data-copilot-variant]').count(),3);
+  await page.locator('[data-copilot-variant="1"]').click();assert((await page.locator('#copilotResult').inputValue()).includes('удивлённое лицо'));
+  await page.locator('#copilotApply').click();assert((await page.locator('#prompt').inputValue()).includes('BOT кот'));
+  assert.equal(postCalls.length,beforeCopilot,'Local Copilot must never call provider');
+  await page.locator('#studioAgents').click();await page.locator('#copilotAI').click();
   await page.locator('#agentRole').waitFor();
   assert(await page.locator('#agentRun').isDisabled());
   assert(!postCalls.includes('/api/studio/agents/run'));
@@ -176,7 +183,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#promptDetails').click();await page.locator('#vScene').fill('чёткий контур');await page.locator('#vLight').selectOption('Неоновый');await page.locator('#vAvoid').fill('буквы');
   assert(await noOverflow(),'Prompt builder overflow');
   await page.locator('#vPromptUse').click();assert((await page.locator('#prompt').inputValue()).startsWith('Кот на Луне'));assert((await page.locator('#prompt').inputValue()).includes('чёткий контур'));assert((await page.locator('#prompt').inputValue()).includes('Неоновый'));assert.equal(postCalls.length,beforeBuilder);
-  await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),2);await page.locator('#closeModal').click();
+  await page.locator('#promptDetails').click();assert.equal(await page.locator('[data-vprompt-restore]').count(),3);await page.locator('#closeModal').click();
   await page.locator('#prompt').fill('Кот на Луне');
   const beforeEngine=postCalls.length;
   await page.locator('[data-engine="flux_klein"]').click();
@@ -232,7 +239,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(errors.length,0,errors.join('\n'));assert.equal(externalCalls.length,0,externalCalls.join(','));assert(!postCalls.some(x=>x.includes('/ads/')||x.includes('rewarded')));assert(!calls.some(x=>x.includes('create-invoice')));assert(!calls.some(x=>x.includes('/studio/edit')));
   console.log('PASS '+width+'×'+height+' — navigation, styles, generation fixture, gallery, drawing, editor layers, marketplace, community/admin links');await ctx.close();
  }
- const {ctx,page,errors}=await setup(browser,390,844,true);assert(await page.locator('#generate').isDisabled());assert(await page.locator('[data-ad-slot="studio"]').isVisible());await page.locator('[data-ad-open="studio"]').click();assert(await page.locator('#generate').isDisabled());await page.locator('#openCharacter').click();assert(await page.getByText('Создание коллекций доступно в Telegram.').isVisible());await page.locator('#closeModal').click();await page.locator('#openEditor').click();assert(await page.locator('#drawGallery').isDisabled());assert(await page.locator('#drawSave').isEnabled());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS guest — AI and gallery gated, local tools available');await ctx.close();
+ const {ctx,page,errors}=await setup(browser,390,844,true);assert(await page.locator('#generate').isDisabled());assert(await page.locator('[data-ad-slot="studio"]').isVisible());await page.locator('[data-ad-open="studio"]').click();assert(await page.locator('#generate').isDisabled());await page.locator('#studioAgents').click();await page.locator('#copilotBrief').fill('BOT локально');await page.locator('#copilotBuild').click();await page.locator('[data-copilot-variant="0"]').click();await page.locator('#copilotApply').click();assert((await page.locator('#prompt').inputValue()).includes('BOT локально'));assert(await page.locator('#generate').isDisabled());await page.locator('#openCharacter').click();assert(await page.getByText('Создание коллекций доступно в Telegram.').isVisible());await page.locator('#closeModal').click();await page.locator('#openEditor').click();assert(await page.locator('#drawGallery').isDisabled());assert(await page.locator('#drawSave').isEnabled());assert.equal(errors.length,0,errors.join('\n'));console.log('PASS guest — AI and gallery gated, local tools available');await ctx.close();
  // Task-oriented journey: create pack from selected work, append a second owned work, photo opens local tools.
  {
   const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);

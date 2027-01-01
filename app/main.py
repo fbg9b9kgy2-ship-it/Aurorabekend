@@ -31,6 +31,7 @@ from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker
 from app.exports import whatsapp_webp, video_webm, video_available
+from app.ai_engines import available_text, resolve_text, catalog as image_catalog
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
 
 log = logging.getLogger("aura")
@@ -90,7 +91,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.31.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.32.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -349,9 +350,10 @@ async def create_session(body: SessionRequest, request: Request):
 
 def features():
     configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
+    engines=available_text(configured)
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "character":configured and settings.image_edit_enabled,
-            "image_engines":["flux_schnell","flux_klein"] if configured and not settings.payments_enabled and settings.public_base_url.rstrip("/")==STAGING_BASE else (["flux_schnell"] if configured else []),
+            "image_engines":engines,"image_catalog":image_catalog(engines,configured and settings.image_edit_enabled),
             "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True,"webp_export":True,"video_export":video_available()}
 
@@ -584,8 +586,8 @@ async def generate(body:GenerateRequest, uid=Depends(get_user)):
         raise HTTPException(503,"Image generation is not enabled")
     if body.preset_code not in PRESETS or not body.prompt.strip():
         raise HTTPException(400,"Invalid preset or prompt")
-    engine = "flux_schnell" if body.engine=="auto" else body.engine
-    if engine not in features()["image_engines"]:
+    engine = resolve_text(body.engine,features()["image_engines"])
+    if engine is None:
         raise HTTPException(503,"Selected AI engine unavailable")
     provider = generate_klein if engine=="flux_klein" else generate_image
     return await run_image_job(uid, "/api/studio/generate", body.preset_code, body.prompt.strip(),
@@ -778,7 +780,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.31"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.32"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
