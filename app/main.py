@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from decimal import Decimal
 from uuid import UUID
 from pathlib import Path
@@ -52,6 +52,7 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("Do not enable payments until image generation is configured")
     db = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5, statement_cache_size=0)
     cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
+    monitor_task = None
     try:
         async with db.acquire() as conn:
             row = await conn.fetchrow("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")
@@ -78,12 +79,18 @@ async def lifespan(_: FastAPI):
         await seed_test_wallet(cache)
         log.warning("AURA_GENERATOR_CONFIG enabled=%s account_valid=%s token_present=%s daily_limit=%s total_limit=%s", settings.image_generation_enabled, bool(re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)), bool(settings.cloudflare_api_token.strip()), settings.image_daily_global_limit, settings.image_total_limit)
         await sync_staging_bot_menu()
+        if monitor_enabled():
+            monitor_task = asyncio.create_task(monitor_loop(db),name="antifraud-monitor")
         yield
     finally:
+        if monitor_task is not None:
+            monitor_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor_task
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.30.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.31.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -771,7 +778,7 @@ async def tg_call(method,payload,timeout=5):
         raise HTTPException(502,"Telegram API unavailable") from None
 
 STAGING_BASE = "https://aura-api-staging-f1206148.up.railway.app"
-STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.30"
+STAGING_MENU_URL = STAGING_BASE + "/preview?v=2.31"
 
 async def sync_staging_bot_menu():
     """Fix the default chat menu only for the explicitly identified staging bot.
@@ -1231,5 +1238,5 @@ install_studio_agents(app,get_user,lambda:db,lambda:cache,lock_user)
 from app.creative_orders import install as install_creative_orders
 install_creative_orders(app,get_user,lambda:db,lambda:cache,lock_user)
 
-from app.antifraud import install as install_antifraud
+from app.antifraud import install as install_antifraud, monitor_enabled, monitor_loop
 install_antifraud(app,get_user,lambda:db,lambda:cache,lock_user)

@@ -1,10 +1,15 @@
 """Staging-only, explainable anti-abuse signals. No identity attribution or automatic bans."""
+import asyncio
+import logging
 from typing import Literal
 from uuid import UUID
 
+import asyncpg
 from fastapi import Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.admin import is_admin, restriction
+from app.config import settings
 from app.creative_orders import safe_text
 from app.security import enforce_sliding_window
 from app.test_wallet import sandbox_open
@@ -12,6 +17,10 @@ from app.test_wallet import sandbox_open
 NEW_ACCOUNT_DAILY_LIMIT = 20
 SCAN_LIMIT = 100
 CASE_CAP = 3000
+MONITOR_INTERVAL = 15 * 60
+MONITOR_POLL = 60
+RUN_LOG_CAP = 250
+log = logging.getLogger("aura.antifraud")
 
 async def guard_new_reaction(conn,cache,uid):
     if sandbox_open() and await conn.fetchval(
@@ -25,13 +34,13 @@ async def guard_new_reaction(conn,cache,uid):
 # Same-referrer clusters are correlation, NOT proof of common ownership.
 SIGNALS_SQL = """
 WITH recent_likes AS (
-    SELECT l.submission_id target,u.referrer_id,
+    SELECT l.submission_id target,u.referrer_id,l.user_id actor,s.owner_id author,
            u.created_at>l.created_at-interval '24 hours' fresh
     FROM market_likes l JOIN users u ON u.telegram_id=l.user_id
     JOIN creator_submissions s ON s.submission_id=l.submission_id
     WHERE l.created_at>now()-interval '24 hours' AND s.owner_id<>l.user_id
 ), recent_votes AS (
-    SELECT v.entry_id target,u.referrer_id,
+    SELECT v.entry_id target,u.referrer_id,v.voter_id actor,e.owner_id author,v.week_start,
            u.created_at>v.created_at-interval '24 hours' fresh
     FROM contest_votes v JOIN users u ON u.telegram_id=v.voter_id
     JOIN contest_entries e ON e.entry_id=v.entry_id
@@ -42,6 +51,16 @@ WITH recent_likes AS (
 ), vote_clusters AS (
     SELECT target,count(*) n FROM recent_votes WHERE referrer_id IS NOT NULL
     GROUP BY target,referrer_id HAVING count(*)>=3
+), like_edges AS (
+    SELECT actor,author FROM recent_likes GROUP BY actor,author HAVING count(*)>=2
+), reciprocal_likes AS (
+    SELECT a.actor,count(*)+1 n FROM like_edges a JOIN like_edges b
+      ON a.actor=b.author AND a.author=b.actor GROUP BY a.actor HAVING count(*)>=2
+), vote_cycles AS (
+    SELECT DISTINCT a.actor FROM recent_votes a
+    JOIN recent_votes b ON b.actor=a.author AND b.week_start=a.week_start
+    JOIN recent_votes c ON c.actor=b.author AND c.author=a.actor AND c.week_start=a.week_start
+    WHERE a.actor<b.actor AND a.actor<c.actor AND b.actor<>c.actor
 ), signals AS (
     SELECT 'like_referral_cluster' kind,target,max(n) n FROM like_clusters GROUP BY target
     UNION ALL SELECT 'vote_referral_cluster',target,max(n) FROM vote_clusters GROUP BY target
@@ -50,6 +69,8 @@ WITH recent_likes AS (
     UNION ALL SELECT 'referral_burst',r.creator_key,count(*) FROM users u
         JOIN users r ON r.telegram_id=u.referrer_id WHERE u.created_at>now()-interval '24 hours'
         GROUP BY r.creator_key HAVING count(*)>=5
+    UNION ALL SELECT 'reciprocal_like_cluster',u.creator_key,r.n FROM reciprocal_likes r JOIN users u ON u.telegram_id=r.actor
+    UNION ALL SELECT 'vote_cycle',u.creator_key,3 FROM vote_cycles v JOIN users u ON u.telegram_id=v.actor
     UNION ALL SELECT 'follow_new_accounts',a.creator_key,count(*) FROM creator_follows f
         JOIN users u ON u.telegram_id=f.user_id JOIN users a ON a.telegram_id=f.author_id
         WHERE f.created_at>now()-interval '24 hours' AND u.created_at>f.created_at-interval '24 hours'
@@ -57,6 +78,85 @@ WITH recent_likes AS (
 )
 SELECT kind,target,n FROM signals ORDER BY n DESC,kind,target LIMIT $1
 """
+
+def monitor_enabled():
+    # Require both the immutable staging ID and the Railway staging name.
+    return sandbox_open() and settings.railway_environment_name == "staging"
+
+async def scan_once(conn, automatic=False):
+    """Caller owns a transaction. One shared lock prevents concurrent scans."""
+    if not sandbox_open() or (automatic and not monitor_enabled()):
+        return None
+    if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(61435,1)"):
+        return {"status":"busy","automatic_sanctions":False}
+    if automatic and await conn.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM antifraud_scan_log WHERE source='automatic' AND ran_at>now()-($1*interval '1 second'))",
+        MONITOR_INTERVAL
+    ):
+        return None
+    status="success"
+    created=detected=0
+    limited=False
+    try:
+        # Savepoint: a bounded query failure is rolled back independently so
+        # the journal can record the failed run without leaking error details.
+        async with conn.transaction():
+            await conn.execute("SET LOCAL statement_timeout='4s'")
+            day=await conn.fetchval("SELECT (now() AT TIME ZONE 'UTC')::date")
+            existing=await conn.fetchval("SELECT count(*) FROM antifraud_cases")
+            today=await conn.fetchval("SELECT count(*) FROM antifraud_cases WHERE scan_day=$1",day)
+            rows=await conn.fetch(SIGNALS_SQL,SCAN_LIMIT+1)
+            detected=len(rows[:SCAN_LIMIT])
+            remaining=max(0,min(SCAN_LIMIT-today,CASE_CAP-existing))
+            for row in rows[:SCAN_LIMIT]:
+                if created>=remaining:
+                    break
+                if await conn.fetchval("""INSERT INTO antifraud_cases(kind,target_key,scan_day,evidence_count)
+                    VALUES($1,$2,$3,$4) ON CONFLICT(kind,target_key,scan_day) DO NOTHING RETURNING 1""",
+                    row["kind"],row["target"],day,row["n"]):
+                    created+=1
+            limited=len(rows)>SCAN_LIMIT or today+created>=SCAN_LIMIT or existing+created>=CASE_CAP
+    except asyncpg.PostgresError as exc:
+        status="failed"
+        created=detected=0
+        limited=False
+        log.warning("antifraud scan failed: %s",type(exc).__name__)
+    await conn.execute("""INSERT INTO antifraud_scan_log(source,status,created_count,detected_count,limited)
+        VALUES($1,$2,$3,$4,$5)""","automatic" if automatic else "manual",status,created,detected,limited)
+    # Only the module's own journal is pruned. Review decisions remain intact.
+    await conn.execute("""DELETE FROM antifraud_scan_log WHERE run_id IN
+        (SELECT run_id FROM antifraud_scan_log ORDER BY run_id DESC OFFSET $1)""",RUN_LOG_CAP)
+    return {"status":status,"created":created,"detected":detected,"limited":limited,"automatic_sanctions":False}
+
+async def monitor_loop(pool):
+    """Run inside the existing API process: no extra service or external calls."""
+    while True:
+        if monitor_enabled():
+            try:
+                async with asyncio.timeout(12):
+                    async with pool.acquire() as conn,conn.transaction():
+                        result=await scan_once(conn,automatic=True)
+                    if result and result["status"]!="busy":
+                        log.info("antifraud automatic scan status=%s created=%s",result["status"],result["created"])
+            except Exception as exc:
+                # If the DB is unavailable no journal write is possible. The
+                # owner panel will mark the last successful scan as stale.
+                log.warning("antifraud monitor unavailable: %s",type(exc).__name__)
+        await asyncio.sleep(MONITOR_POLL)
+
+async def monitor_status(conn):
+    rows=await conn.fetch("""SELECT source,status,created_count,detected_count,limited,ran_at
+        FROM antifraud_scan_log ORDER BY run_id DESC LIMIT 10""")
+    last_auto=await conn.fetchrow("SELECT status,ran_at FROM antifraud_scan_log WHERE source='automatic' ORDER BY run_id DESC LIMIT 1")
+    last_success=await conn.fetchval("SELECT max(ran_at) FROM antifraud_scan_log WHERE status='success' AND source='automatic'")
+    now=await conn.fetchval("SELECT now()")
+    enabled=monitor_enabled()
+    health="disabled" if not enabled else (
+        "waiting" if not last_auto else "failed" if last_auto["status"]=="failed" else
+        "stale" if last_success is None or (now-last_success).total_seconds()>MONITOR_INTERVAL*2 else "healthy"
+    )
+    return {"enabled":enabled,"health":health,"interval_minutes":MONITOR_INTERVAL//60,
+            "last_success":last_success,"runs":[dict(r) for r in rows]}
 
 class ReviewIn(BaseModel):
     decision: Literal["reviewed","dismissed"]
@@ -77,23 +177,12 @@ def install(app,get_user,get_db,get_cache,lock_user):
         async with get_db().acquire() as conn,conn.transaction():
             await lock_user(conn,uid)
             await gate(conn,uid)
-            await conn.execute("SELECT pg_advisory_xact_lock(61435,1)")
-            await conn.execute("SET LOCAL statement_timeout='4s'")
-            day=await conn.fetchval("SELECT (now() AT TIME ZONE 'UTC')::date")
-            existing=await conn.fetchval("SELECT count(*) FROM antifraud_cases")
-            today=await conn.fetchval("SELECT count(*) FROM antifraud_cases WHERE scan_day=$1",day)
-            rows=await conn.fetch(SIGNALS_SQL,SCAN_LIMIT+1)
-            created=0
-            for row in rows[:SCAN_LIMIT]:
-                if today+created>=SCAN_LIMIT or existing+created>=CASE_CAP:
-                    break
-                if await conn.fetchval("""INSERT INTO antifraud_cases(kind,target_key,scan_day,evidence_count)
-                    VALUES($1,$2,$3,$4) ON CONFLICT(kind,target_key,scan_day) DO NOTHING RETURNING 1""",
-                    row["kind"],row["target"],day,row["n"]):
-                    created+=1
-            return {"created":created,"detected":len(rows[:SCAN_LIMIT]),
-                    "limited":len(rows)>SCAN_LIMIT or today+created>=SCAN_LIMIT or existing+created>=CASE_CAP,
-                    "automatic_sanctions":False}
+            result=await scan_once(conn)
+        if not result or result["status"]=="failed":
+            return JSONResponse({"detail":"AntiFraud scan failed; retry later"},status_code=503)
+        if result["status"]=="busy":
+            raise HTTPException(409,"AntiFraud scan already running")
+        return result
 
     @app.get("/api/admin/antifraud")
     async def queue(status:Literal["pending","reviewed","dismissed"]="pending",offset:int=0,uid=Depends(get_user)):
@@ -106,8 +195,9 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 decision_reason,created_at,reviewed_at FROM antifraud_cases
                 WHERE status=$1 ORDER BY created_at DESC,case_id DESC LIMIT 26 OFFSET $2""",status,offset)
             finance=await conn.fetchval("SELECT count(*) FROM market_sale_reviews WHERE status='pending'")
+            monitor=await monitor_status(conn)
         return {"items":[dict(r) for r in rows[:25]],"has_more":len(rows)>25,
-                "financial_reviews_pending":finance,"automatic_sanctions":False}
+                "financial_reviews_pending":finance,"automatic_sanctions":False,"monitor":monitor}
 
     @app.post("/api/admin/antifraud/{case_id}/review")
     async def review(case_id:UUID,body:ReviewIn,uid=Depends(get_user)):

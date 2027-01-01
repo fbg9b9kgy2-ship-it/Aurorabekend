@@ -476,3 +476,19 @@ CREATE INDEX IF NOT EXISTS idx_antifraud_likes_time ON market_likes(created_at);
 CREATE INDEX IF NOT EXISTS idx_antifraud_votes_time ON contest_votes(created_at);
 CREATE INDEX IF NOT EXISTS idx_antifraud_follows_time ON creator_follows(created_at);
 CREATE INDEX IF NOT EXISTS idx_antifraud_users_time ON users(created_at);
+
+-- v2.31: reciprocal activity detection and bounded scan journal.
+ALTER TABLE antifraud_cases DROP CONSTRAINT IF EXISTS antifraud_cases_kind_check;
+ALTER TABLE antifraud_cases ADD CONSTRAINT antifraud_cases_kind_check CHECK(kind IN
+    ('like_referral_cluster','vote_referral_cluster','like_new_accounts','vote_new_accounts',
+     'referral_burst','follow_new_accounts','reciprocal_like_cluster','vote_cycle'));
+CREATE TABLE IF NOT EXISTS antifraud_scan_log (
+    run_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source text NOT NULL CHECK(source IN ('automatic','manual')),
+    status text NOT NULL CHECK(status IN ('success','failed')),
+    created_count integer NOT NULL CHECK(created_count BETWEEN 0 AND 100),
+    detected_count integer NOT NULL CHECK(detected_count BETWEEN 0 AND 100),
+    limited boolean NOT NULL DEFAULT false,
+    ran_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_antifraud_scan_time ON antifraud_scan_log(ran_at);
