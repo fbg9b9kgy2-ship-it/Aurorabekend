@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_frozen boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(),
   CHECK(referrer_id IS NULL OR referrer_id <> telegram_id)
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS language_pref text CHECK(language_pref IN ('ru','uk','en'));
 -- Acquisition attribution: nullable for accounts registered before this rollout.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_source text
  CHECK (acquisition_source IN ('direct','referral','beta','community','creator','social','telegram_ads'));

@@ -6,10 +6,10 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru"){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let invited=false,accepted=false,applied=false,full=false,creatorSubmissions=[];
+ let invited=false,accepted=false,applied=false,full=false,language=initialLanguage,creatorSubmissions=[];
  const checklistItems=[{id:'access',group:'1. Вход и интерфейс',title:'Вход и приглашение',instruction:'Откройте бота.'},{id:'tabs',group:'1. Вход и интерфейс',title:'Навигация',instruction:'Откройте вкладки.'},{id:'ai_text',group:'2. Студия',title:'AI по тексту',instruction:'При наличии квоты.'}];
  const checklistStates={};
  const checklistSnapshot=()=>{const items=checklistItems.map(x=>({...x,result:checklistStates[x.id]||'todo'}));const counts=Object.fromEntries(['todo','passed','issue','blocked'].map(k=>[k,items.filter(x=>x.result===k).length]));return {version:'beta-checklist-v1',items,counts,total:items.length,checked:counts.passed+counts.issue,self_reported:true};};
@@ -27,7 +27,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,applied,recruitment_full:full,available:true,version:'beta-2027-01-01-v1'};
+  else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,applied,recruitment_full:full,language,available:true,version:'beta-2027-01-01-v1'};
+  else if(url.pathname==='/api/preferences/language'){const d=route.request().postDataJSON();assert(['ru','uk','en'].includes(d.language));language=d.language;result={language};}
   else if(url.pathname==='/api/beta/checklist'||url.pathname==='/api/admin/beta/checklist/34567'){if(route.request().method()==='POST'){assert.equal(url.pathname,'/api/beta/checklist');const d=route.request().postDataJSON();assert.equal(d.version,'beta-checklist-v1');assert(checklistItems.some(x=>x.id===d.task_id));checklistStates[d.task_id]=d.result;}result=checklistSnapshot();}
   else if(url.pathname==='/api/beta/policy')result={version:'beta-2027-01-01-v1',terms:['Участие бесплатно.'],privacy:['Тестовая политика приватности.'],refunds:['Тестовые операции без денег.']};
   else if(url.pathname==='/api/beta/apply'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',platform:'android',adult:true,privacy_acknowledged:true});applied=true;full=true;result={applied:true,created:true};}
@@ -406,6 +407,27 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    await page.locator('#betaTerms').check();await page.locator('#betaPrivacy').check();assert(await page.locator('#betaAccept').isDisabled());await page.locator('#betaAdult').check();
    await page.locator('#betaAccept').click();await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
    assert(postCalls.includes('/api/beta/accept'));assert(await page.locator('.nav').isVisible());assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS closed beta waiting room and policy acknowledgement');
+ }
+ {
+   const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,320,568,false,false,1,true,'uk');
+   await page.getByText('Доступ за запрошенням',{exact:true}).waitFor();
+   assert.equal(await page.locator('html').getAttribute('lang'),'uk');
+   await page.locator('#languageChoice').selectOption('en');
+   await page.getByText('Invitation only',{exact:true}).waitFor();
+   assert.equal(await page.locator('html').getAttribute('lang'),'en');
+   assert(postCalls.includes('/api/preferences/language'));
+   await page.locator('#betaCheck').click();await page.getByText('Invitation only',{exact:true}).waitFor();
+   await page.reload();await page.getByText('Invitation only',{exact:true}).waitFor();
+   assert(await page.getByText(/Interface translation is incomplete/).isVisible());assert(await page.locator('.nav').isHidden());
+   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();
+ }
+ {
+   const {ctx,page,errors,noOverflow}=await setup(browser,390,844,false,false,1,false,'en');
+   await page.getByRole('heading',{name:'Studio',exact:true}).waitFor();
+   await page.locator('[data-tab="profile"]').click();await page.locator('#languageChoice').selectOption('uk');
+   await page.getByRole('heading',{name:'Профіль',exact:true}).waitFor();
+   await page.locator('[data-tab="studio"]').click();await page.getByRole('heading',{name:'Студія',exact:true}).waitFor();
+   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS language selection, persistence and mobile navigation');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

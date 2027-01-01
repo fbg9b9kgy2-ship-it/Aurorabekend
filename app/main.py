@@ -95,7 +95,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.40.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.41.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -283,6 +283,22 @@ async def get_user(request:Request,authorization: str = Header(default="")):
             raise HTTPException(403,"Account frozen")
     return int(uid)
 
+def normalize_language(value):
+    if not isinstance(value, str) or len(value)>35:
+        return "ru"
+    language=value.lower().replace("_","-").split("-",1)[0]
+    return language if language in {"ru","uk","en"} else "ru"
+
+class LanguagePreference(BaseModel):
+    language: Literal["ru","uk","en"]
+
+@app.post("/api/preferences/language")
+async def set_language(body:LanguagePreference,uid=Depends(get_user)):
+    await enforce_sliding_window(cache,uid,10,60,"language-preference")
+    async with db.acquire() as conn:
+        await conn.execute("UPDATE users SET language_pref=$1 WHERE telegram_id=$2",body.language,uid)
+    return {"language":body.language}
+
 class SessionRequest(BaseModel):
     init_data: str = Field(min_length=1,max_length=16384)
 
@@ -341,9 +357,10 @@ async def create_session(body: SessionRequest, request: Request):
                           or campaign_source(auth.get("start_param"))
                           or ("referral" if ref else "direct"))
                 await lock_user(conn,uid)
-                await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id,acquisition_source)
-                    VALUES($1,$2,$3,$4) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
-                    uid, str(tg.get("username") or "")[:64], ref, source)
+                await conn.execute("""INSERT INTO users(telegram_id,username,referrer_id,acquisition_source,language_pref)
+                    VALUES($1,$2,$3,$4,$5) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username,
+                    language_pref=COALESCE(users.language_pref,excluded.language_pref)""",
+                    uid, str(tg.get("username") or "")[:64], ref, source,normalize_language(tg.get("language_code")))
                 await record_growth(conn,uid,"open")
                 user = await profile(conn, uid) if (await beta_status(conn,cache,uid))["eligible"] else None
         token = secrets.token_urlsafe(32)

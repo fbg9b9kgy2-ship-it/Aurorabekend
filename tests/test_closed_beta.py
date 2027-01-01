@@ -11,6 +11,10 @@ from app.test_wallet import STAGING_ID,BETA_ACTIVE,BETA_ALL
 from tests.test_security import signed_init,TOKEN
 
 def test_checklist_catalog():
+    assert main.normalize_language("uk-UA")=="uk"
+    assert main.normalize_language("EN_us")=="en"
+    assert main.normalize_language("pl")=="ru"
+    assert main.normalize_language({"language":"en"})=="ru"
     assert beta_access.VOLUNTEER_TARGET==10
     assert len(CHECKLIST)==len(CHECKLIST_IDS)==23
     assert len({x[1] for x in CHECKLIST})==7
@@ -23,11 +27,21 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch,caplog):
                 "test_wallet_user_id":0,"beta_ai_tester_id":0}.items():
         monkeypatch.setattr(main.settings,k,v)
     with TestClient(main.app) as c:
-        def auth(uid):
-            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra={"user":json.dumps({"id":uid,"username":"BOT_beta_"+str(uid)})})})
+        def auth(uid,language="ru",query_id="first"):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra={"query_id":query_id,"user":json.dumps({"id":uid,"username":"BOT_beta_"+str(uid),"language_code":language})})})
             assert r.status_code==200,r.text
             return {"Authorization":"Bearer "+r.json()["access_token"]}
-        admin,a,b=map(auth,(997801,997802,997803))
+        admin,a,b=auth(997801),auth(997802,"uk-UA"),auth(997803,"en-US")
+        assert c.get("/api/beta/status",headers=a).json()["language"]=="uk"
+        assert c.get("/api/beta/status",headers=b).json()["language"]=="en"
+        assert c.post("/api/preferences/language",json={"language":"en"}).status_code==401
+        assert c.post("/api/preferences/language",headers=a,json={"language":"de"}).status_code==422
+        assert c.post("/api/preferences/language",headers=a,json={"language":"en"}).json()=={"language":"en"}
+        assert c.get("/api/beta/status",headers=a).json()["language"]=="en"
+        assert c.get("/api/beta/status",headers=admin).json()["language"]=="ru"
+        a=auth(997802,"ru","second")
+        assert c.get("/api/beta/status",headers=a).json()["language"]=="en"
+        assert c.get("/api/me",headers=a).status_code==403
         path="/api/admin/testers/997802"
         assert c.get("/api/beta/policy").json()["version"]==POLICY_VERSION
         assert c.get("/api/beta/status").status_code==401

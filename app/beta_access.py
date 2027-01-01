@@ -56,7 +56,7 @@ async def status(conn, cache, uid):
     return {"required":active,"invited":invited,"accepted":accepted,"eligible":eligible,
             "expires_at":expiry,"version":POLICY_VERSION,"available":not active or sandbox_open(),"admin":admin}
 
-EXEMPT = {("GET","/api/beta/status"),("POST","/api/beta/accept"),("POST","/api/beta/apply"),("GET","/api/support/history"),
+EXEMPT = {("GET","/api/beta/status"),("POST","/api/beta/accept"),("POST","/api/beta/apply"),("POST","/api/preferences/language"),("GET","/api/support/history"),
           ("POST","/api/support/ask"),("POST","/api/beta/refund-request")}
 async def enforce(conn,cache,uid,method,path):
     if not required() or (method,path) in EXEMPT:
@@ -181,6 +181,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
             result=await status(conn,get_cache(),uid)
             result["applied"]=bool(await conn.fetchval("SELECT 1 FROM beta_volunteer_applications WHERE user_id=$1",uid)) if required() else False
             result["recruitment_full"]=bool(await conn.fetchval("SELECT count(*) FROM beta_volunteer_applications")>=VOLUNTEER_TARGET) if required() else False
+            result["language"]=await conn.fetchval("SELECT language_pref FROM users WHERE telegram_id=$1",uid)
             return result
 
     @app.post("/api/beta/apply")
