@@ -35,9 +35,21 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         assert c.post("/api/studio/generate",headers=a,json={"prompt":"BOT test"}).status_code==403
         data={"version":POLICY_VERSION,"terms":True,"privacy_acknowledged":True,"adult":True}
         assert c.post("/api/beta/accept",headers=a,json=data).status_code==403
+        volunteer={"version":POLICY_VERSION,"platform":"ios","adult":True,"privacy_acknowledged":True}
+        assert c.post("/api/beta/apply",json=volunteer).status_code==401
+        assert c.post("/api/beta/apply",headers=a,json=volunteer|{"adult":False}).status_code==422
+        assert c.post("/api/beta/apply",headers=a,json=volunteer).json()=={"applied":True,"created":True}
+        assert c.post("/api/beta/apply",headers=a,json=volunteer).json()=={"applied":True,"created":False}
+        assert c.get("/api/beta/status",headers=a).json()["applied"] is True
+        assert c.get("/api/beta/status",headers=a).json()["eligible"] is False
+        assert c.get("/api/admin/beta/applications",headers=a).status_code==403
+        queue=c.get("/api/admin/beta/applications",headers=admin).json()["items"]
+        assert len([x for x in queue if x["telegram_id"]==997802])==1
+        assert next(x for x in queue if x["telegram_id"]==997802)["platform"]=="ios"
         assert c.post(path,headers=b,json={"action":"grant"}).status_code==403
         assert c.post(path,headers=admin,json={"action":"grant"}).status_code==200
         assert c.get("/api/beta/status",headers=a).json()["invited"] is True
+        assert c.post("/api/beta/apply",headers=a,json=volunteer).status_code==409
         assert c.get("/api/me",headers=a).status_code==403
         assert c.get("/api/beta/checklist",headers=a).status_code==403
         for bad in ({"version":"old"},{"adult":False},{"terms":False},{"privacy_acknowledged":False},{"adult":"true"}):
@@ -95,6 +107,7 @@ def test_closed_beta_permissions_policy_and_refund(monkeypatch):
         monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","not-staging")
         assert c.get("/api/me",headers=b).status_code==200
         assert c.get(checklist,headers=a).status_code==404
+        assert c.post("/api/beta/apply",headers=b,json=volunteer).status_code==404
         monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
         async def clean():
             await main.cache.zrem(BETA_ACTIVE,"997802")

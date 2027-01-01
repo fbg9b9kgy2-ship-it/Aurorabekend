@@ -3,6 +3,7 @@
 The access check applies to server routes, not just UI. No payment or refund is sent.
 """
 import json
+import logging
 import os
 from typing import Literal
 from uuid import UUID
@@ -54,7 +55,7 @@ async def status(conn, cache, uid):
     return {"required":active,"invited":invited,"accepted":accepted,"eligible":eligible,
             "expires_at":expiry,"version":POLICY_VERSION,"available":not active or sandbox_open(),"admin":admin}
 
-EXEMPT = {("GET","/api/beta/status"),("POST","/api/beta/accept"),("GET","/api/support/history"),
+EXEMPT = {("GET","/api/beta/status"),("POST","/api/beta/accept"),("POST","/api/beta/apply"),("GET","/api/support/history"),
           ("POST","/api/support/ask"),("POST","/api/beta/refund-request")}
 async def enforce(conn,cache,uid,method,path):
     if not required() or (method,path) in EXEMPT:
@@ -72,6 +73,12 @@ class Acceptance(BaseModel):
     terms: StrictBool
     privacy_acknowledged: StrictBool
     adult: StrictBool
+
+class VolunteerApplication(BaseModel):
+    version: str = Field(max_length=64)
+    platform: Literal["ios","android","other"]
+    adult: StrictBool
+    privacy_acknowledged: StrictBool
 
 class RefundRequest(BaseModel):
     kind: Literal["test","stars"]
@@ -170,7 +177,50 @@ def install(app,get_user,get_db,get_cache,lock_user):
     @app.get("/api/beta/status")
     async def beta_status(uid=Depends(get_user)):
         async with get_db().acquire() as conn:
-            return await status(conn,get_cache(),uid)
+            result=await status(conn,get_cache(),uid)
+            result["applied"]=bool(await conn.fetchval("SELECT 1 FROM beta_volunteer_applications WHERE user_id=$1",uid)) if required() else False
+            return result
+
+    @app.post("/api/beta/apply")
+    async def apply_volunteer(body:VolunteerApplication,uid=Depends(get_user)):
+        if not required() or not sandbox_open():
+            raise HTTPException(404,"Beta testing is unavailable")
+        if body.version!=POLICY_VERSION or not (body.adult and body.privacy_acknowledged):
+            raise HTTPException(422,"Confirm current beta policy")
+        await enforce_sliding_window(get_cache(),uid,5,60,"beta-apply")
+        async with get_db().acquire() as conn,conn.transaction():
+            await lock_user(conn,uid)
+            if await restriction(conn,uid) or await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+                raise HTTPException(403,"Account restricted")
+            if (await status(conn,get_cache(),uid))["invited"]:
+                raise HTTPException(409,"Beta access already assigned")
+            if await conn.fetchval("SELECT 1 FROM beta_volunteer_applications WHERE user_id=$1",uid):
+                return {"applied":True,"created":False}
+            await enforce_sliding_window(get_cache(),0,10,3600,"beta-apply-global")
+            await conn.execute("SELECT pg_advisory_xact_lock(61428,2)")
+            if await conn.fetchval("SELECT count(*) FROM beta_volunteer_applications")>=50:
+                raise HTTPException(429,"Beta application capacity reached")
+            created=await conn.fetchval("""INSERT INTO beta_volunteer_applications(user_id,platform,policy_version)
+                VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1""",uid,body.platform,body.version)
+        if created:
+            logging.getLogger("aura").warning("AURA_BETA_VOLUNTEER_APPLICATION platform=%s",body.platform)
+        return {"applied":True,"created":bool(created)}
+
+    @app.get("/api/admin/beta/applications")
+    async def volunteer_queue(uid=Depends(get_user)):
+        if not is_admin(uid):
+            raise HTTPException(403,"Administrator access required")
+        async with get_db().acquire() as conn:
+            await checklist_gate(conn,uid)
+            rows=await conn.fetch("""SELECT a.user_id AS telegram_id,u.username,a.platform,a.created_at
+                FROM beta_volunteer_applications a JOIN users u ON u.telegram_id=a.user_id
+                ORDER BY a.created_at DESC LIMIT 50""")
+        items=[]
+        for row in rows:
+            item=dict(row)
+            item["active"]=bool(await access_expiry(get_cache(),row["telegram_id"]))
+            items.append(item)
+        return {"items":items,"limit":50}
 
     @app.post("/api/beta/accept")
     async def accept(body:Acceptance,uid=Depends(get_user)):

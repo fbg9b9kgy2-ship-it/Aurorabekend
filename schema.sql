@@ -528,3 +528,12 @@ CREATE TABLE IF NOT EXISTS beta_checklist_results (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(user_id,version,task_id)
 );
+
+
+-- v2.39: explicit, deduplicated closed beta volunteer opt-in.
+CREATE TABLE IF NOT EXISTS beta_volunteer_applications (
+  user_id bigint PRIMARY KEY REFERENCES users(telegram_id),
+  platform text NOT NULL CHECK(platform IN ('ios','android','other')),
+  policy_version text NOT NULL CHECK(char_length(policy_version) BETWEEN 1 AND 64),
+  created_at timestamptz NOT NULL DEFAULT now()
+);

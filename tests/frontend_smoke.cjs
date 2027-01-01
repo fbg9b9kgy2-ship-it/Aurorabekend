@@ -9,7 +9,7 @@ const testUrl='https://aura-ui.test/';
 async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- let invited=false,accepted=false,creatorSubmissions=[];
+ let invited=false,accepted=false,applied=false,creatorSubmissions=[];
  const checklistItems=[{id:'access',group:'1. Вход и интерфейс',title:'Вход и приглашение',instruction:'Откройте бота.'},{id:'tabs',group:'1. Вход и интерфейс',title:'Навигация',instruction:'Откройте вкладки.'},{id:'ai_text',group:'2. Студия',title:'AI по тексту',instruction:'При наличии квоты.'}];
  const checklistStates={};
  const checklistSnapshot=()=>{const items=checklistItems.map(x=>({...x,result:checklistStates[x.id]||'todo'}));const counts=Object.fromEntries(['todo','passed','issue','blocked'].map(k=>[k,items.filter(x=>x.result===k).length]));return {version:'beta-checklist-v1',items,counts,total:items.length,checked:counts.passed+counts.issue,self_reported:true};};
@@ -27,9 +27,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
-  else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,available:true,version:'beta-2027-01-01-v1'};
+  else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,applied,available:true,version:'beta-2027-01-01-v1'};
   else if(url.pathname==='/api/beta/checklist'||url.pathname==='/api/admin/beta/checklist/34567'){if(route.request().method()==='POST'){assert.equal(url.pathname,'/api/beta/checklist');const d=route.request().postDataJSON();assert.equal(d.version,'beta-checklist-v1');assert(checklistItems.some(x=>x.id===d.task_id));checklistStates[d.task_id]=d.result;}result=checklistSnapshot();}
   else if(url.pathname==='/api/beta/policy')result={version:'beta-2027-01-01-v1',terms:['Участие бесплатно.'],privacy:['Тестовая политика приватности.'],refunds:['Тестовые операции без денег.']};
+  else if(url.pathname==='/api/beta/apply'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',platform:'android',adult:true,privacy_acknowledged:true});applied=true;result={applied:true,created:true};}
+  else if(url.pathname==='/api/admin/beta/applications')result={items:[{telegram_id:34567,username:'BOT_volunteer',platform:'android',active:false,created_at:'2027-01-01T12:00:00Z'}]};
   else if(url.pathname==='/api/beta/accept'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',terms:true,privacy_acknowledged:true,adult:true});accepted=true;result={eligible:true};}
   else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true,antifraud:true}};
   else if(url.pathname==='/api/assets')result={assets};
@@ -330,7 +332,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await panel.locator('[data-beta-task]').count(),1);
   assert(await noOverflow());
   await page.locator('#closeModal').click();
-  await page.locator('#adminOpen').click();await page.locator('#adminUsers').click();await page.locator('[data-beta="34567"]').click();await page.locator('#betaTesterProgress').click();
+  await page.locator('#adminOpen').click();await page.locator('#adminVolunteerQueue').click();await page.getByText('@BOT_volunteer',{exact:true}).waitFor();await page.locator('[data-volunteer="34567"]').click();await page.locator('#betaTesterProgress').click();
   await panel.getByText('Проверено 2 из 3',{exact:true}).waitFor();
   assert.equal(await panel.locator('select').count(),0);assert(await noOverflow());
   assert.equal(errors.length,0,errors.join('\n'));console.log('PASS beta checklist: persistence, filters, issues, blocked, read-only owner');await ctx.close();
@@ -395,7 +397,10 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    await page.getByText('Доступ по приглашению',{exact:true}).waitFor();
    assert(!calls.includes('/api/me'));assert(await page.locator('.nav').isHidden());
    await page.locator('#betaPolicyOpen').click();await page.getByText('Условия участия',{exact:true}).waitFor();assert.equal(await page.locator('#betaAccept').count(),0);
-   await page.locator('#closeModal').click();invite();await page.locator('#betaCheck').click();
+   await page.locator('#closeModal').click();await page.locator('#betaVolunteerApply').click();assert(await page.locator('#volunteerSubmit').isDisabled());
+   await page.locator('#volunteerPlatform').selectOption('android');await page.locator('#volunteerAdult').check();await page.locator('#volunteerPrivacy').check();await page.locator('#volunteerSubmit').click();
+   await page.getByText('Заявка принята. Ожидайте приглашения.',{exact:true}).waitFor();assert(await page.locator('.nav').isHidden());assert(postCalls.includes('/api/beta/apply'));
+   await page.locator('#betaCheck').click();await page.getByText('Заявка принята. Ожидайте приглашения.',{exact:true}).waitFor();invite();await page.locator('#betaCheck').click();
    await page.getByText('Подтвердите участие',{exact:true}).waitFor();await page.locator('#betaPolicyOpen').click();
    await page.locator('#betaAccept').waitFor();assert(await page.locator('#betaAccept').isDisabled());
    await page.locator('#betaTerms').check();await page.locator('#betaPrivacy').check();assert(await page.locator('#betaAccept').isDisabled());await page.locator('#betaAdult').check();
