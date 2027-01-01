@@ -502,3 +502,19 @@ ALTER TABLE payment_exceptions ADD COLUMN IF NOT EXISTS invoice_payload text;
 ALTER TABLE payment_exceptions ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'XTR';
 CREATE INDEX IF NOT EXISTS idx_orders_checkout_age ON orders (coalesce(checkout_at,created_at),order_id) WHERE status='checkout';
 CREATE INDEX IF NOT EXISTS idx_orders_pending_age ON orders(created_at,order_id) WHERE status='pending';
+
+-- v2.36: versioned beta acknowledgement and idempotent support requests.
+CREATE TABLE IF NOT EXISTS beta_policy_acceptances (
+  user_id bigint NOT NULL REFERENCES users(telegram_id),
+  version text NOT NULL CHECK(char_length(version) BETWEEN 1 AND 64),
+  accepted_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(user_id,version)
+);
+CREATE TABLE IF NOT EXISTS beta_refund_requests (
+  user_id bigint NOT NULL REFERENCES users(telegram_id),
+  kind text NOT NULL CHECK(kind IN ('test','stars')),
+  reference_id uuid NOT NULL,
+  ticket_id uuid NOT NULL UNIQUE REFERENCES support_tickets(ticket_id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(user_id,kind,reference_id)
+);

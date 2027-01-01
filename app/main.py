@@ -29,6 +29,7 @@ from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstand
 from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
+from app.beta_access import required as closed_beta_required, enforce as enforce_beta, status as beta_status, install as install_beta
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker
 from app.exports import whatsapp_webp, video_webm, video_available
 from app.ai_engines import available_text, resolve_text, catalog as image_catalog
@@ -61,6 +62,7 @@ async def lifespan(_: FastAPI):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(*) FROM studio_agent_runs")
+            await conn.fetchval("SELECT count(*) FROM beta_policy_acceptances")
             await conn.fetchval("SELECT count(state) FROM image_attempts")
             await conn.fetchval("SELECT count(acquisition_source) FROM users")
             await conn.fetchval("SELECT count(*) FROM ai_grants")
@@ -91,7 +93,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.35.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.36.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -271,7 +273,9 @@ async def get_user(request:Request,authorization: str = Header(default="")):
         await enforce_sliding_window(cache,uid,60,60,"media-read")
         await enforce_sliding_window(cache,0,300,60,"media-read-global")
     async with db.acquire() as conn:
-        await ensure_action(conn,uid,request.method,path)
+        await enforce_beta(conn,cache,uid,request.method,path)
+        if path not in {"/api/beta/status","/api/beta/accept","/api/beta/refund-request"}:
+            await ensure_action(conn,uid,request.method,path)
         if path.startswith(("/api/admin/","/api/moderation")) and await conn.fetchval(
                 "SELECT is_frozen FROM users WHERE telegram_id=$1",uid):
             raise HTTPException(403,"Account frozen")
@@ -339,7 +343,7 @@ async def create_session(body: SessionRequest, request: Request):
                     VALUES($1,$2,$3,$4) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username""",
                     uid, str(tg.get("username") or "")[:64], ref, source)
                 await record_growth(conn,uid,"open")
-                user = await profile(conn, uid)
+                user = await profile(conn, uid) if (await beta_status(conn,cache,uid))["eligible"] else None
         token = secrets.token_urlsafe(32)
         await cache.set(token_key(token), str(uid), ex=settings.session_ttl_seconds)
     except Exception:
@@ -418,7 +422,7 @@ async def launch_readiness(uid=Depends(get_user)):
             "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
                      "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
                      "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
-                     "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open()},
+                     "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open(),"closed_beta_required":closed_beta_required()},
             "counts":dict(counts),"capacity":{"total_cap":total_cap,"total_left":max(0,total_cap-counts["total_attempts"]),
                "free_daily_cap":free_cap,"free_daily_left":max(0,free_cap-counts["free_attempts_24h"]),
                "paid_daily_cap":paid_cap,"paid_daily_left":max(0,paid_cap-counts["paid_attempts_24h"]),
@@ -856,7 +860,7 @@ async def ai_plans(uid=Depends(get_user)):
 
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
-    if not settings.payments_enabled or not features()["generation"]:
+    if closed_beta_required() or not settings.payments_enabled or not features()["generation"]:
         raise HTTPException(503,"Payments not enabled")
     if body.product_code not in DELIVERABLE:
         raise HTTPException(400,"Product not available")
@@ -970,7 +974,7 @@ async def pre_checkout(q):
     try:
         oid=UUID(q["invoice_payload"])
         payer=int(q["from"]["id"])
-        if settings.payments_enabled and features()["generation"] and q["currency"]=="XTR":
+        if not closed_beta_required() and settings.payments_enabled and features()["generation"] and q["currency"]=="XTR":
             async with asyncio.timeout(3):
                 async with db.acquire() as conn:
                     async with conn.transaction():
@@ -1170,7 +1174,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 await refunded_payment(update_id,msg)
         elif msg.get("chat", {}).get("type") == "private":
             command = str(msg.get("text") or "").split(" ")[0].split("@")[0]
-            if command in ("/start", "/paysupport", "/support"):
+            if command in ("/start", "/paysupport", "/support") or (closed_beta_required() and command in ("/terms","/privacy")):
                 uid = int(msg["chat"]["id"])
                 await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
                 await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
@@ -1189,8 +1193,15 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                                 await cache.set(f"aura:referral:{uid}",parts[1],nx=True,ex=86400*7)
                 message = ("Добро пожаловать в Aura! Создайте стикер из текста, фото, рисунка или бесплатного шаблона. Откройте Aura кнопкой меню. Шаблоны не расходуют AI-квоту." if command == "/start" else
                     "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
+                if closed_beta_required():
+                    if command=="/start":
+                        message="AURA VIBE — закрытая бесплатная бета. Откройте приложение, чтобы проверить приглашение и правила. При входе Telegram передаёт ID и имя пользователя. Реальные платежи отключены."
+                    elif command in ("/terms","/privacy"):
+                        message="Правила участия и политика конфиденциальности доступны в приложении. Откройте AURA → Профиль → Правила и приватность."
+                    else:
+                        message="Откройте AURA → Поддержка или Возвраты и опишите вопрос. Реальные платежи в бете выключены. Не отправляйте пароли, коды или данные карты."
                 payload={"chat_id":uid,"text":message}
-                if command=="/start" and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
+                if command in ("/start","/terms","/privacy","/paysupport","/support") and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
                     payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":STAGING_MENU_URL}}]]}
                 await tg_call("sendMessage",payload)
     return {"ok":True}
@@ -1289,6 +1300,7 @@ from app.engagement import install as install_engagement
 install_engagement(app,get_user,lambda:db,lambda:cache,lock_user)
 
 install_test_wallet(app,get_user,lambda:db,lambda:cache,lock_user)
+install_beta(app,get_user,lambda:db,lambda:cache,lock_user)
 
 install_economy(app,get_user,lambda:db,lambda:cache,lock_user)
 

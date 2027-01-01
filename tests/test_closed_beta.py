@@ -1,0 +1,75 @@
+import os
+import json
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from app import main
+from app.beta_access import POLICY_VERSION
+from app.test_wallet import STAGING_ID,BETA_ACTIVE,BETA_ALL
+from tests.test_security import signed_init,TOKEN
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires local Postgres/Redis")
+def test_closed_beta_permissions_policy_and_refund(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+    for k,v in {"bot_token":TOKEN,"aura_admin_ids":"997801","closed_beta_enabled":True,
+                "payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False,
+                "test_wallet_user_id":0,"beta_ai_tester_id":0}.items():
+        monkeypatch.setattr(main.settings,k,v)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra={"user":json.dumps({"id":uid,"username":"BOT_beta_"+str(uid)})})})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        admin,a,b=map(auth,(997801,997802,997803))
+        path="/api/admin/testers/997802"
+        assert c.get("/api/beta/policy").json()["version"]==POLICY_VERSION
+        assert c.get("/api/beta/status").status_code==401
+        assert c.get("/api/beta/status",headers=a).json()["eligible"] is False
+        for p in ("/api/me","/api/assets","/api/market","/api/test-wallet","/api/admin/users"):
+            assert c.get(p,headers=a).status_code==403,p
+        assert c.post("/api/studio/generate",headers=a,json={"prompt":"BOT test"}).status_code==403
+        data={"version":POLICY_VERSION,"terms":True,"privacy_acknowledged":True,"adult":True}
+        assert c.post("/api/beta/accept",headers=a,json=data).status_code==403
+        assert c.post(path,headers=b,json={"action":"grant"}).status_code==403
+        assert c.post(path,headers=admin,json={"action":"grant"}).status_code==200
+        assert c.get("/api/beta/status",headers=a).json()["invited"] is True
+        assert c.get("/api/me",headers=a).status_code==403
+        for bad in ({"version":"old"},{"adult":False},{"terms":False},{"privacy_acknowledged":False},{"adult":"true"}):
+            assert c.post("/api/beta/accept",headers=a,json=data|bad).status_code==422
+        assert c.post("/api/beta/accept",headers=a,json=data).json()["eligible"] is True
+        assert c.post("/api/beta/accept",headers=a,json=data).json()["eligible"] is True
+        assert c.get("/api/me",headers=a).status_code==200
+        assert c.get("/api/admin/users",headers=a).status_code==403
+        assert c.post("/api/billing/create-invoice",headers=a,json={"product_code":"bundle_5_hd"}).status_code==503
+        receipt=str(uuid4())
+        p=c.post("/api/test-wallet/purchase",headers=a,json={"product_code":"bundle_5_hd","request_id":receipt})
+        assert p.status_code==200,p.text
+        assert p.json()["balance"]==2851
+        rr={"kind":"test","reference_id":receipt,"reason":"BOT test refund request"}
+        assert c.post("/api/beta/refund-request",headers=b,json=rr).status_code==404
+        r=c.post("/api/beta/refund-request",headers=a,json=rr)
+        assert r.status_code==200,r.text
+        assert r.json()["money_moved"] is False
+        assert c.post("/api/beta/refund-request",headers=a,json=rr).json()["ticket_id"]==r.json()["ticket_id"]
+        assert c.get("/api/test-wallet",headers=a).json()["balance"]==2851
+        assert any(x["ticket_id"]==r.json()["ticket_id"] for x in c.get("/api/support/history",headers=a).json()["items"])
+        assert c.post(path,headers=admin,json={"action":"revoke"}).status_code==200
+        assert c.get("/api/me",headers=a).status_code==403
+        assert c.get("/api/support/history",headers=a).status_code==200
+        assert c.post(path,headers=admin,json={"action":"grant"}).status_code==200
+        async def expire_and_count():
+            async with main.db.acquire() as conn:
+                count=await conn.fetchval("SELECT count(*) FROM beta_policy_acceptances WHERE user_id=997802")
+            await main.cache.zadd(BETA_ACTIVE,{"997802":1})
+            return count
+        assert c.portal.call(expire_and_count)==1
+        assert c.get("/api/me",headers=a).status_code==403
+        # Staging-only gate; existing production behavior is not changed.
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","not-staging")
+        assert c.get("/api/me",headers=b).status_code==200
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",STAGING_ID)
+        async def clean():
+            await main.cache.zrem(BETA_ACTIVE,"997802")
+            await main.cache.srem(BETA_ALL,"997802")
+        c.portal.call(clean)

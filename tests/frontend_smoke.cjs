@@ -6,9 +6,10 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ let invited=false,accepted=false;
  let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[],creativeDrafts=[],fraudScanned=false,fraudReviewed=false;
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
@@ -22,6 +23,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
   if(url.pathname==='/api/auth/session')result={access_token:'fixture-token'};
+  else if(url.pathname==='/api/beta/status')result={required:betaScenario,eligible:!betaScenario||(invited&&accepted),invited,accepted,available:true,version:'beta-2027-01-01-v1'};
+  else if(url.pathname==='/api/beta/policy')result={version:'beta-2027-01-01-v1',terms:['Участие бесплатно.'],privacy:['Тестовая политика приватности.'],refunds:['Тестовые операции без денег.']};
+  else if(url.pathname==='/api/beta/accept'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',terms:true,privacy_acknowledged:true,adult:true});accepted=true;result={eligible:true};}
   else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true,antifraud:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
@@ -78,9 +82,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   return route.fulfill({json:result,headers});
  });
  await page.goto(testUrl);
- if(!guest)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
+ if(!guest&&!betaScenario)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
  function noOverflow(){return page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);}
- return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls};
+ return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls,invite:()=>{invited=true;}};
 }
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
@@ -328,6 +332,18 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    await page.locator('[data-fraud-tab="dismissed"]').click();await page.getByText('BOT проверено',{exact:true}).waitFor();
    assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));assert(postCalls.includes('/api/admin/antifraud/scan'));console.log('PASS antifraud scan and review');
    console.log('PASS test wallet dynamic tier and admin finance panel');await ctx.close();
+ }
+ {
+   const {ctx,page,errors,calls,postCalls,invite,noOverflow}=await setup(browser,390,700,false,false,1,true);
+   await page.getByText('Доступ по приглашению',{exact:true}).waitFor();
+   assert(!calls.includes('/api/me'));assert(await page.locator('.nav').isHidden());
+   await page.locator('#betaPolicyOpen').click();await page.getByText('Условия участия',{exact:true}).waitFor();assert.equal(await page.locator('#betaAccept').count(),0);
+   await page.locator('#closeModal').click();invite();await page.locator('#betaCheck').click();
+   await page.getByText('Подтвердите участие',{exact:true}).waitFor();await page.locator('#betaPolicyOpen').click();
+   await page.locator('#betaAccept').waitFor();assert(await page.locator('#betaAccept').isDisabled());
+   await page.locator('#betaTerms').check();await page.locator('#betaPrivacy').check();assert(await page.locator('#betaAccept').isDisabled());await page.locator('#betaAdult').check();
+   await page.locator('#betaAccept').click();await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
+   assert(postCalls.includes('/api/beta/accept'));assert(await page.locator('.nav').isVisible());assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS closed beta waiting room and policy acknowledgement');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
