@@ -245,7 +245,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             listing_title=None
             if body.listing_id:
                 listing = await conn.fetchrow("""SELECT s.owner_id,s.title FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
-                    WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
+                    WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2 AND s.published_at IS NOT NULL
                     AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",body.listing_id,uid)
                 if not listing:
                     raise HTTPException(404,"Товар недоступен")

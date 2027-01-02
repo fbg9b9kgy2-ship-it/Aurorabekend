@@ -38,7 +38,7 @@ async def migrate():
                     break
                 preview = await asyncio.to_thread(watermark_png, bytes(old["clean_png"]))
                 await conn.execute("UPDATE assets SET preview_png=$2,preview_version=3 WHERE asset_id=$1",old["asset_id"],preview)
-            await conn.execute("GRANT USAGE ON SCHEMA public TO aura_app; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO aura_app; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO aura_app")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO aura_app; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO aura_app; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO aura_app; REVOKE UPDATE,DELETE,TRUNCATE ON artwork_moderation_audit FROM aura_app")
     finally:
         await conn.close()
     check = await asyncpg.connect(settings.database_url)

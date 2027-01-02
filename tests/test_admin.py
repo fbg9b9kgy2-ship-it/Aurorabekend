@@ -57,6 +57,8 @@ def test_reports_bans_and_expiration(monkeypatch):
         assert sub.status_code==200,sub.text
         sid=sub.json()["submission_id"]
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
+        assert post("/api/reports",reporter,{"kind":"artwork","submission_id":sid,"message":"Private artwork report"}).status_code==404
+        assert post(f"/api/creator/{sid}/publish",author).status_code==200
         market=get("/api/market?category=space",reporter)["items"]
         assert market[0]["price_xtr"]==29 and not market[0]["mine"]
         assert post("/api/reports",author,{"kind":"artwork","submission_id":sid,"message":"My own work"}).status_code==404

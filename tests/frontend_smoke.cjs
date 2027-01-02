@@ -17,6 +17,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false,work_key:'AURA-'+id.toUpperCase()},...extraAssets];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[],creativeDrafts=[],fraudScanned=false,fraudReviewed=false;
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
+ const moderationItems=[
+  {submission_id:variant,title:'BOT спорная работа',category:'animals',status:'pending',mine:false,work_key:'AURA-'+variant.toUpperCase(),author_name:'BOT автор заявки',author_key:variant,technical_status:'review',technical_reasons:['similar_work','prior_registry_match'],matches:[{submission_id:other,title:'BOT совпавшая работа',work_key:'AURA-'+other.toUpperCase(),author_key:other,distance:2,status:'approved'}]},
+  {submission_id:pid,title:'BOT заблокированная работа',category:'animals',status:'pending',mine:false,author_name:'BOT автор',technical_status:'blocked',technical_reasons:['registry_mismatch'],matches:[]},
+  {submission_id:id,title:'BOT моя работа',category:'animals',status:'pending',mine:true,technical_status:'clear',technical_reasons:[],matches:[]}
+ ];
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
@@ -61,7 +66,16 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/admin/antifraud')result={items:fraudScanned&&((url.searchParams.get('status')==='dismissed')===fraudReviewed)?[{case_id:id,kind:'like_referral_cluster',target_key:other,scan_day:'2027-01-01',evidence_count:5,status:fraudReviewed?'dismissed':'pending',decision_reason:fraudReviewed?'BOT проверено':''}]:[],has_more:false,financial_reviews_pending:0,automatic_sanctions:false,monitor:{enabled:true,health:"healthy",interval_minutes:15,last_success:"2027-01-01T00:00:00Z",runs:[{source:"automatic",status:"success",created_count:1,updated_count:1,ran_at:"2027-01-01T00:00:00Z"}]}};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/export'))return route.fulfill({body:png,contentType:url.searchParams.get('format')==='webm'?'video/webm':'image/webp',headers});
-  else if(url.pathname.startsWith('/api/works/verify/'))result={work_key:'AURA-'+id.toUpperCase(),original_sha256:'a'.repeat(64),title:'Тестовый стикер',author_key:id,author_name:'BOT автор',mine:true,license:null};
+  else if(url.pathname.startsWith('/api/works/verify/'))result={work_key:'AURA-'+id.toUpperCase(),original_sha256:'a'.repeat(64),title:'Тестовый стикер',author_key:id,author_name:'BOT автор',mine:true,moderation_status:'rejected',license:null};
+  else if(url.pathname==='/api/moderation'){
+    const reviewed=url.searchParams.get('reviewed')==='true';
+    result={items:moderationItems.filter(x=>x.status===(reviewed?'approved':'pending')).map(x=>({...x,can_approve:!reviewed&&!x.mine&&x.technical_status!=='blocked',can_reject:!x.mine})),has_more:false};
+  }
+  else if(url.pathname.startsWith('/api/moderation/')&&url.pathname.endsWith('/review')){
+    const item=moderationItems.find(x=>x.submission_id===url.pathname.split('/')[3]),d=route.request().postDataJSON();
+    assert(item&&!item.mine);assert(d.reason.trim());assert(!d.approve||item.technical_status!=='blocked');
+    item.status=d.approve?'approved':'rejected';result={submission_id:item.submission_id,status:item.status};
+  }
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
@@ -374,7 +388,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#closeModal').click();await page.locator('[data-market-buy]').click();
   await page.getByText('✓ Тестовая покупка сохранена',{exact:true}).waitFor();assert.equal(await page.locator('#testMarketPay').count(),0);
   await page.locator('#closeModal').click();
-  await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();assert.equal(await page.locator('#galleryWorkKey').inputValue(),'AURA-'+id.toUpperCase());await page.locator('#galleryWorkKeyVerify').click();await page.locator('#registryResult').getByText('BOT автор',{exact:false}).waitFor();await page.locator('#closeModal').click();await page.locator('#sellSaved').click();
+  await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();assert.equal(await page.locator('#galleryWorkKey').inputValue(),'AURA-'+id.toUpperCase());await page.locator('#galleryWorkKeyVerify').click();await page.locator('#registryResult').getByText('BOT автор',{exact:false}).waitFor();assert.equal(await page.locator('#registryModeration').textContent(),'Статус модерации: Отклонено');await page.locator('#closeModal').click();await page.locator('#sellSaved').click();
   await page.locator('#creatorAssetToggle').waitFor();await page.locator('#creatorAssetToggle img:not([hidden])').waitFor();await page.locator('#creatorAssetToggle').click();await page.locator('[data-creator-choice="'+id+'"] img:not([hidden])').waitFor();await page.locator('#creatorRights').check();await page.locator('#creatorAssetSearch').fill('BOT второй');await page.locator('[data-creator-choice="'+variant+'"] img:not([hidden])').waitFor();await page.locator('[data-creator-choice="'+variant+'"]').click();assert.equal(await page.locator('#creatorTitle').inputValue(),'BOT второй стикер');assert(!(await page.locator('#creatorRights').isChecked()));await page.locator('#creatorAssetToggle').click();await page.locator('#creatorAssetSearch').fill('AURA-'+id.toUpperCase());await page.locator('[data-creator-choice="'+id+'"]').click();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
   await page.locator('#creatorTitle').fill('BOT Стикер автора');
   await page.locator('#creatorSaveDraft').click();assert(!postCalls.includes('/api/creator/draft'));
@@ -382,6 +396,28 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.getByText('BOT Стикер автора',{exact:true}).waitFor();assert(postCalls.includes('/api/creator/draft'));
   assert(!postCalls.includes('/api/billing/create-invoice'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS market purchase UX: direct checkout, receipt, duplicate guard, selected artwork and rights');await ctx.close();
+ }
+ // Moderator sees technical evidence, cannot approve blocked/own work; reviewed items can be revoked with a reason.
+ {
+  const {ctx,page,errors,calls,postCalls,noOverflow}=await setup(browser,320,568);
+  await page.locator('[data-tab="profile"]').click();await page.locator('#adminOpen').click();await page.locator('#adminProducts').click();
+  const disputed=page.locator('[data-mod-card="'+variant+'"]'),blocked=page.locator('[data-mod-card="'+pid+'"]'),own=page.locator('[data-mod-card="'+id+'"]');
+  await disputed.waitFor();assert.equal(await disputed.locator('[data-technical-label]').textContent(),'Нужна ручная проверка');
+  assert(await disputed.getByText('Найдена визуально похожая работа.',{exact:true}).isVisible());
+  const match=disputed.locator('[data-mod-matches]');assert(await match.getByText('BOT совпавшая работа',{exact:true}).isVisible());await match.locator('img[src^="blob:"]').waitFor();
+  assert(calls.includes('/api/market/'+other+'/image'));
+  assert.equal(await blocked.locator('[data-review="yes"]').count(),0);assert(await blocked.getByText('Одобрение заблокировано',{exact:true}).isVisible());
+  assert.equal(await own.locator('[data-review]').count(),0);assert(await own.getByText('Ваша работа. Нужен независимый модератор.',{exact:true}).isVisible());
+  const reviewPath='/api/moderation/'+variant+'/review';
+  await disputed.locator('[data-review="yes"]').click();assert(!postCalls.includes(reviewPath));
+  await disputed.locator('textarea').fill('BOT сравнение проверено');await disputed.locator('[data-review="yes"]').click();
+  await disputed.waitFor({state:'detached'});assert.equal(postCalls.filter(x=>x===reviewPath).length,1);
+  await page.locator('#modApproved').click();await disputed.waitFor();assert.equal(await disputed.locator('[data-review="yes"]').count(),0);
+  await disputed.locator('[data-review="no"]').click();assert.equal(postCalls.filter(x=>x===reviewPath).length,1);
+  await disputed.locator('textarea').fill('BOT повторная проверка');page.once('dialog',d=>d.accept());await disputed.locator('[data-review="no"]').click();
+  await disputed.waitFor({state:'detached'});assert.equal(postCalls.filter(x=>x===reviewPath).length,2);
+  assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
+  console.log('PASS moderation evidence, blocked and own guard, reviewed decision and reason');await ctx.close();
  }
  // The test-only account can select a high-price tier without creating an invoice.
  {

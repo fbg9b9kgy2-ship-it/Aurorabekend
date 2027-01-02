@@ -10,7 +10,6 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from app.admin import is_admin, ensure_action
 from app.config import settings
-from app.market import payments_open
 from app.economy import market_price
 from app.security import enforce_sliding_window
 from app.antifraud import guard_new_reaction
@@ -88,9 +87,9 @@ def install(app,get_user,get_db,get_cache,lock_user):
             JOIN users u ON u.telegram_id=s.owner_id WHERE s.submission_id=$1 AND s.status='approved'
             AND (s.owner_id=$2 OR (NOT u.is_frozen
               AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)
-              AND (s.published_at IS NOT NULL OR NOT $3))
+              AND s.published_at IS NOT NULL)
               OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
-            sid,uid,payments_open())
+            sid,uid)
 
     def admin(uid):
         if not is_admin(uid):
@@ -129,6 +128,9 @@ def install(app,get_user,get_db,get_cache,lock_user):
                     await conn.execute("INSERT INTO market_likes(user_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
             else:
                 await conn.execute("DELETE FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid)
+                if not await visible(conn,sid,uid):
+                    # Allow removal of a stale own reaction without exposing private counts.
+                    return {"enabled":False,"likes":0}
             count=await conn.fetchval("""SELECT count(*) FROM market_likes l JOIN users u ON u.telegram_id=l.user_id
                 WHERE l.submission_id=$1 AND NOT u.is_frozen
                 AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=u.telegram_id)""",sid)
@@ -157,8 +159,8 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 raise HTTPException(404,"Author unavailable")
             if body.enabled:
                 if not await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
-                    WHERE s.owner_id=$1 AND s.status='approved' AND (s.published_at IS NOT NULL OR NOT $2)
-                    AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",author,payments_open()):
+                    WHERE s.owner_id=$1 AND s.status='approved' AND s.published_at IS NOT NULL
+                    AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",author):
                     raise HTTPException(404,"Author unavailable")
                 if not await conn.fetchval("SELECT 1 FROM creator_follows WHERE user_id=$1 AND author_id=$2",uid,author):
                     if await conn.fetchval("SELECT count(*) FROM creator_follows WHERE user_id=$1",uid)>=50:

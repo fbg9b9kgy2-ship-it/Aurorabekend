@@ -110,6 +110,14 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert get("/api/creator/status",author)["submissions"][0]["status"]=="pending"
         assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==404
         assert c.get(f"/api/market/{sid}/image",headers=admin).status_code==200
+        async def mod_frozen(value):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET is_frozen=$1 WHERE telegram_id=9203",value)
+        c.portal.call(mod_frozen,True)
+        try:
+            assert c.get(f"/api/market/{sid}/image",headers=admin).status_code==404
+        finally:
+            c.portal.call(mod_frozen,False)
         assert c.get("/api/moderation",headers=buyer).status_code==403
         assert get("/api/market?category=animals",buyer)["items"]==[]
         item=next(x for x in get("/api/moderation",admin)["items"] if x["submission_id"]==sid)
@@ -124,6 +132,44 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         copied=upload(buyer,art()).json()["asset"]["asset_id"]
         assert post("/api/creator/draft",buyer,params|{"asset_id":copied}).status_code==409
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
+        assert get("/api/market?q="+key,buyer)["items"]==[]
+        assert c.get(path,headers=buyer).status_code==404
+        assert c.get(f"/api/market/{sid}/image",headers=buyer).status_code==404
+        assert c.get(f"/api/market?similar={sid}",headers=buyer).status_code==404
+        assert post("/api/contests/enter",author,{"submission_id":sid}).status_code==403
+        assert get(path,author)["mine"]
+        assert c.get(f"/api/market/{sid}/image",headers=admin).status_code==200
+        assert get("/api/creator/status",author)["free_publications_left"]==3
+        assert post(f"/api/creator/{sid}/publish",buyer).status_code==409
+        pub=post(f"/api/creator/{sid}/publish",author)
+        assert pub.status_code==200 and pub.json()["publication_kind"]=="free" and not pub.json()["payments_enabled"]
+        assert post(f"/api/creator/{sid}/publish",author).status_code==409
+        assert get("/api/creator/status",author)["free_publications_left"]==2
+        # Similar pixels are a case for an independent human, not proof of theft.
+        near=upload(buyer,art("#bd4adf"),"BOT near copy").json()["asset"]["asset_id"]
+        pending=post("/api/creator/draft",buyer,params|{"asset_id":near,"title":"BOT similar"})
+        assert pending.status_code==200,pending.text
+        near_sid=pending.json()["submission_id"]
+        assert pending.json()["technical_status"]=="review"
+        candidate=next(x for x in get("/api/moderation",admin)["items"] if x["submission_id"]==near_sid)
+        assert candidate["technical_status"]=="review" and "similar_work" in candidate["technical_reasons"]
+        assert any(str(x["submission_id"])==sid and x["work_key"]==key for x in candidate["matches"])
+        assert post(f"/api/moderation/{near_sid}/review",admin,{"approve":True}).status_code==400
+        async def freeze_creator(frozen):
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE users SET is_frozen=$1 WHERE telegram_id=9202",frozen)
+        c.portal.call(freeze_creator,True)
+        blocked=next(x for x in get("/api/moderation",admin)["items"] if x["submission_id"]==near_sid)
+        assert blocked["technical_status"]=="blocked" and not blocked["can_approve"]
+        assert post(f"/api/moderation/{near_sid}/review",admin,{"approve":True,"reason":"BOT reviewed"}).status_code==409
+        c.portal.call(freeze_creator,False)
+        assert post(f"/api/moderation/{near_sid}/review",admin,{"approve":False,"reason":"BOT requires independent review"}).status_code==200
+        async def audit_rows():
+            async with main.db.acquire() as conn:
+                rows=await conn.fetch("SELECT action,technical_status FROM artwork_moderation_audit WHERE submission_id=$1 ORDER BY id",UUID(near_sid))
+                assert [r["action"] for r in rows]==["registry_check","reject"]
+                assert await conn.fetchval("SELECT NOT has_table_privilege(current_user,'artwork_moderation_audit','DELETE')")
+        c.portal.call(audit_rows)
         assert get("/api/market?q=КОТ&category=animals",buyer)["items"][0]["submission_id"]==sid
         assert get("/api/market?q=dog",buyer)["items"]==[]
         assert get("/api/market?q="+key,buyer)["items"][0]["work_key"]==key
@@ -136,12 +182,6 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert c.get("/api/market?scope=invalid",headers=buyer).status_code==400
         assert c.get(f"/api/market/{sid}/image",headers=buyer).content==normalize_drawing(art())[1]
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
-        assert get("/api/creator/status",author)["free_publications_left"]==3
-        assert post(f"/api/creator/{sid}/publish",buyer).status_code==409
-        pub=post(f"/api/creator/{sid}/publish",author)
-        assert pub.status_code==200 and pub.json()["publication_kind"]=="free" and not pub.json()["payments_enabled"]
-        assert post(f"/api/creator/{sid}/publish",author).status_code==409
-        assert get("/api/creator/status",author)["free_publications_left"]==2
         async def more_approved():
             # Additional approved fixtures; existing test above covers genuine moderation.
             async with main.db.acquire() as conn,conn.transaction():
@@ -231,6 +271,15 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         bought=get(path,buyer)["license"]
         assert bought["status"]=="active" and bought["kind"]=="personal_use"
         assert get(license_path,buyer)["license"]==bought
+        assert get(license_path,author)["license"]==bought
+        # Restriction prevents delivery, but is not a payment refund/revocation.
+        c.portal.call(voter_state,False,"full")
+        try:
+            assert get(license_path,author)["license"]["status"]=="unavailable"
+            assert c.get(license_path,headers=buyer).status_code==403
+            assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==403
+        finally:
+            c.portal.call(voter_state,False,"none")
         assert get(license_path,author)["license"]==bought
         assert c.get(license_path,headers=ref).status_code==404
         assert get(path,author)["license"] is None

@@ -71,8 +71,8 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 target=await conn.fetchval("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2
                     AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)
-                    AND (s.published_at IS NOT NULL OR NOT $3 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
-                    body.submission_id,uid,settings.payments_enabled and settings.market_payments_enabled)
+                    AND (s.published_at IS NOT NULL OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
+                    body.submission_id,uid)
                 if target is None:
                     raise HTTPException(404,"Artwork unavailable")
                 if await conn.fetchval("""SELECT 1 FROM abuse_reports WHERE reporter_id=$1 AND submission_id=$2

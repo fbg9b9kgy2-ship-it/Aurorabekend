@@ -42,6 +42,10 @@ def test_v210_engagement_end_to_end(monkeypatch):
             assert r.status_code==200,r.text
             sid=r.json()["submission_id"]
             assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
+            assert post(f"/api/market/{sid}/like",buyer,{"enabled":True}).status_code==404
+            assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":True}).status_code==404
+            assert post(f"/api/market/{sid}/view",buyer).status_code==404
+            assert post(f"/api/creator/{sid}/publish",author).status_code==200
             return sid
         sid=approve(aid,"V210 triangle","abstract")
         sid2=approve(aid2,"V210 square","abstract")

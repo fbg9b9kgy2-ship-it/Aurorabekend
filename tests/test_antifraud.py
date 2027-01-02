@@ -36,6 +36,7 @@ def test_antifraud_closed_beta(monkeypatch):
         assert r.status_code==200,r.text
         sid=r.json()["submission_id"]
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
+        assert post(f"/api/creator/{sid}/publish",author).status_code==200
         key=next(x["creator_key"] for x in c.get("/api/market?q=BOT%20antifraud",headers=actors[0]).json()["items"] if x["submission_id"]==sid)
         r=post("/api/contests/enter",author,{"submission_id":sid});assert r.status_code==200,r.text
         eid=r.json()["entry_id"]

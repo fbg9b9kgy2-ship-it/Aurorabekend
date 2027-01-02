@@ -95,7 +95,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.43.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.44.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -117,6 +117,7 @@ class BoundPostBody:
         self.app = app
         self.active_uploads = 0
         self.active_posts = 0
+        self.active_webhooks = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -136,8 +137,16 @@ class BoundPostBody:
             return await JSONResponse({"detail":"Invalid webhook secret"},status_code=403)(scope,receive,send)
         if path == "/api/ads/s2s-callback" and (not settings.rewarded_enabled or not settings.ads_s2s_secret):
             return await JSONResponse({"detail":"Invalid S2S signature"},status_code=403)(scope,receive,send)
-        # Keep capacity for callbacks and reads; even plausible but invalid Bearers
-        # cannot allocate an unbounded number of request buffers.
+        # Only a secret-verified Telegram callback uses the reserved lane.
+        # Untrusted requests cannot starve the normal payment callback queue.
+        if path=="/api/tg/webhook":
+            if self.active_webhooks>=8:
+                return await JSONResponse({"detail":"Webhook queue busy; retry later"},status_code=503)(scope,receive,send)
+            self.active_webhooks+=1
+            try:
+                return await self._post(scope,receive,send,path,auth)
+            finally:
+                self.active_webhooks-=1
         if self.active_posts >= 48:
             return await JSONResponse({"detail":"Request queue busy; retry later"},status_code=503)(scope,receive,send)
         self.active_posts += 1
@@ -270,10 +279,6 @@ async def get_user(request:Request,authorization: str = Header(default="")):
     uid=int(uid)
     await enforce_sliding_window(cache,uid,120,60,"authenticated-api")
     path=request.url.path
-    if request.method=="GET" and re.fullmatch(r"/api/(?:assets|market|contests|test-wallet/assets|drops)/[^/]+/(?:image|purchased)",path):
-        # Common egress budget across gallery, market, feed, contests and drops.
-        await enforce_sliding_window(cache,uid,60,60,"media-read")
-        await enforce_sliding_window(cache,0,300,60,"media-read-global")
     async with db.acquire() as conn:
         await enforce_beta(conn,cache,uid,request.method,path)
         if path not in {"/api/beta/status","/api/beta/accept","/api/beta/refund-request"}:
@@ -281,6 +286,10 @@ async def get_user(request:Request,authorization: str = Header(default="")):
         if path.startswith(("/api/admin/","/api/moderation")) and await conn.fetchval(
                 "SELECT is_frozen FROM users WHERE telegram_id=$1",uid):
             raise HTTPException(403,"Account frozen")
+    if request.method=="GET" and re.fullmatch(r"/api/(?:assets|market|contests|test-wallet/assets|drops)/[^/]+/(?:image|purchased)",path):
+        # Rejected accounts must not consume the global media budget.
+        await enforce_sliding_window(cache,uid,60,60,"media-read")
+        await enforce_sliding_window(cache,0,300,60,"media-read-global")
     return int(uid)
 
 def normalize_language(value):
@@ -1197,7 +1206,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 await refunded_payment(update_id,msg)
         elif msg.get("chat", {}).get("type") == "private":
             command = str(msg.get("text") or "").split(" ")[0].split("@")[0]
-            if command in ("/start", "/paysupport", "/support") or (closed_beta_required() and command in ("/terms","/privacy")):
+            if command in ("/start", "/paysupport", "/support", "/terms", "/privacy"):
                 uid = int(msg["chat"]["id"])
                 await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
                 await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
@@ -1214,15 +1223,19 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                         async with db.acquire() as conn:
                             if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid) and await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",int(match[1])):
                                 await cache.set(f"aura:referral:{uid}",parts[1],nx=True,ex=86400*7)
-                message = ("Добро пожаловать в Aura! Создайте стикер из текста, фото, рисунка или бесплатного шаблона. Откройте Aura кнопкой меню. Шаблоны не расходуют AI-квоту." if command == "/start" else
-                    "Откройте Aura → Поддержка и опишите проблему с оплатой. Не отправляйте токены или пароли.")
-                if closed_beta_required():
-                    if command=="/start":
-                        message="AURA VIBE — закрытая бесплатная бета. Откройте приложение, чтобы проверить приглашение и правила. При входе Telegram передаёт ID и имя пользователя. Реальные платежи отключены."
-                    elif command in ("/terms","/privacy"):
-                        message="Правила участия и политика конфиденциальности доступны в приложении. Откройте AURA → Профиль → Правила и приватность."
-                    else:
-                        message="Откройте AURA → Поддержка или Возвраты и опишите вопрос. Реальные платежи в бете выключены. Не отправляйте пароли, коды или данные карты."
+                if command=="/start":
+                    message=("AURA VIBE — закрытая бесплатная бета. Откройте приложение, чтобы проверить приглашение и правила. При входе Telegram передаёт ID и имя пользователя. Реальные платежи отключены."
+                        if closed_beta_required() else "Добро пожаловать в Aura! Создайте стикер из текста, фото, рисунка или бесплатного шаблона. Откройте Aura кнопкой меню. Шаблоны не расходуют AI-квоту.")
+                elif command=="/terms":
+                    message="Откройте AURA → Профиль → Правила и приватность (или «Правила и приватность» на экране входа в закрытую бету). Там приведены условия участия и информация о покупках и возвратах."
+                elif command=="/privacy":
+                    message="Откройте AURA → Профиль → Правила и приватность (или «Правила и приватность» на экране входа в закрытую бету). Чтобы направить владельцу запрос на удаление персональных данных, откройте Поддержку AURA и укажите свой запрос. Не отправляйте пароли или коды."
+                elif command=="/paysupport":
+                    message="Споры по покупкам AURA VIBE решает поддержка AURA, а не поддержка Telegram. Откройте AURA → Профиль → Покупки и возвраты или Поддержку и опишите проблему. На экране входа в закрытую бету доступны «Проверить операцию» и «Поддержка». Не отправляйте пароли, коды или данные карты."
+                else:
+                    message="Откройте Поддержку AURA и опишите вопрос. Запросы о покупках и возвратах также можно направить через «Покупки и возвраты». Не отправляйте пароли, коды или данные карты."
+                if command in ("/paysupport","/support") and (closed_beta_required() or not settings.payments_enabled):
+                    message+=" Реальные платежи сейчас отключены."
                 payload={"chat_id":uid,"text":message}
                 if command in ("/start","/terms","/privacy","/paysupport","/support") and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
                     payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":STAGING_MENU_URL}}]]}

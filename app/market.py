@@ -71,6 +71,63 @@ def fingerprints(raw):
             bits=(bits<<1)|int(p[y*9+x]>p[y*9+x+1])
     return hashlib.sha256(rgba.tobytes()).hexdigest(), f"{bits:016x}"
 
+# Registry checks are deterministic. They do not recognize illegal imagery or
+# prove copyright. A human content decision is mandatory for any approval.
+REGISTRY_COLUMNS = """s.*,a.work_key,a.original_sha256,a.owner_id AS registered_owner,u.creator_key AS author_key,
+    coalesce(nullif(u.username,''),'Автор Aura') AS author_name,
+    (u.is_frozen OR EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AS owner_restricted,
+    EXISTS(SELECT 1 FROM assets earlier WHERE earlier.original_sha256=a.original_sha256
+        AND earlier.owner_id<>a.owner_id AND earlier.created_at<=a.created_at) AS prior_registry_match"""
+REGISTRY_FROM = """ FROM creator_submissions s JOIN assets a USING(asset_id)
+    JOIN users u ON u.telegram_id=s.owner_id """
+
+def registry_distance(first,second):
+    if not re.fullmatch(r"[0-9a-f]{16}",first or "") or not re.fullmatch(r"[0-9a-f]{16}",second or ""):
+        return None
+    return (int(first,16)^int(second,16)).bit_count()
+
+def registry_summary(row,peers):
+    reasons=[]
+    if row["owner_id"]!=row["registered_owner"] or row["work_key"]!="AURA-"+str(row["asset_id"]).upper():
+        reasons.append("registry_mismatch")
+    if row["owner_restricted"]:
+        reasons.append("owner_restricted")
+    if row["prior_registry_match"]:
+        reasons.append("prior_registry_match")
+    if not row["rights_confirmed_at"]:
+        reasons.append("legacy_confirmation")
+    matches=[]
+    for candidate in peers:
+        if candidate["submission_id"]==row["submission_id"]:
+            continue
+        exact=candidate["pixel_hash"]==row["pixel_hash"]
+        distance=registry_distance(row["perceptual_hash"],candidate["perceptual_hash"])
+        if exact and candidate["status"] in ("pending","approved"):
+            reasons.append("registry_mismatch")
+        if exact or (distance is not None and distance<=4):
+            if candidate["status"]=="rejected":
+                reasons.append("previous_rejection")
+            else:
+                reasons.append("similar_work")
+            matches.append({k:candidate[k] for k in ("submission_id","title","work_key","author_key","status")}
+                           |{"distance":distance if distance is not None else 0})
+    if row["similarity_flag"]:
+        reasons.append("similar_work")
+    reasons=list(dict.fromkeys(reasons))
+    status="blocked" if any(r in reasons for r in ("owner_restricted","registry_mismatch","invalid_image")) else "review" if reasons else "clear"
+    return {"technical_status":status,"technical_reasons":reasons,
+            "matches":sorted(matches,key=lambda m:(m["distance"],str(m["submission_id"])))[:3]}
+
+async def registry_audit(conn,sid,actor,action,result,reason=""):
+    await conn.execute("""INSERT INTO artwork_moderation_audit(submission_id,actor_id,action,technical_status,technical_reasons,reason)
+        VALUES($1,$2,$3,$4,$5,$6)""",sid,actor,action,result["technical_status"],result["technical_reasons"],reason)
+
+async def registry_peers(conn):
+    # The global submission cap is 500; only metadata is read, never full images.
+    return await conn.fetch("""SELECT s.submission_id,s.title,s.pixel_hash,s.perceptual_hash,s.status,a.work_key,u.creator_key AS author_key
+        FROM creator_submissions s JOIN assets a USING(asset_id) JOIN users u ON u.telegram_id=s.owner_id
+        ORDER BY s.created_at,s.submission_id LIMIT 500""")
+
 AUTHOR_PERCENT=60
 PLATFORM_PERCENT=25
 REFERRAL_PERCENT=5
@@ -255,10 +312,13 @@ def install(app, get_user, get_db, get_cache, lock_user):
             if any(r["pixel_hash"]==digest for r in hashes):
                 raise HTTPException(409,"Duplicate artwork")
             similarity_flag=any((int(r["perceptual_hash"],16)^int(phash,16)).bit_count()<=4 for r in hashes)
-            row=await conn.fetchrow("""INSERT INTO creator_submissions(owner_id,asset_id,title,category,pixel_hash,perceptual_hash,similarity_flag)
-                VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING """+FIELDS,uid,body.asset_id,body.title.strip(),body.category,digest,phash,similarity_flag)
+            row=await conn.fetchrow("""INSERT INTO creator_submissions(owner_id,asset_id,title,category,pixel_hash,perceptual_hash,similarity_flag,rights_confirmed_at)
+                VALUES($1,$2,$3,$4,$5,$6,$7,now()) RETURNING """+FIELDS,uid,body.asset_id,body.title.strip(),body.category,digest,phash,similarity_flag)
+            registry=await conn.fetchrow("SELECT "+REGISTRY_COLUMNS+REGISTRY_FROM+"WHERE s.submission_id=$1",row["submission_id"])
+            checks=registry_summary(registry,await registry_peers(conn))
+            await registry_audit(conn,row["submission_id"],None,"registry_check",checks)
         await get_cache().delete("creator:review:"+str(uid))
-        return dict(row)
+        return dict(row)|{"technical_status":checks["technical_status"]}
 
     @app.get("/api/creator/draft")
     async def legacy(uid=Depends(get_user)):
@@ -271,11 +331,18 @@ def install(app, get_user, get_db, get_cache, lock_user):
         if not 0<=offset<=500:
             raise HTTPException(400,"Invalid filter")
         async with get_db().acquire() as conn:
-            rows=await conn.fetch("SELECT "+FIELDS+""", (owner_id=$2) AS mine
-                FROM creator_submissions WHERE status=$1 ORDER BY created_at,submission_id LIMIT 31 OFFSET $3""",
+            rows=await conn.fetch("SELECT "+REGISTRY_COLUMNS+", (s.owner_id=$2) AS mine"+REGISTRY_FROM+
+                "WHERE s.status=$1 ORDER BY s.created_at,s.submission_id LIMIT 31 OFFSET $3",
                 "approved" if reviewed else "pending",uid,offset)
-        return {"items":[dict(r)|{"can_approve":not r["mine"] and not reviewed,
-                 "can_reject":not r["mine"]} for r in rows[:30]],"has_more":len(rows)>30}
+            peers=await registry_peers(conn)
+        items=[]
+        for r in rows[:30]:
+            checks=registry_summary(r,peers)
+            public={k:r[k] for k in FIELDS.split(",")}
+            items.append(public|{k:r[k] for k in ("mine","work_key","author_name","author_key")}|checks|
+                         {"can_approve":not r["mine"] and not reviewed and checks["technical_status"]!="blocked",
+                          "can_reject":not r["mine"]})
+        return {"items":items,"has_more":len(rows)>30}
 
     @app.post("/api/moderation/{sid}/review")
     async def review(sid:UUID,body:Review,uid=Depends(get_user)):
@@ -285,6 +352,25 @@ def install(app, get_user, get_db, get_cache, lock_user):
         async with get_db().acquire() as conn, conn.transaction():
             await lock_user(conn,uid)
             await unfrozen(conn,uid)
+            target=await conn.fetchrow("SELECT "+REGISTRY_COLUMNS+REGISTRY_FROM+
+                "WHERE s.submission_id=$1 FOR UPDATE OF s",sid)
+            if not target or target["owner_id"]==uid or target["status"] not in ("pending","approved") or (body.approve and target["status"]!="pending"):
+                raise HTTPException(409,"Cannot review own or already reviewed submission")
+            checks=registry_summary(target,await registry_peers(conn))
+            if body.approve:
+                raw=await conn.fetchval("SELECT clean_png FROM assets WHERE asset_id=$1",target["asset_id"])
+                try:
+                    pixels,visual=await asyncio.to_thread(fingerprints,bytes(raw))
+                    if (pixels!=target["pixel_hash"] or visual!=target["perceptual_hash"] or
+                            hashlib.sha256(bytes(raw)).hexdigest()!=target["original_sha256"]):
+                        raise ValueError("Registry mismatch")
+                except (ValueError,OSError,TypeError):
+                    checks["technical_status"]="blocked"
+                    checks["technical_reasons"].append("invalid_image")
+                if checks["technical_status"]=="blocked":
+                    raise HTTPException(409,"Registry check blocked approval")
+                if checks["technical_status"]=="review" and len(body.reason.strip())<3:
+                    raise HTTPException(400,"Explain registry review decision")
             row=await conn.fetchrow("""UPDATE creator_submissions SET status=$2,reason=$3,reviewed_by=$4,reviewed_at=now()
                 WHERE submission_id=$1 AND (status='pending' OR (status='approved' AND $2='rejected')) AND owner_id<>$4 RETURNING """+FIELDS,
                 sid,"approved" if body.approve else "rejected",body.reason.strip(),uid)
@@ -292,6 +378,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 raise HTTPException(409,"Cannot review own or already reviewed submission")
             if not body.approve:
                 await conn.execute("UPDATE creator_submissions SET published_at=NULL WHERE submission_id=$1",sid)
+            await registry_audit(conn,sid,uid,"approve" if body.approve else "reject",checks,body.reason.strip())
         return dict(row)
 
     @app.post("/api/creator/{sid}/publish")
@@ -330,8 +417,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 reference=await conn.fetchval("""SELECT s.perceptual_hash FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND (s.owner_id=$2 OR
                     (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)
-                    AND (s.published_at IS NOT NULL OR NOT $3)) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
-                    similar,uid,payments_open())
+                    AND s.published_at IS NOT NULL) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
+                    similar,uid)
                 if reference is None:
                     raise HTTPException(404,"Artwork unavailable")
             rows=await conn.fetch("""SELECT * FROM (SELECT s.submission_id,s.title,s.category,s.published_at,s.perceptual_hash,s.created_at,a.work_key,
@@ -382,19 +469,19 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AS sale_eligible,
                 (s.owner_id=$1) AS mine, EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid') AS purchased
                 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id JOIN assets a USING(asset_id)
-                WHERE s.status='approved' AND (s.owner_id=$1 OR (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4))
+                WHERE s.status='approved' AND (s.owner_id=$1 OR (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND s.published_at IS NOT NULL)
                 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                 AND ($2='' OR strpos(lower(s.title),lower($2))>0 OR a.work_key=upper($2)) AND ($3='' OR s.category=$3)
-                AND ($5='all' OR ($5='mine' AND s.owner_id=$1) OR ($5='purchased' AND EXISTS(
+                AND ($4='all' OR ($4='mine' AND s.owner_id=$1) OR ($4='purchased' AND EXISTS(
                     SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
-                    OR ($5='favorite' AND EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1))
-                    OR ($5='following' AND EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1))
-                    OR ($5='liked' AND EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1)))
-                AND ($6::uuid IS NULL OR u.creator_key=$6)
-                AND ($7::uuid IS NULL OR s.submission_id<>$7)
-                ) ranked ORDER BY CASE WHEN $8='popular' THEN trend7 WHEN $8='popular30' THEN trend30 ELSE 0 END DESC,
-                CASE WHEN $8='recommended' THEN affinity ELSE 0 END DESC,
-                created_at DESC,submission_id DESC LIMIT $9 OFFSET $10""",uid,q.strip(),category,payments_open(),scope,author,similar,sort,500 if similar else limit+1,0 if similar else offset)
+                    OR ($4='favorite' AND EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1))
+                    OR ($4='following' AND EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1))
+                    OR ($4='liked' AND EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1)))
+                AND ($5::uuid IS NULL OR u.creator_key=$5)
+                AND ($6::uuid IS NULL OR s.submission_id<>$6)
+                ) ranked ORDER BY CASE WHEN $7='popular' THEN trend7 WHEN $7='popular30' THEN trend30 ELSE 0 END DESC,
+                CASE WHEN $7='recommended' THEN affinity ELSE 0 END DESC,
+                created_at DESC,submission_id DESC LIMIT $8 OFFSET $9""",uid,q.strip(),category,scope,author,similar,sort,500 if similar else limit+1,0 if similar else offset)
             if reference:
                 rows=sorted(rows,key=lambda r:(int(r["perceptual_hash"],16)^int(reference,16)).bit_count())[offset:offset+limit+1]
             price=await conn.fetchval("SELECT price_xtr FROM products WHERE product_code='market_sticker_49' AND is_active")
@@ -415,7 +502,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 a.owner_id=$1 AS mine,s.status AS moderation_status,
                 o.order_id,o.status AS license_status,b.creator_key AS buyer_key,
                 coalesce(nullif(b.username,''),'Пользователь Aura') AS buyer_name,
-                (o.status='paid' AND s.status='approved' AND NOT b.is_frozen) AS license_active
+                (o.status='paid' AND s.status='approved' AND NOT b.is_frozen
+                 AND NOT EXISTS(SELECT 1 FROM active_account_restrictions r WHERE r.user_id=b.telegram_id AND r.mode='full')) AS license_active
                 FROM assets a JOIN users u ON u.telegram_id=a.owner_id
                 LEFT JOIN creator_submissions s USING(asset_id)
                 LEFT JOIN LATERAL (SELECT orders.order_id,orders.status,orders.user_id FROM orders
@@ -429,7 +517,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                     (a.owner_id=$1 OR o.order_id IS NOT NULL OR
                      (s.status='approved' AND NOT u.is_frozen
                      AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=a.owner_id)
-                     AND (s.published_at IS NOT NULL OR NOT $4)))))""",uid,ident,license_lookup,payments_open())
+                     AND s.published_at IS NOT NULL))))""",uid,ident,license_lookup)
         if not row:
             raise HTTPException(404,"Registry record not found")
         result={k:row[k] for k in ("work_key","original_sha256","created_at","title","author_key","author_name","mine","moderation_status")}
@@ -444,7 +532,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
         async with get_db().acquire() as conn:
             png=await conn.fetchval("""SELECT a.preview_png FROM creator_submissions s JOIN assets a USING(asset_id)
                 JOIN users u ON u.telegram_id=s.owner_id WHERE s.submission_id=$1
-                AND (s.owner_id=$2 OR $3 OR (s.status='approved' AND ((NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4)) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid),payments_open())
+                AND (s.owner_id=$2 OR ($3 AND EXISTS(SELECT 1 FROM users m WHERE m.telegram_id=$2
+                    AND NOT m.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions r WHERE r.user_id=m.telegram_id))) OR (s.status='approved' AND ((NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND s.published_at IS NOT NULL) OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))))""",sid,uid,moderator(uid))
         if not png:
             raise HTTPException(404,"Artwork not found")
         return Response(bytes(png),media_type="image/png")
@@ -468,14 +557,14 @@ def install(app, get_user, get_db, get_cache, lock_user):
                  WHERE v.entry_id=e.entry_id AND NOT voter.is_frozen AND NOT EXISTS(
                     SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=v.voter_id)) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
-                WHERE e.week_start=$1 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 30""",w,uid)
+                WHERE e.week_start=$1 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 30""",w,uid)
             voted=await conn.fetchval("SELECT entry_id FROM contest_votes WHERE week_start=$1 AND voter_id=$2",w,uid)
             joined=await conn.fetchval("SELECT 1 FROM contest_entries WHERE week_start=$1 AND owner_id=$2",w,uid)
             leaders=await conn.fetch("""SELECT s.title,(SELECT count(*) FROM contest_votes v JOIN users voter ON voter.telegram_id=v.voter_id
                  WHERE v.entry_id=e.entry_id AND NOT voter.is_frozen AND NOT EXISTS(
                     SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=v.voter_id)) votes
                 FROM contest_entries e JOIN creator_submissions s USING(submission_id) JOIN users u ON u.telegram_id=e.owner_id
-                WHERE e.week_start=$1::date-7 AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 3""",w)
+                WHERE e.week_start=$1::date-7 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id) ORDER BY votes DESC,e.created_at LIMIT 3""",w)
         return {"week":w,"theme":THEMES[((w-date(2026,1,5)).days//7)%len(THEMES)],"ends":w+timedelta(days=7),
                 "items":[dict(r) for r in rows],"voted":voted,"joined":bool(joined),"previous":[dict(r) for r in leaders]}
 
@@ -486,7 +575,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             png=await conn.fetchval("""SELECT a.preview_png FROM contest_entries e
                 JOIN creator_submissions s USING(submission_id) JOIN assets a USING(asset_id)
                 JOIN users u ON u.telegram_id=e.owner_id WHERE e.entry_id=$1 AND e.week_start=$2
-                AND s.status='approved' AND NOT u.is_frozen
+                AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen
                 AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id)""",entry_id,w)
         if png is None:
             raise HTTPException(404,"Artwork not found")
@@ -501,8 +590,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
             await conn.execute("SELECT pg_advisory_xact_lock(61426,3)")
             if await conn.fetchval("SELECT count(*) FROM contest_entries WHERE week_start=$1",w)>=30:
                 raise HTTPException(429,"Contest full")
-            if not await conn.fetchval("SELECT 1 FROM creator_submissions WHERE submission_id=$1 AND owner_id=$2 AND status='approved'",body.submission_id,uid):
-                raise HTTPException(403,"Approved original artwork required")
+            if not await conn.fetchval("SELECT 1 FROM creator_submissions WHERE submission_id=$1 AND owner_id=$2 AND status='approved' AND published_at IS NOT NULL",body.submission_id,uid):
+                raise HTTPException(403,"Published approved original artwork required")
             inserted=await conn.fetchval("""INSERT INTO contest_entries(week_start,owner_id,submission_id) VALUES($1,$2,$3)
                 ON CONFLICT DO NOTHING RETURNING entry_id""",w,uid,body.submission_id)
             if not inserted:
@@ -517,7 +606,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             w=await week(conn)
             if not await conn.fetchval("""SELECT 1 FROM contest_entries e JOIN creator_submissions s USING(submission_id)
                 JOIN users u ON u.telegram_id=e.owner_id WHERE e.entry_id=$1 AND e.week_start=$2 AND e.owner_id<>$3
-                AND s.status='approved' AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id)""",body.entry_id,w,uid):
+                AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=e.owner_id)""",body.entry_id,w,uid):
                 raise HTTPException(400,"Cannot vote for this entry")
             if not await conn.fetchval("""INSERT INTO contest_votes(week_start,voter_id,entry_id) VALUES($1,$2,$3)
                 ON CONFLICT DO NOTHING RETURNING 1""",w,uid,body.entry_id):

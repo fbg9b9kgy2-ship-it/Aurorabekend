@@ -81,6 +81,27 @@ def test_staging_wallet_http(sandbox):
         assert c.post("/api/billing/create-invoice",json={"product_code":"bundle_5_hd"},headers=a).status_code>=400
         assert c.get("/api/me",headers=a).json()["user"]["clean_credits"]==p["user"]["clean_credits"]
         assert c.get("/api/test-wallet",headers=a).json()["hd"]==5
+        # Moderation approval does not expose a listing until its owner publishes.
+        from tests.test_market import art
+        png=art("#11ddee","triangle")
+        async def listing_fixture():
+            async with main.db.acquire() as conn:
+                aid=await conn.fetchval("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
+                    VALUES($1,'drawing','BOT wallet private fixture',$2,$2) RETURNING asset_id""",sandbox+1,png)
+                return await conn.fetchval("""INSERT INTO creator_submissions(owner_id,asset_id,title,category,pixel_hash,perceptual_hash,status)
+                    VALUES($1,$2,'BOT wallet private fixture','other',$3,'0000000000000000','approved') RETURNING submission_id""",
+                    sandbox+1,aid,str(uuid4()))
+        sid=c.portal.call(listing_fixture)
+        purchase={"product_code":"market_sticker_49","listing_id":str(sid),"request_id":str(uuid4()),"expected_price_xtr":29}
+        assert c.post("/api/test-wallet/purchase",headers=a,json=purchase).status_code==404
+        assert c.get("/api/test-wallet",headers=a).json()["balance"]==4851
+        assert c.post(f"/api/creator/{sid}/publish",headers=b).status_code==200
+        paid=c.post("/api/test-wallet/purchase",headers=a,json=purchase)
+        assert paid.status_code==200 and paid.json()["balance"]==4822,paid.text
+        async def hide_fixture():
+            async with main.db.acquire() as conn:
+                await conn.execute("UPDATE creator_submissions SET status='rejected',published_at=NULL WHERE submission_id=$1",sid)
+        c.portal.call(hide_fixture)
 
 @pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires integration services")
 def test_independent_beta_testers(sandbox,monkeypatch):

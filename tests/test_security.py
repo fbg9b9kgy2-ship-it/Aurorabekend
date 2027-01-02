@@ -158,3 +158,44 @@ def test_post_queue_limit_and_release():
         await task
         assert guard.active_posts==47
     asyncio.run(test())
+
+def test_verified_webhook_reserved_lane(monkeypatch):
+    import asyncio
+    from app.main import BoundPostBody,settings
+    monkeypatch.setattr(settings,"telegram_webhook_secret","test-only-lane-secret")
+    async def run():
+        seen=[]
+        async def app(scope,receive,send):
+            seen.append((await receive())["body"])
+        async def receive(): return {"type":"http.request","body":b"{}","more_body":False}
+        async def send(message): pass
+        guard=BoundPostBody(app)
+        guard.active_posts=48
+        scope={"type":"http","method":"POST","path":"/api/tg/webhook",
+               "headers":[(b"x-telegram-bot-api-secret-token",b"test-only-lane-secret")]}
+        await guard(scope,receive,send)
+        assert seen==[b"{}"] and guard.active_webhooks==0 and guard.active_posts==48
+    asyncio.run(run())
+
+def test_rejected_beta_cannot_spend_global_egress(monkeypatch):
+    import asyncio
+    from app import main
+    from types import SimpleNamespace
+    from contextlib import asynccontextmanager
+    calls=[]
+    async def get(key): return "123"
+    @asynccontextmanager
+    async def acquire(): yield object()
+    async def rate(*args): calls.append(args[-1])
+    async def denied(*args): raise HTTPException(403,"Closed beta invitation required")
+    monkeypatch.setattr(main,"cache",SimpleNamespace(get=get))
+    monkeypatch.setattr(main,"db",SimpleNamespace(acquire=acquire))
+    monkeypatch.setattr(main,"enforce_sliding_window",rate)
+    monkeypatch.setattr(main,"enforce_beta",denied)
+    async def run():
+        request=SimpleNamespace(method="GET",url=SimpleNamespace(path="/api/assets/test/image"))
+        with pytest.raises(HTTPException) as error:
+            await main.get_user(request,"Bearer fake")
+        assert error.value.status_code==403
+        assert calls==["authenticated-api"]
+    asyncio.run(run())

@@ -219,6 +219,31 @@ CREATE TABLE IF NOT EXISTS creator_submissions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_creator_pixel_live ON creator_submissions(pixel_hash) WHERE status IN ('pending','approved');
 CREATE INDEX IF NOT EXISTS idx_creator_review ON creator_submissions(status,created_at);
+-- v2.44: database enforces the same registered owner for creator submissions.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_assets_id_owner ON assets(asset_id,owner_id);
+CREATE INDEX IF NOT EXISTS idx_assets_original_sha ON assets(original_sha256,created_at);
+DO $moderation_owner$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_submission_registered_owner'
+                   AND conrelid='creator_submissions'::regclass) THEN
+        ALTER TABLE creator_submissions ADD CONSTRAINT fk_submission_registered_owner
+          FOREIGN KEY(asset_id,owner_id) REFERENCES assets(asset_id,owner_id);
+    END IF;
+END;
+$moderation_owner$;
+ALTER TABLE creator_submissions ADD COLUMN IF NOT EXISTS rights_confirmed_at timestamptz;
+CREATE TABLE IF NOT EXISTS artwork_moderation_audit (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+    actor_id bigint REFERENCES users(telegram_id),
+    action text NOT NULL CHECK(action IN ('registry_check','approve','reject')),
+    technical_status text NOT NULL CHECK(technical_status IN ('clear','review','blocked')),
+    technical_reasons text[] NOT NULL DEFAULT '{}',
+    reason text NOT NULL DEFAULT '' CHECK(char_length(reason)<=300),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_artwork_moderation_audit ON artwork_moderation_audit(submission_id,created_at DESC);
+
 INSERT INTO products(product_code,title,price_xtr,credits,is_active) VALUES
 ('creator_pass_7d','Creator Pass — 7 дней',49,0,true),
 ('market_sticker_49','Aura Market — стикер',29,0,true)
