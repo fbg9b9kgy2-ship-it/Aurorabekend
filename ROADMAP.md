@@ -149,3 +149,5 @@
 - Existing backend permissions, paid export, moderation, ownership keys, AI consent and quotas unchanged. All real payment settings unchanged.
 
 - Fixed home search draft surviving asynchronous feed refresh; regression covers value and no payment POST.
+
+- Original visual inspiration thumbnails are local illustrative examples, not AI output; selecting an idea drafts the matching prompt, and only a deliberate generation request spends credits. Duplicate collection entry removed from studio; collections stay in library.

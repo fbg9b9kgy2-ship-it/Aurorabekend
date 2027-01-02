@@ -118,12 +118,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
   assert.equal(await page.locator('.studio-toolbox button').count(),3);
-  assert.equal(await page.locator('.studio-composer').count(),1);
+  assert.equal(await page.locator('.studio-composer').count(),1);await page.waitForFunction(()=>[...document.querySelectorAll('.visual-idea img')].length===4&&[...document.querySelectorAll('.visual-idea img')].every(i=>i.naturalWidth>0));
   assert.equal(await page.locator('#studioSimple').getAttribute('aria-pressed'),'true');
   assert.equal(await page.evaluate(()=>window.__qaExpand||0),0,'No automatic full-height expansion on launch');
   assert.equal(await page.locator('#studioAdvanced').isVisible(),false);
   assert(await page.locator('#generate').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight),'Primary creation action in first viewport');
-  assert.equal(await page.locator('#homeCreate').count(),0);
+  assert.equal(await page.locator('#homeCreate,#myPacks').count(),0);
   assert(await page.locator('#prompt').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'Prompt starts in first viewport');
 
   const nav=await page.locator('.nav button').evaluateAll(nodes=>nodes.map(n=>({tab:n.dataset.tab,x:n.getBoundingClientRect().x,center:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2,y:n.getBoundingClientRect().bottom})));
