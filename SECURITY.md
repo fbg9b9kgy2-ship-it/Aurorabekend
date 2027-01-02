@@ -1,0 +1,7 @@
+# Security checks and production release gate
+
+The GitHub Actions dependency audit and backend/frontend test workflows run on all branch pushes and pull requests, including `release/**`. The audit builds the same Dockerfile as production and scans the Python distributions installed in that image, separately from the scanner's own environment. It verifies installed package consistency via `pip check`. The strict audit fails on unresolved findings except the existing exact-version Pillow 13.0.0 exception for CVE-2026-137940. The full findings remain visible in logs. The exception is scoped to the exact installed version, blocked by references to ImageMath/_imagingmath in app Python files, and must be reviewed on upgrade. This grep is a guard, not proof of exploit unreachability.
+
+The CI contains no application secrets and no deployments. A passing run is not a release approval. Before a production promotion, verify the exact candidate SHA against both successful workflows, including the dependency audit and the real DB/Redis integration suite. Do not enable real payments based on CI alone.
+
+GitHub scheduled workflows only execute from the repository's default branch; until the workflow is merged there, weekly scheduling is not active. This branch does not change default branch protection/rulesets or production Railway services. Python dependency audit does not scan operating-system packages such as FFmpeg or constitute a complete vulnerability assessment.

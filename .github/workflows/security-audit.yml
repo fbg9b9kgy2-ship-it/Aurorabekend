@@ -1,13 +1,7 @@
 name: Aura dependency security audit
 on:
   push:
-    branches:
-      - 'aura-v*-qa'
-      - 'aura-v2.6.1-staging'
   pull_request:
-    branches:
-      - 'aura-v*-qa'
-      - 'aura-v2.6.1-staging'
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
@@ -16,7 +10,7 @@ permissions:
 jobs:
   dependency-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,16 +18,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Audit resolved runtime dependencies (no credentials)
+      - name: Build runtime image without application secrets
+        run: docker build -t aura-dependency-audit .
+      - name: Check actual runtime package consistency
+        run: docker run --rm --network none --entrypoint python aura-dependency-audit -m pip check
+      - name: Audit installed runtime distributions
+        shell: bash
         run: |
-          python -m venv /tmp/aura-runtime
-          /tmp/aura-runtime/bin/python -m pip install --upgrade "pip>=26.2.2,<27"
-          /tmp/aura-runtime/bin/python -m pip install -r requirements.txt
-          python -m pip install pip-audit
-          # Upstream CVE-2026-137940 affects ImageMath integer divide/modulo only.
-          # No released fixed Pillow version as of 2027-01-02. Fail if the API uses it.
-          if grep -R -nE 'ImageMath|_imagingmath' app --include='*.py'; then exit 1; fi
-          # Preserve the entire unfiltered output in CI. A second strict scan rejects
-          # every finding except this documented, unreachable low-severity advisory.
-          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict || true
-          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict --ignore-vuln CVE-2026-137940
+          set -euo pipefail
+          python -m venv /tmp/aura-audit-tool
+          /tmp/aura-audit-tool/bin/python -m pip install pip-audit
+          container="$(docker create aura-dependency-audit)"
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container":/usr/local/lib/python3.12/site-packages /tmp/aura-runtime
+          pillow_version="$(docker run --rm --network none --entrypoint python aura-dependency-audit -c 'import PIL; print(PIL.__version__)')"
+          # Keep the full findings visible. The final strict scan is the gate.
+          /tmp/aura-audit-tool/bin/python -m pip_audit --path /tmp/aura-runtime --strict || true
+          if [ "$pillow_version" = "13.0.0" ]; then
+            # Existing narrowly scoped exception: upstream CVE-2026-137940.
+            # Do not silently extend it to a different Pillow release.
+            if grep -R -nE 'ImageMath|_imagingmath' app --include='*.py'; then exit 1; fi
+            echo "::warning::Existing CVE-2026-137940 exception applies to Pillow 13.0.0; re-review on upgrade."
+            /tmp/aura-audit-tool/bin/python -m pip_audit --path /tmp/aura-runtime --strict --ignore-vuln CVE-2026-137940
+          else
+            /tmp/aura-audit-tool/bin/python -m pip_audit --path /tmp/aura-runtime --strict
+          fi
