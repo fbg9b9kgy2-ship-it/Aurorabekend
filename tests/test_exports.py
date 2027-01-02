@@ -46,3 +46,29 @@ def test_webm_profile(tmp_path):
 
 def test_ban_export():
     assert not allowed_action("full","GET","/api/assets/11111111-1111-4111-8111-111111111111/export")
+
+
+def test_rejected_export_does_not_consume_shared_quota(monkeypatch):
+    from uuid import UUID
+    from fastapi import HTTPException
+    from app import main
+    calls=[]
+    async def limiter(*args):
+        calls.append(args[-1])
+    async def missing(*args):
+        raise HTTPException(404,"Asset not found")
+    monkeypatch.setattr(main,"enforce_sliding_window",limiter)
+    monkeypatch.setattr(main,"owned_image",missing)
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(main.export_asset(UUID("11111111-1111-4111-8111-111111111111"),uid=123))
+    assert err.value.status_code==404
+    assert calls==["sticker-export"]
+
+
+def test_default_style_follows_prompt():
+    from app.images import sticker_instruction
+    from app.main import GenerateRequest
+    request=GenerateRequest(prompt="a watercolor dog",consent=True)
+    assert request.preset_code=="custom"
+    instruction=sticker_instruction(request.preset_code,request.prompt)
+    assert "a watercolor dog" in instruction and "cyberpunk" not in instruction

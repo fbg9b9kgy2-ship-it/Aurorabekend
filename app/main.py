@@ -95,7 +95,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.50.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.51.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -571,14 +571,15 @@ export_lock = asyncio.Lock()
 async def export_asset(asset_id:UUID, format:Literal["webp","webm"]="webp",
                        effect:Literal["pulse","float","wiggle"]="pulse",uid=Depends(get_user)):
     await enforce_sliding_window(cache,uid,3,60,"sticker-export")
-    await enforce_sliding_window(cache,uid,10,86400,"sticker-export-daily")
-    await enforce_sliding_window(cache,0,40,86400,"sticker-export-global")
-    raw=await owned_image(asset_id,uid)
     if format=="webm" and not video_available():
         raise HTTPException(503,"Video export unavailable")
+    raw=await owned_image(asset_id,uid)
     if export_lock.locked():
         raise HTTPException(429,"Export busy; try again shortly")
     async with export_lock:
+        # Reject unauthorized/missing assets and busy requests before consuming shared capacity.
+        await enforce_sliding_window(cache,uid,10,86400,"sticker-export-daily")
+        await enforce_sliding_window(cache,0,40,86400,"sticker-export-global")
         try:
             output=await video_webm(raw,effect) if format=="webm" else await asyncio.to_thread(whatsapp_webp,raw)
         except (ValueError, RuntimeError, TimeoutError):
@@ -621,7 +622,7 @@ async def send_asset(asset_id: UUID, uid=Depends(get_user)):
 class GenerateRequest(BaseModel):
     engine: Literal["auto","flux_schnell","flux_klein"] = "auto"
     use_paid: bool = False
-    preset_code: str = "cyber_cat"
+    preset_code: str = "custom"
     prompt: str = Field(min_length=1,max_length=1000)
     consent: StrictBool
 

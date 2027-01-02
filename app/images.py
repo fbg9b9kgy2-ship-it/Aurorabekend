@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from app.config import settings
 
 PRESETS = {
+    "custom": "original sticker, visually follow the user's description without imposing an art style",
     "cyber_cat": "cyberpunk neon sticker",
     "anime_boss": "expressive anime sticker",
     "crypto_gift": "glowing gift sticker",

@@ -4,6 +4,12 @@ on:
     branches:
       - 'aura-v*-qa'
       - 'aura-v2.6.1-staging'
+  pull_request:
+    branches:
+      - 'aura-v*-qa'
+      - 'aura-v2.6.1-staging'
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
