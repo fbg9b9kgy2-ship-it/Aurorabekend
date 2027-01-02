@@ -26,7 +26,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
   if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
-  if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){},disableVerticalSwipes(){},enableVerticalSwipes(){},openTelegramLink(url){(window.__qaTelegramLinks??=[]).push(url)}}}'});
+  if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){window.__qaExpand=(window.__qaExpand||0)+1},close(){window.__qaClose=(window.__qaClose||0)+1},disableVerticalSwipes(){},enableVerticalSwipes(){},openTelegramLink(url){(window.__qaTelegramLinks??=[]).push(url)}}}'});
   if(url.hostname!=='aura-api-staging-f1206148.up.railway.app'){externalCalls.push(url.hostname);return route.abort();}
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
@@ -116,11 +116,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
-  assert.equal(await page.locator('.create-methods .method').count(),4);
-  assert.equal(await page.locator('#openTextStudio').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(215, 250, 84)');
-  assert(await page.locator('.studio-mosaic').evaluate(el=>{const a=el.querySelector('#openTextStudio').getBoundingClientRect(),p=el.querySelector('#openPhotoEditor').getBoundingClientRect(),d=el.querySelector('#openEditor').getBoundingClientRect();return a.right<=p.left+1&&a.height>p.height*2&&Math.abs(a.bottom-d.bottom)<2;}),'AI hero occupies the full left mosaic column');
-  assert(await page.locator('.create-methods').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60),'Creation methods visible on first screen');
-  assert.equal(await page.locator('#studioAdvanced').getAttribute('open'),null);
+  assert.equal(await page.locator('.studio-toolbox button').count(),3);
+  assert.equal(await page.locator('.studio-composer').count(),1);
+  assert.equal(await page.locator('#studioSimple').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>window.__qaExpand||0),0,'No automatic full-height expansion on launch');
+  assert.equal(await page.locator('#studioAdvanced').isVisible(),false);
+  assert(await page.locator('#generate').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight),'Primary creation action in first viewport');
   assert.equal(await page.locator('#homeGallery,#homeMarket,#homeChallenge').count(),0);
   assert(await page.locator('#prompt').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'Prompt starts in first viewport');
 
@@ -147,7 +148,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
 
-  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');if(await page.locator('#openTextStudio').count())assert.equal(await page.locator('#openTextStudio').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(215, 250, 84)');assert(await noOverflow(),'Light UI overflow');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await noOverflow(),'Light UI overflow');
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
@@ -172,6 +173,16 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#agentApply').click();
   assert.equal(await page.locator('#prompt').inputValue(),'Кот в космосе');
   assert(!postCalls.includes('/api/studio/generate'));
+  const beforeQuick=postCalls.length;
+  await page.locator('#studioPro').click();assert(await page.locator('#studioAdvanced').isVisible());assert.equal(await page.evaluate(()=>window.__qaExpand),1);
+  assert.equal(await page.locator('#prompt').inputValue(),'Кот в космосе');
+  await page.locator('#studioSimple').click();assert(!(await page.locator('#studioAdvanced').isVisible()));
+  page.once('dialog',d=>d.dismiss());await page.locator('#quickCopilot').click();
+  assert.equal(postCalls.length,beforeQuick,'Declining consent must not send a POST');
+  page.once('dialog',d=>d.accept());await page.locator('#quickCopilot').click();
+  await page.locator('#studioSuggestion').waitFor();await page.locator('#quickApply').click();
+  assert.equal(await page.locator('#prompt').inputValue(),'Кот в космосе');
+  assert.equal(postCalls.length,beforeQuick+1);assert(!postCalls.includes('/api/studio/generate'));
   // Prompt is account-scoped and survives mini-app reload; clearing removes it.
   const savedText=await page.locator('#prompt').inputValue();
   assert(await page.locator('#textDraftStatus').textContent()==='Черновик сохранён на устройстве');
@@ -181,6 +192,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.evaluate(()=>localStorage.getItem('aura:text-draft:v1:12345')),null);
   await page.locator('[data-prompt-idea="0"]').click();
   await page.locator('[data-tab="gallery"]').click();await page.locator('#galleryPreview').waitFor();
+  await page.locator('#returnChat').click();assert.equal(await page.evaluate(()=>window.__qaClose),1);
   await page.locator('#exportSticker').click();await page.locator('[data-export-fx="wiggle"]').click();assert.equal(await page.locator('#exportImage').getAttribute('data-effect'),'wiggle');await page.locator('#exportVideo').click();await page.waitForFunction(()=>document.getElementById('exportStatus')?.textContent.includes('Файл готов.'));assert(calls.some(p=>p.endsWith('/export')));assert(await noOverflow(),'Export modal overflow');await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
   const beforePlans=postCalls.length;
@@ -222,7 +234,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.locator('#drawingName').inputValue(),'МОЙ ТЕКСТ');
   await page.locator('#closeModal').click();await page.evaluate(()=>localStorage.removeItem('aura-drawing-v1:12345'));
   assert.equal(postCalls.length,beforeTemplates,'local template editing must not call server');
-  await page.locator('#studioAdvanced summary').click();
+  await page.locator('#studioPro').click();
   assert.equal(await page.locator('#studioStyle option').count(),28);assert.equal(await ad('studio').count(),0,'dismissal persists after rerender');
   await page.locator('#prompt').fill('Кот на Луне');await page.locator('#studioStyle').selectOption('space');
   assert.equal(await page.locator('#prompt').inputValue(),'Кот на Луне','prompt should survive style change');

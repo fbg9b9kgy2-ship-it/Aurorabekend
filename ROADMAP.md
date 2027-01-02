@@ -137,3 +137,8 @@
 
 - Новый асимметричный рабочий экран: крупное AI-полотно и три цветных инструмента, плавающая навигация, контрастная типографика, отдельные композиции ленты, каталога, галереи и редактора. Светлый и тёмный варианты; прозрачные превью без подложек. Проверять на узких экранах; это дизайн-гипотеза для аудитории Gen Z, не результат пользовательского A/B.
 - Публикация Telegram: отдельный выбор эмоции каждого стикера (16 допустимых emoji), подтверждение прав и видимость ссылки. Сервер проверяет точное соответствие UUID собственному набору и сохраняет выбор в существующем снимке публикации; старые снимки совместимы, повтор запроса использует исходный выбор. Реальные платежи отключены. Новых AI вызовов нет.
+
+### v2.53 — creation-first workspace
+- Fast / Pro modes, prompt-first layout, contextual local ideas, explicit single-request Copilot with consent; no image generation without separate confirmation.
+- Telegram Mini App no longer forces expand on boot; Pro mode may explicitly expand and gallery can close back to chat. Native compact behavior depends on Telegram client.
+- No production, payment, provider, or ownership-policy changes.
