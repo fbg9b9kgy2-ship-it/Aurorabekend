@@ -6,7 +6,7 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[],initialShare="",production=false){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[],initialShare="",production=false,commerce={}){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let invited=false,accepted=false,applied=false,full=false,language=initialLanguage,creatorSubmissions=[];
@@ -22,7 +22,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   {submission_id:pid,title:'BOT заблокированная работа',category:'animals',status:'pending',mine:false,author_name:'BOT автор',technical_status:'blocked',technical_reasons:['registry_mismatch'],matches:[]},
   {submission_id:id,title:'BOT моя работа',category:'animals',status:'pending',mine:true,technical_status:'clear',technical_reasons:[],matches:[]}
  ];
- const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:true,following:false,reposted:false,reposts:0}];
+ const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:commerce.saleEligible??true,following:false,reposted:false,reposts:0}];
  let profileLiked=false;
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
@@ -80,7 +80,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){assert.equal(route.request().postDataJSON().consent,true);engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
-  else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:scope==='reposted'?x.reposted:true),payments_enabled:false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
+  else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:scope==='reposted'?x.reposted:true),payments_enabled:commerce.marketPayments??false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=route.request().postDataJSON().enabled;result={enabled:items[0].favorite};}
   else if(url.pathname.endsWith('/profile')){result={creator_key:id,author_name:'Автор',mine:false,work_count:1,followers:items[0].following?1:0,profile_likes:profileLiked?1:0,liked:profileLiked,following:items[0].following};}
   else if(url.pathname.startsWith('/api/creators/')&&url.pathname.endsWith('/like')){profileLiked=route.request().postDataJSON().enabled;result={enabled:profileLiked,profile_likes:profileLiked?1:0};}
@@ -118,6 +118,29 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
+ // Public-only work must not become purchasable merely because a beta wallet is available.
+ {
+  const {ctx,page,errors,postCalls}=await setup(browser,390,844,false,true,1,false,"ru",[],"",false,{saleEligible:false,marketPayments:true});
+  await page.locator('[data-tab="market"]').click();await page.locator('#marketGrid').waitFor();
+  assert.equal(await page.locator('[data-market-buy]').textContent(),'Подробнее');
+  assert(await page.locator('#marketGrid').getByText('Не продаётся',{exact:true}).isVisible());
+  await page.locator('[data-market-buy]').click();
+  assert(await page.getByText('Работа только для просмотра. Купить её сейчас нельзя.').isVisible());
+  assert.equal(await page.locator('#marketTestPanel,#shopPay,#testMarketPay').count(),0);
+  assert(!postCalls.includes('/api/billing/create-invoice')&&!postCalls.includes('/api/test-wallet/purchase'));
+  assert.equal(errors.length,0,errors.join('\n'));await ctx.close();
+ }
+ // A stale open catalog cannot advertise live checkout when the profile flag is closed.
+ {
+  const {ctx,page,errors,postCalls}=await setup(browser,390,844,false,false,1,false,"ru",[],"",false,{marketPayments:true});
+  await page.locator('[data-tab="market"]').click();await page.locator('#marketGrid').waitFor();
+  assert.equal(await page.locator('[data-market-buy]').textContent(),'Подробнее');
+  await page.locator('[data-market-buy]').click();
+  assert(await page.getByText('Оплата пока отключена. Stars не списываются.').isVisible());
+  assert.equal(await page.locator('#shopPay').count(),0);
+  assert(!postCalls.includes('/api/billing/create-invoice'));
+  assert.equal(errors.length,0,errors.join('\n'));await ctx.close();
+ }
  for(const [width,height] of [[320,568],[390,844],[430,932]]){
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
@@ -275,6 +298,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
 
   page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
+  assert(await page.getByText('Фон только для проверки · файл не меняется').isVisible());
+  assert(await page.getByText('Водяной знак остаётся в скачанном файле и при отправке, пока не открыт чистый экспорт.').isVisible());
   const stickerSurface=()=>page.locator('#galleryPreview .preview-stage').evaluate(el=>({image:getComputedStyle(el).backgroundImage,color:getComputedStyle(el).backgroundColor}));
   assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
   await page.locator('#galleryContrast').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(21, 18, 29)'});
