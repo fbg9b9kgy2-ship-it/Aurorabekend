@@ -49,13 +49,7 @@ fi
 report=$(psql -X -qAt -v ON_ERROR_STOP=1 -F '|' -f "$root/restore_audit.sql" 2>/dev/null) || {
   echo 'AURA_RESTORE_AUDIT_FAILED'; exit 1;
 }
-[[ $(printf '%s\n' "$report" | grep -Ec '^(fail|review|info)\|[a-z_]+\|[0-9]+ counts and check names only; no personally identifying records.
-if printf '%s\n' "$report" | awk -F'|' '$1=="fail" && $3!=0 {bad=1} END {exit bad?0:1}'; then
-  echo 'AURA_RESTORE_INCONSISTENT'
-  exit 1
-fi
-echo 'AURA_RESTORE_OK (review flags still require independent review)'
-) == 25 ]] || { echo 'AURA_RESTORE_INCOMPLETE'; exit 1; }
+[[ $(printf '%s\n' "$report" | grep -Ec '^(fail|review|info)\|[a-z_]+\|[0-9]+$') == 25 ]] || { echo 'AURA_RESTORE_INCOMPLETE'; exit 1; }
 printf '%s\n' "$report"
 # Exact counts and check names only; no personally identifying records.
 if printf '%s\n' "$report" | awk -F'|' '$1=="fail" && $3!=0 {bad=1} END {exit bad?0:1}'; then
