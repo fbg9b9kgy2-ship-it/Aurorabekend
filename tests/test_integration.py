@@ -401,7 +401,13 @@ def test_production_owner_pilot_invoices(monkeypatch):
         async def new_asset():
             async with main.db.acquire() as conn:
                 return str(await conn.fetchval("INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png) VALUES($1,'test','test',$2,$2) RETURNING asset_id",owner,b"fixture"))
-        aid=client.portal.call(new_asset)
+        sample_path="/api/admin/payment-pilot-sample"
+        assert client.post(sample_path,json={},headers=other_auth).status_code==403
+        sample=client.post(sample_path,json={},headers=auth)
+        assert sample.status_code==200,sample.text
+        aid=sample.json()["asset"]["asset_id"]
+        assert sample.json()["asset"]["is_watermarked"]
+        assert client.post(sample_path,json={},headers=auth).json()["asset"]["asset_id"]==aid
         aid2=client.portal.call(new_asset)
         path="/api/billing/create-invoice"
         body={"product_code":"remove_watermark_35","asset_id":aid,"expected_price_xtr":35}

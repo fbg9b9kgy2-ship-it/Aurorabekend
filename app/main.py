@@ -1214,6 +1214,40 @@ async def ai_plans(uid=Depends(get_user)):
         return {"products":result,"daily_limit":PAID_USER_DAILY_LIMIT,
                 "payments_enabled":features(uid)["ai_sales"] and features()["generation"] and not blocked}
 
+@app.post("/api/admin/payment-pilot-sample")
+async def payment_pilot_sample(uid=Depends(get_user)):
+    """One deterministic private watermarked QA asset; never calls an AI provider."""
+    if not payment_pilot_configured() or not payment_actor_allowed(uid):
+        raise HTTPException(403,"Owner pilot required")
+    await enforce_sliding_window(cache,uid,3,60,"payment-pilot-sample")
+    from io import BytesIO
+    from PIL import Image, ImageDraw
+    from app.images import prepare_sticker
+    async with db.acquire() as conn, conn.transaction():
+        await lock_user(conn,uid)
+        await ensure_action(conn,uid,"POST","/api/admin/payment-pilot-sample")
+        if await conn.fetchval("SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
+            raise HTTPException(403,"Account frozen")
+        existing=await conn.fetchrow("""SELECT asset_id,preset_code,prompt,is_watermarked,work_key FROM assets
+            WHERE owner_id=$1 AND preset_code='pilot_sample' ORDER BY created_at LIMIT 1""",uid)
+        if existing:
+            return {"asset":asset_data(existing)}
+        await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
+        if not (await storage_availability(conn))["free_available"]:
+            raise HTTPException(409,"Storage unavailable")
+        image=Image.new("RGBA",(512,512),(0,0,0,0))
+        draw=ImageDraw.Draw(image)
+        draw.rounded_rectangle((80,80,432,432),radius=100,fill=(32,28,49,255))
+        draw.line([(150,259),(224,333),(365,172)],fill=(126,236,185,255),width=39,joint="curve")
+        buf=BytesIO()
+        image.save(buf,format="PNG")
+        clean,preview=prepare_sticker(buf.getvalue())
+        row=await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
+            VALUES($1,'pilot_sample','AURA QA · платёжный образец',$2,$3)
+            RETURNING asset_id,preset_code,prompt,is_watermarked,work_key""",uid,preview,clean)
+    return {"asset":asset_data(row)}
+
+
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
     if closed_beta_required() or not payment_eligible(uid):
