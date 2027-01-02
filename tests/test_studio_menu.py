@@ -89,3 +89,57 @@ def test_engine_dispatch_is_allowlisted(monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(main.generate(main.GenerateRequest(prompt="cat",consent=True,engine="flux_klein"),123))
     assert e.value.status_code==503 and calls==["fast","klein"]
+
+
+def test_staging_webhook_is_opt_in_and_never_redirects(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", STAGING_ID)
+    for k,v in {"railway_environment_name":"staging","public_base_url":main.STAGING_BASE,
+                "payments_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False,
+                "rewarded_enabled":False,"closed_beta_enabled":True,"bot_token":"test-only",
+                "telegram_webhook_secret":"s"*48,"staging_webhook_sync_enabled":False}.items():
+        monkeypatch.setattr(main.settings,k,v)
+    calls=[]
+    username="AuraIA261bot"
+    target=main.STAGING_BASE+"/api/tg/webhook"
+    info={"url":""}
+    async def fake(method,data):
+        nonlocal info
+        calls.append(method)
+        if method=="getMe": return {"username":username}
+        if method=="getWebhookInfo": return info
+        if method=="setWebhook":
+            assert data=={"url":target,"secret_token":"s"*48,
+                          "allowed_updates":["message","pre_checkout_query"],"drop_pending_updates":False}
+            info={"url":data["url"],"allowed_updates":data["allowed_updates"]}
+            return True
+        raise AssertionError("Unexpected Telegram call")
+    monkeypatch.setattr(main,"tg_call",fake)
+    asyncio.run(main.sync_staging_webhook())
+    assert not calls
+    monkeypatch.setattr(main.settings,"staging_webhook_sync_enabled",True)
+    username="AuraIA27bot"
+    asyncio.run(main.sync_staging_webhook())
+    assert calls==["getMe"]
+    calls.clear()
+    username="AuraIA261bot"
+    info={"url":"https://elsewhere.example/webhook"}
+    asyncio.run(main.sync_staging_webhook())
+    assert calls==["getMe","getWebhookInfo"]
+    calls.clear()
+    info={"url":""}
+    asyncio.run(main.sync_staging_webhook())
+    assert calls==["getMe","getWebhookInfo","setWebhook","getWebhookInfo"]
+    calls.clear()
+    asyncio.run(main.sync_staging_webhook())
+    assert calls==["getMe","getWebhookInfo","setWebhook","getWebhookInfo"]
+    calls.clear()
+    for k,bad in (("telegram_webhook_secret","short"),("railway_environment_name","production"),
+                  ("public_base_url","https://elsewhere.example"),("closed_beta_enabled",False),
+                  ("rewarded_enabled",True),("payments_enabled",True)):
+        with monkeypatch.context() as patch:
+            patch.setattr(main.settings,k,bad)
+            asyncio.run(main.sync_staging_webhook())
+            assert not calls
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","other")
+    asyncio.run(main.sync_staging_webhook())
+    assert not calls

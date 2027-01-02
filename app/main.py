@@ -101,6 +101,7 @@ async def lifespan(_: FastAPI):
         await seed_test_wallet(cache)
         log.warning("AURA_GENERATOR_CONFIG enabled=%s account_valid=%s token_present=%s daily_limit=%s total_limit=%s", settings.image_generation_enabled, bool(re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)), bool(settings.cloudflare_api_token.strip()), settings.image_daily_global_limit, settings.image_total_limit)
         await sync_staging_bot_menu()
+        await sync_staging_webhook()
         if monitor_enabled():
             monitor_task = asyncio.create_task(monitor_loop(db),name="antifraud-monitor")
         yield
@@ -491,7 +492,9 @@ async def launch_readiness(uid=Depends(get_user)):
             "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
                      "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
                      "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
-                     "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open(),"closed_beta_required":closed_beta_required()},
+                     "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open(),"closed_beta_required":closed_beta_required(),
+                     "telegram_webhook_secret_configured":bool(re.fullmatch(r"[A-Za-z0-9_-]{32,256}",settings.telegram_webhook_secret)),
+                     "staging_webhook_sync_enabled":settings.staging_webhook_sync_enabled},
             "counts":dict(counts),"capacity":{"total_cap":total_cap,"total_left":max(0,total_cap-counts["total_attempts"]),
                "free_daily_cap":free_cap,"free_daily_left":max(0,free_cap-counts["free_attempts_24h"]),
                "paid_daily_cap":paid_cap,"paid_daily_left":max(0,paid_cap-counts["paid_attempts_24h"]),
@@ -924,6 +927,44 @@ async def sync_staging_bot_menu():
         log.warning("AURA_STAGING_MENU verification failed web_app=%s expected_url=false",kind=="web_app")
     except Exception:
         log.warning("AURA_STAGING_MENU unavailable")
+
+async def sync_staging_webhook():
+    """Opt-in reconciliation of the known test bot only; never redirect a foreign endpoint."""
+    if not settings.staging_webhook_sync_enabled:
+        return
+    if (os.getenv("RAILWAY_ENVIRONMENT_ID") != STAGING_ID
+            or settings.railway_environment_name != "staging"
+            or settings.public_base_url.rstrip("/") != STAGING_BASE
+            or not beta_open() or not settings.closed_beta_enabled or settings.rewarded_enabled
+            or not settings.bot_token
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
+        log.warning("AURA_STAGING_WEBHOOK skipped: unsafe or incomplete configuration")
+        return
+    target = STAGING_BASE + "/api/tg/webhook"
+    allowed = ["message", "pre_checkout_query"]
+    try:
+        identity = await tg_call("getMe", {})
+        if not isinstance(identity, dict) or str(identity.get("username", "")).lower() != "auraia261bot":
+            log.warning("AURA_STAGING_WEBHOOK skipped: unexpected bot identity")
+            return
+        info = await tg_call("getWebhookInfo", {})
+        if not isinstance(info, dict) or info.get("url") not in ("", target):
+            log.warning("AURA_STAGING_WEBHOOK skipped: existing destination differs")
+            return
+        # Telegram does not expose its saved secret. Reapply the configured secret
+        # on a known endpoint, preserving pending updates and supported callbacks.
+        ok = await tg_call("setWebhook", {"url": target, "secret_token": settings.telegram_webhook_secret,
+                                         "allowed_updates": allowed, "drop_pending_updates": False})
+        if ok is not True:
+            raise ValueError("Webhook update not confirmed")
+        confirmed = await tg_call("getWebhookInfo", {})
+        if isinstance(confirmed, dict) and confirmed.get("url") == target and set(confirmed.get("allowed_updates") or []) == set(allowed):
+            log.warning("AURA_STAGING_WEBHOOK verified destination and updates")
+        else:
+            log.warning("AURA_STAGING_WEBHOOK verification incomplete")
+    except Exception:
+        log.warning("AURA_STAGING_WEBHOOK unavailable")
+
 
 class InvoiceRequest(BaseModel):
     product_code: str

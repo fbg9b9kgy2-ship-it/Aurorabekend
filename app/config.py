@@ -4,6 +4,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     bot_token: str = ""
     telegram_webhook_secret: str = ""
+    staging_webhook_sync_enabled: bool = False
     ads_s2s_secret: str = ""
     database_url: str = ""
     admin_database_url: str = ""
