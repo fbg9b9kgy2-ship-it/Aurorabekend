@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     bot_token: str = ""
     telegram_webhook_secret: str = ""
     staging_webhook_sync_enabled: bool = False
+    production_bot_sync_enabled: bool = False
+    production_migrate_legacy: bool = False
     ads_s2s_secret: str = ""
     database_url: str = ""
     admin_database_url: str = ""

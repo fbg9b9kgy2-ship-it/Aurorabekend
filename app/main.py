@@ -61,6 +61,7 @@ def validate_staging_launch_config():
 async def lifespan(_: FastAPI):
     global db, cache
     validate_staging_launch_config()
+    await verify_production_bot_identity()
     if not settings.database_url or not settings.redis_url:
         raise RuntimeError("DATABASE_URL and REDIS_URL are required")
     if settings.payments_enabled and (not settings.bot_token or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
@@ -102,6 +103,7 @@ async def lifespan(_: FastAPI):
         log.warning("AURA_GENERATOR_CONFIG enabled=%s account_valid=%s token_present=%s daily_limit=%s total_limit=%s", settings.image_generation_enabled, bool(re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id)), bool(settings.cloudflare_api_token.strip()), settings.image_daily_global_limit, settings.image_total_limit)
         await sync_staging_bot_menu()
         await sync_staging_webhook()
+        await sync_production_bot()
         if monitor_enabled():
             monitor_task = asyncio.create_task(monitor_loop(db),name="antifraud-monitor")
         yield
@@ -120,6 +122,8 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
 
 # Authorize the checked-in inline program, not arbitrary injected inline scripts.
 PRODUCTION_ID = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
+PRODUCTION_BASE = "https://aurorabekend-production.up.railway.app"
+PRODUCTION_MENU_URL = PRODUCTION_BASE + "/preview"
 PREVIEW_FILE=Path(__file__).resolve().parents[1] / "frontend" / "index.html"
 PREVIEW_TEMPLATE=PREVIEW_FILE.read_text(encoding="utf-8")
 
@@ -977,6 +981,88 @@ async def sync_staging_webhook():
         log.warning("AURA_STAGING_WEBHOOK unavailable")
 
 
+async def verify_production_bot_identity():
+    """Never serve the main environment using a test or unrelated bot token."""
+    if not is_production_environment():
+        return
+    if (settings.railway_environment_name != "production"
+            or settings.public_base_url.rstrip("/") != PRODUCTION_BASE
+            or not settings.bot_token
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
+        raise RuntimeError("Production bot configuration is incomplete")
+    try:
+        identity=await tg_call("getMe", {})
+    except HTTPException:
+        raise RuntimeError("Production bot identity could not be verified") from None
+    if not isinstance(identity,dict) or str(identity.get("username","")).lower()!="auraia27bot":
+        raise RuntimeError("Unexpected identity for production bot")
+    log.warning("AURA_PRODUCTION_BOT identity verified")
+
+
+async def sync_production_bot():
+    """Link only the known main bot; never silently take over an existing destination."""
+    if not is_production_environment() or not settings.production_bot_sync_enabled:
+        return
+    if (settings.railway_environment_name != "production"
+            or settings.public_base_url.rstrip("/") != PRODUCTION_BASE
+            or not settings.bot_token
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
+        log.warning("AURA_PRODUCTION_BOT sync skipped: configuration incomplete")
+        return
+    target=PRODUCTION_BASE+"/api/tg/webhook"
+    legacy_webhook="https://aurorabekend.onrender.com/api/tg/webhook"
+    legacy_menu="https://fbg9b9kgy2-ship-it.github.io/Aurafrontend/"
+    allowed=["message","pre_checkout_query"]
+    try:
+        # Recheck identity at the mutation boundary even if called outside lifespan.
+        identity=await tg_call("getMe", {})
+        if not isinstance(identity,dict) or str(identity.get("username","")).lower()!="auraia27bot":
+            log.warning("AURA_PRODUCTION_BOT sync skipped: unexpected identity")
+            return
+        info=await tg_call("getWebhookInfo", {})
+        menu=await tg_call("getChatMenuButton", {})
+        if not isinstance(info,dict) or not isinstance(menu,dict):
+            log.warning("AURA_PRODUCTION_BOT sync skipped: unavailable existing configuration")
+            return
+        previous=info.get("url")
+        menu_app=menu.get("web_app")
+        menu_url=menu_app.get("url") if isinstance(menu_app,dict) else None
+        webhook_ok=previous in ("",target) or (settings.production_migrate_legacy and previous==legacy_webhook)
+        menu_ok=menu.get("type") in ("default","commands") or (
+            menu.get("type")=="web_app" and (menu_url==PRODUCTION_MENU_URL or
+             (settings.production_migrate_legacy and menu_url in (legacy_menu,legacy_menu.rstrip("/")))))
+        if not webhook_ok or not menu_ok:
+            webhook_kind="legacy" if previous==legacy_webhook else "empty" if previous=="" else "current" if previous==target else "other"
+            menu_kind="legacy" if menu_url in (legacy_menu,legacy_menu.rstrip("/")) else "current" if menu_url==PRODUCTION_MENU_URL else "default" if menu.get("type") in ("default","commands") else "other"
+            log.warning("AURA_PRODUCTION_BOT takeover blocked webhook=%s menu=%s",webhook_kind,menu_kind)
+            return
+        if await tg_call("setWebhook",{"url":target,"secret_token":settings.telegram_webhook_secret,
+                                       "allowed_updates":allowed,"drop_pending_updates":False}) is not True:
+            raise ValueError("Webhook update not confirmed")
+        confirmed=await tg_call("getWebhookInfo",{})
+        if not isinstance(confirmed,dict) or confirmed.get("url")!=target or set(confirmed.get("allowed_updates") or [])!=set(allowed):
+            log.warning("AURA_PRODUCTION_BOT webhook verification incomplete")
+            return
+        if menu_url!=PRODUCTION_MENU_URL:
+            if await tg_call("setChatMenuButton",{"menu_button":{"type":"web_app","text":"AURA","web_app":{"url":PRODUCTION_MENU_URL}}}) is not True:
+                raise ValueError("Menu update not confirmed")
+        confirmed_menu=await tg_call("getChatMenuButton",{})
+        if (isinstance(confirmed_menu,dict) and confirmed_menu.get("type")=="web_app"
+                and isinstance(confirmed_menu.get("web_app"),dict)
+                and confirmed_menu["web_app"].get("url")==PRODUCTION_MENU_URL):
+            log.warning("AURA_PRODUCTION_BOT webhook and menu verified")
+        else:
+            log.warning("AURA_PRODUCTION_BOT menu verification incomplete")
+    except Exception:
+        log.warning("AURA_PRODUCTION_BOT sync unavailable")
+
+
+def active_menu_url():
+    if is_production_environment():
+        return PRODUCTION_MENU_URL if settings.public_base_url.rstrip("/")==PRODUCTION_BASE else None
+    return STAGING_MENU_URL if settings.public_base_url.rstrip("/")==STAGING_BASE else None
+
+
 class InvoiceRequest(BaseModel):
     product_code: str
     asset_id: UUID|None = None
@@ -1373,8 +1459,9 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 if command in ("/paysupport","/support") and (closed_beta_required() or not settings.payments_enabled):
                     message+=" Реальные платежи сейчас отключены."
                 payload={"chat_id":uid,"text":message}
-                if command in ("/start","/terms","/privacy","/paysupport","/support") and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
-                    label,url="✨ Создать стикер",STAGING_MENU_URL
+                menu_url=active_menu_url()
+                if command in ("/start","/terms","/privacy","/paysupport","/support") and menu_url:
+                    label,url="✨ Создать стикер",menu_url
                     if command=="/start" and len(parts)==2:
                         target=share_target(parts[1])
                         if target:
@@ -1382,7 +1469,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                                 available=await share_available(conn,target)
                             if available:
                                 label="Открыть работу" if target[0]=="work" else "Открыть автора"
-                                url=STAGING_MENU_URL+"?share="+target[0]+"_"+str(target[1])
+                                url=menu_url+"?share="+target[0]+"_"+str(target[1])
                                 payload["text"]="Вам поделились творчеством в AURA. "+("Участие в закрытой бете проверяется при входе." if closed_beta_required() else "Откройте карточку в приложении.")
                             else:
                                 payload["text"]="Эта работа или профиль больше недоступны."

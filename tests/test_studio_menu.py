@@ -143,3 +143,58 @@ def test_staging_webhook_is_opt_in_and_never_redirects(monkeypatch):
     monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID","other")
     asyncio.run(main.sync_staging_webhook())
     assert not calls
+
+
+def test_production_bot_connection_never_takes_over_without_permission(monkeypatch):
+    import pytest
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.PRODUCTION_ID)
+    for k,v in {"railway_environment_name":"production","public_base_url":main.PRODUCTION_BASE,
+                "bot_token":"test-only","telegram_webhook_secret":"s"*48,
+                "production_bot_sync_enabled":True,"production_migrate_legacy":False}.items():
+        monkeypatch.setattr(main.settings,k,v)
+    calls=[]
+    username="AuraIA261bot"
+    webhook={"url":"https://aurorabekend.onrender.com/api/tg/webhook"}
+    menu={"type":"web_app","web_app":{"url":"https://fbg9b9kgy2-ship-it.github.io/Aurafrontend/"}}
+    async def tg(method,data):
+        nonlocal webhook,menu
+        calls.append(method)
+        if method=="getMe": return {"username":username}
+        if method=="getWebhookInfo": return webhook
+        if method=="getChatMenuButton": return menu
+        if method=="setWebhook":
+            assert data["url"]==main.PRODUCTION_BASE+"/api/tg/webhook"
+            assert data["secret_token"]=="s"*48 and data["drop_pending_updates"] is False
+            webhook={"url":data["url"],"allowed_updates":data["allowed_updates"]}
+            return True
+        if method=="setChatMenuButton": menu=data["menu_button"];return True
+        raise AssertionError("Unexpected Telegram call")
+    monkeypatch.setattr(main,"tg_call",tg)
+    with pytest.raises(RuntimeError,match="Unexpected identity"):
+        asyncio.run(main.verify_production_bot_identity())
+    calls.clear()
+    asyncio.run(main.sync_production_bot())
+    assert calls==["getMe"]
+    calls.clear()
+    username="AuraIA27bot"
+    asyncio.run(main.verify_production_bot_identity())
+    assert calls==["getMe"]
+    calls.clear()
+    asyncio.run(main.sync_production_bot())
+    assert calls==["getMe","getWebhookInfo","getChatMenuButton"]
+    calls.clear()
+    monkeypatch.setattr(main.settings,"production_migrate_legacy",True)
+    webhook={"url":"https://foreign.example/webhook"}
+    asyncio.run(main.sync_production_bot())
+    assert calls==["getMe","getWebhookInfo","getChatMenuButton"]
+    calls.clear()
+    webhook={"url":"https://aurorabekend.onrender.com/api/tg/webhook"}
+    asyncio.run(main.sync_production_bot())
+    assert calls==["getMe","getWebhookInfo","getChatMenuButton","setWebhook","getWebhookInfo","setChatMenuButton","getChatMenuButton"]
+    calls.clear()
+    assert main.active_menu_url()==main.PRODUCTION_MENU_URL
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.STAGING_ID)
+    asyncio.run(main.sync_production_bot())
+    assert not calls
+    monkeypatch.setattr(main.settings,"public_base_url",main.STAGING_BASE)
+    assert main.active_menu_url()==main.STAGING_MENU_URL
