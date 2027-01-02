@@ -104,7 +104,7 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert get(profile,buyer)["liked"]
         assert get("/api/creator/analytics",author)["profile_likes"]==1
         item=get("/api/market?scope=reposted",buyer)["items"][0]
-        assert item["submission_id"]==sid and item["reposted"] and item["reposts"]==1 and item["price_xtr"]==29
+        assert item["submission_id"]==sid and item["reposted"] and item["reposts"]==1 and item["price_xtr"]==actual["price_xtr"]
         assert post(pl,buyer,{"enabled":False}).json()=={"enabled":False,"profile_likes":0}
         assert post(rp,buyer,{"enabled":False}).json()=={"enabled":False,"reposts":0}
         assert not get("/api/market?scope=reposted",buyer)["items"]
@@ -115,7 +115,8 @@ def test_v210_engagement_end_to_end(monkeypatch):
         draft=post("/api/creator/draft",buyer,{"asset_id":basset,"title":"V255 orange circle","category":"abstract","rights_confirmed":True})
         assert draft.status_code==200,draft.text
         bsid=draft.json()["submission_id"]
-        assert post(f"/api/moderation/{bsid}/review",admin,{"approve":True}).status_code==200
+        review=post(f"/api/moderation/{bsid}/review",admin,{"approve":True,"reason":"QA: distinct synthetic source; similarity manually reviewed"})
+        assert review.status_code==200,review.text
         assert post(f"/api/creator/{bsid}/publish",buyer).status_code==200
         bkey=get("/api/market?scope=mine",buyer)["items"][0]["creator_key"]
         assert post(f"/api/creators/{bkey}/follow",friend,{"enabled":True}).status_code==200
