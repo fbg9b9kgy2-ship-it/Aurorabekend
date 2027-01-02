@@ -17,9 +17,45 @@ PRODUCTION_ENV = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "encrypted_backup.py"
 
 
+def valid_age_recipient(recipient):
+    """Traditional X25519 age recipient: Bech32 checksum + canonical 32-byte encoding."""
+    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    if not isinstance(recipient, str) or len(recipient) != 62 or not recipient.startswith("age1"):
+        return False
+    try:
+        data = [charset.index(c) for c in recipient[4:]]
+    except ValueError:
+        return False
+    if data[51] & 15:  # 4 padding bits for a 32-byte X25519 key
+        return False
+    hrp = "age"
+    values = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + data
+    checksum = 1
+    generators = (0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)
+    for value in values:
+        top = checksum >> 25
+        checksum = (checksum & 0x1ffffff) << 5 ^ value
+        for index, generator in enumerate(generators):
+            if (top >> index) & 1:
+                checksum ^= generator
+    return checksum == 1
+
+
+async def backup_status(settings, cache):
+    """Owner-only caller; never return recipient, chat ID or DB configuration."""
+    return {
+        "enabled": owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is not None,
+        "key_valid": valid_age_recipient(settings.backup_age_recipient),
+        "key_confirmed": settings.backup_key_confirmed,
+        "last_delivered": await cache.get("aura:backup:last-delivered"),
+        "last_failed": await cache.get("aura:backup:last-failed"),
+        "max_bytes": MAX_BYTES,
+    }
+
+
 def owner_chat(settings, environment_id):
     # Only the verified production bot and exactly one configured owner.
-    if not settings.backup_delivery_enabled or environment_id != PRODUCTION_ENV:
+    if not settings.backup_delivery_enabled or not settings.backup_key_confirmed or environment_id != PRODUCTION_ENV:
         return None
     if settings.railway_environment_name != "production" or not settings.production_bot_sync_enabled:
         return None
@@ -28,7 +64,7 @@ def owner_chat(settings, environment_id):
     recipient = settings.backup_age_recipient
     if not re.fullmatch(r"[1-9][0-9]{0,18}", admin) or str(chat) != admin:
         return None
-    if not re.fullmatch(r"age1[0-9a-z]{58}", recipient) or not settings.bot_token:
+    if not valid_age_recipient(recipient) or not settings.bot_token:
         return None
     return chat
 

@@ -75,7 +75,7 @@ jobs:
           SQL
 
           # Use the server-matching pg_dump binary, forwarding values through env, not argv.
-          printf '#!/bin/sh\nexec docker exec -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT %s pg_dump "$@"\n' "$CI_PG_CONTAINER" > "$work/bin/pg_dump"
+          printf '#!/bin/sh\nexec docker exec -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -e PGOPTIONS %s pg_dump "$@"\n' "$CI_PG_CONTAINER" > "$work/bin/pg_dump"
           chmod 700 "$work/bin/pg_dump"
           age-keygen -o "$work/identity" 2>/dev/null
           recipient=$(age-keygen -y "$work/identity")

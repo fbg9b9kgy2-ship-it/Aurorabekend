@@ -1118,11 +1118,12 @@ async function openLaunchReadiness(){
   const p=$('launchPanel');
   try{
     const d=await api('/api/admin/launch-readiness');if(!p.isConnected)return;
-    const q=d.capacity,c=d.counts,f=d.flags;
+    const q=d.capacity,c=d.counts,f=d.flags,b=d.backup;
     const section=(title,rows)=>'<section class="card form-stack"><strong>'+h(title)+'</strong>'+rows.map(([label,value])=>'<div class="row-between"><span class="muted">'+h(label)+'</span><strong>'+h(value)+'</strong></div>').join('')+'</section>';
     const mb=x=>(Number(x)/1048576).toFixed(1)+' МБ';
     p.innerHTML='<div class="form-stack"><div class="market-notice">Технические показатели · '+h(d.version)+'. Не разрешение на реальные платежи.</div>'+
       section('AI и ресурсы',[['Движок настроен',f.generation_configured?'Да':'Нет'],['Бесплатно за 24 ч, осталось',q.free_daily_left+' / '+q.free_daily_cap],['Платные попытки, осталось',q.paid_daily_left+' / '+q.paid_daily_cap],['Общий остаток попыток',q.total_left+' / '+q.total_cap],['Недоставленные AI-кредиты',q.outstanding_ai],['Свободное место с резервами',mb(q.storage_remaining_bytes)+' / '+mb(q.storage_cap_bytes)],['Успешных за 7 дней',c.completed_7d+' / '+c.attempts_7d]])+
+      (b?section('Резервные копии',[['Доставка',b.enabled?'Включена':'Отключена'],['Ключ проверен',b.key_confirmed&&b.key_valid?'Да':'Нет'],['Последняя доставка (UTC)',b.last_delivered||'Не зафиксирована'],['Последний сбой (UTC)',b.last_failed||'Нет данных'],['Лимит архива',mb(b.max_bytes)]]):'')+
       section('Сообщество',[['Опубликовано',c.published],['На модерации',c.moderation_pending],['Открытые жалобы',c.reports_open],['Поддержка',c.support_open]])+
       section('Платежи и бета',[['Закрытый доступ',f.closed_beta_required?'По приглашению':'Не активирован'],['Тестовый режим',f.beta_sandbox===undefined?'Нет данных':(f.beta_sandbox?'Открыт':'Закрыт')],['Stars',f.payments_enabled?'Включены':'Отключены'],['Маркет',f.market_payments_enabled?'Включён':'Отключён'],['AI-квоты',f.ai_sales_enabled?'Включены':'Отключены'],['Незавершённые checkout',c.checkout_pending],['Checkout старше часа',c.checkout_stale],['Просроченные счета',c.pending_stale??'—'],['Из них без ссылки',c.pending_without_link??'—'],['Конфликты повторных уведомлений',c.charge_conflicts??'—'],['Финансовые исключения',c.payment_exceptions],['Проверка риска',c.risk_pending]])+
       '<button id="launchReconcile" class="btn btn-ghost">Очередь сверки платежей</button>'+

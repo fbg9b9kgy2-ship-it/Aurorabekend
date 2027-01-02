@@ -7,12 +7,12 @@ from app import backup_delivery as b
 
 
 def config(**overrides):
-    return SimpleNamespace(**({"backup_delivery_enabled": True, "railway_environment_name": "production",
+    return SimpleNamespace(**({"backup_delivery_enabled": True, "backup_key_confirmed": True, "railway_environment_name": "production",
         "production_bot_sync_enabled": True, "aura_admin_ids": "123", "backup_telegram_chat_id": 123,
-        "backup_age_recipient": "age1" + "a"*58, "bot_token": "synthetic", "database_url": "synthetic"} | overrides))
+        "backup_age_recipient": "age1lvyvwawkr0mcnnnncaghunadrqkmuf9e6507x9y920xxpp866cnql7dp2z", "bot_token": "synthetic", "database_url": "synthetic"} | overrides))
 
 
-@pytest.mark.parametrize("values", [{"backup_delivery_enabled": False}, {"aura_admin_ids": "123,456"},
+@pytest.mark.parametrize("values", [{"backup_delivery_enabled": False}, {"backup_key_confirmed": False}, {"aura_admin_ids": "123,456"},
     {"backup_telegram_chat_id": 456}, {"backup_age_recipient": "secret-key"},
     {"production_bot_sync_enabled": False}])
 def test_owner_fails_closed(values):
@@ -84,3 +84,20 @@ def test_once_daily_and_disabled(monkeypatch):
     asyncio.run(run())
     assert sent==[123]
     assert "aura:backup:last-delivered" in cache.d
+
+
+def test_age_recipient_checksum_and_encoding():
+    key = config().backup_age_recipient
+    assert b.valid_age_recipient(key)
+    assert not b.valid_age_recipient(key[:-1] + ("q" if key[-1] != "q" else "p"))
+    assert not b.valid_age_recipient("age1" + "a"*58)
+    assert not b.valid_age_recipient("AGE-SECRET-KEY-1example")
+
+
+def test_readiness_exposes_no_key_or_chat(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", b.PRODUCTION_ENV)
+    class Cache:
+        async def get(self, key): return None
+    status = asyncio.run(b.backup_status(config(), Cache()))
+    assert status["enabled"] and status["key_valid"] and status["key_confirmed"]
+    assert set(status) == {"enabled","key_valid","key_confirmed","last_delivered","last_failed","max_bytes"}

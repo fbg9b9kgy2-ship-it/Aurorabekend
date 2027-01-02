@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from app.config import settings
-from app.backup_delivery import backup_loop
+from app.backup_delivery import backup_loop, backup_status
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
@@ -512,6 +512,7 @@ async def launch_readiness(uid=Depends(get_user)):
         paid_status=await generation_budget(conn,paid=True)
         outstanding_credits=await outstanding(conn)
     return {"version":app.version,"mode":"staging" if settings.railway_environment_name=="staging" else "other",
+            "backup":await backup_status(settings, cache),
             "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
                      "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
                      "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
