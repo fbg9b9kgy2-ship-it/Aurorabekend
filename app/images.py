@@ -79,8 +79,8 @@ def sticker_instruction(preset, prompt):
 def prepare_sticker(raw: bytes, cutout: bool=False) -> tuple[bytes, bytes]:
     if len(raw) > 25 * 1024 * 1024:
         raise ValueError("Image too large")
-    with Image.open(io.BytesIO(raw)) as im:
-        if im.width * im.height > 20_000_000:
+    with Image.open(io.BytesIO(raw), formats=["PNG","JPEG","WEBP"]) as im:
+        if not (0 < im.width <= 8192 and 0 < im.height <= 8192) or im.width * im.height > 20_000_000 or getattr(im,"n_frames",1)!=1:
             raise ValueError("Image too large")
         art = ImageOps.contain(im.convert("RGBA"), (512, 512))
     if cutout:
@@ -94,7 +94,7 @@ def prepare_sticker(raw: bytes, cutout: bool=False) -> tuple[bytes, bytes]:
 
 def watermark_png(clean_png: bytes) -> bytes:
     """Apply the current visible mark to existing clean artwork, without generation."""
-    with Image.open(io.BytesIO(clean_png)) as source:
+    with Image.open(io.BytesIO(clean_png), formats=["PNG"]) as source:
         if source.size != (512, 512):
             raise ValueError("Unexpected sticker size")
         preview = source.convert("RGBA")
@@ -117,7 +117,7 @@ def watermark_png(clean_png: bytes) -> bytes:
 
 def sticker_thumbnail(raw: bytes) -> bytes:
     """Bounded in-memory preview; caller must enforce full-image access rules."""
-    with Image.open(io.BytesIO(raw)) as source:
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as source:
         if source.format != "PNG" or source.size != (512,512) or getattr(source,"n_frames",1)!=1:
             raise ValueError("Invalid sticker")
         thumb = source.convert("RGBA").resize((128,128), Image.Resampling.LANCZOS)
@@ -174,7 +174,7 @@ async def generate_klein(preset, prompt):
 
 def telegram_sticker(png: bytes) -> bytes:
     """Encode an already-authorized preview or HD PNG as a Telegram static sticker."""
-    with Image.open(io.BytesIO(png)) as im:
+    with Image.open(io.BytesIO(png), formats=["PNG"]) as im:
         if im.size != (512, 512):
             raise ValueError("Unexpected sticker size")
         art = im.convert("RGBA")

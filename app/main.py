@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from app.config import settings
@@ -95,7 +95,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.44.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.45.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -623,6 +623,14 @@ class GenerateRequest(BaseModel):
     use_paid: bool = False
     preset_code: str = "cyber_cat"
     prompt: str = Field(min_length=1,max_length=1000)
+    consent: StrictBool
+
+    @field_validator("consent")
+    @classmethod
+    def require_consent(cls, value):
+        if value is not True:
+            raise ValueError("Explicit AI provider consent required")
+        return value
 
 @app.post("/api/studio/generate")
 async def generate(body:GenerateRequest, uid=Depends(get_user)):
@@ -642,7 +650,14 @@ class EditRequest(BaseModel):
     mode: Literal["enhance","sticker","cartoon","background","custom"]
     prompt: str = Field(default="",max_length=1000)
     image_png: str = Field(min_length=1,max_length=1480000)
-    consent: Literal[True]
+    consent: StrictBool
+
+    @field_validator("consent")
+    @classmethod
+    def require_consent(cls, value):
+        if value is not True:
+            raise ValueError("Explicit AI provider consent required")
+        return value
 
 @app.post("/api/studio/edit")
 async def edit_photo(body: EditRequest, uid=Depends(get_user)):
@@ -666,7 +681,14 @@ class CharacterRequest(BaseModel):
     use_paid: bool = False
     pack_id: UUID
     emotion: Literal["joy","love","anger","sad","surprise","sleep","win","thanks"]
-    consent: Literal[True]
+    consent: StrictBool
+
+    @field_validator("consent")
+    @classmethod
+    def require_consent(cls, value):
+        if value is not True:
+            raise ValueError("Explicit AI provider consent required")
+        return value
 
 @app.post("/api/studio/character")
 async def character_variant(body: CharacterRequest, uid=Depends(get_user)):
@@ -1204,12 +1226,33 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 await successful_payment(update_id,msg)
             else:
                 await refunded_payment(update_id,msg)
-        elif msg.get("chat", {}).get("type") == "private":
-            command = str(msg.get("text") or "").split(" ")[0].split("@")[0]
+        elif isinstance(msg.get("chat"),dict) and msg["chat"].get("type") == "private":
+            sender=msg.get("from")
+            uid=msg["chat"].get("id")
+            update_id=update.get("update_id")
+            if (not isinstance(sender,dict) or sender.get("is_bot") is not False
+                    or type(uid) is not int or not 0<uid<2**52 or sender.get("id")!=uid
+                    or type(update_id) is not int or not 0<=update_id<2**63
+                    or not isinstance(msg.get("text"),str)):
+                return {"ok":True}
+            token=msg["text"].split(maxsplit=1)[0] if msg["text"].strip() else ""
+            # Only explicit private user commands, addressed to this bot or unsuffixed.
+            command,separator,mention=token.partition("@")
+            expected_bot="auraia261bot" if settings.railway_environment_name=="staging" else "auraia27bot"
+            if separator and mention.lower()!=expected_bot:
+                return {"ok":True}
             if command in ("/start", "/paysupport", "/support", "/terms", "/privacy"):
-                uid = int(msg["chat"]["id"])
-                await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
-                await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
+                # Telegram re-delivers updates after failures. Claim before any reply;
+                # do not retry ambiguous sendMessage outcomes and produce duplicate spam.
+                try:
+                    if not await cache.set(f"tg:command:{update_id}", "1", nx=True, ex=172800):
+                        return {"ok":True}
+                    await enforce_sliding_window(cache, uid, 3, 60, "bot-command")
+                    await enforce_sliding_window(cache, 0, 60, 60, "bot-command-global")
+                except HTTPException as exc:
+                    if exc.status_code==429:
+                        return {"ok":True}
+                    raise
                 if command=="/start":
                     parts=str(msg.get("text") or "").split()
                     # First campaign start before registration; only a verified private
@@ -1229,7 +1272,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 elif command=="/terms":
                     message="Откройте AURA → Профиль → Правила и приватность (или «Правила и приватность» на экране входа в закрытую бету). Там приведены условия участия и информация о покупках и возвратах."
                 elif command=="/privacy":
-                    message="Откройте AURA → Профиль → Правила и приватность (или «Правила и приватность» на экране входа в закрытую бету). Чтобы направить владельцу запрос на удаление персональных данных, откройте Поддержку AURA и укажите свой запрос. Не отправляйте пароли или коды."
+                    message="Откройте AURA → Профиль → Правила и приватность (или «Правила и приватность» на экране входа в закрытую бету). Чтобы направить владельцу запрос на удаление персональных данных, откройте Поддержку AURA → Запрос по приватности. Не отправляйте пароли или коды."
                 elif command=="/paysupport":
                     message="Споры по покупкам AURA VIBE решает поддержка AURA, а не поддержка Telegram. Откройте AURA → Профиль → Покупки и возвраты или Поддержку и опишите проблему. На экране входа в закрытую бету доступны «Проверить операцию» и «Поддержка». Не отправляйте пароли, коды или данные карты."
                 else:
@@ -1239,7 +1282,11 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                 payload={"chat_id":uid,"text":message}
                 if command in ("/start","/terms","/privacy","/paysupport","/support") and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
                     payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":STAGING_MENU_URL}}]]}
-                await tg_call("sendMessage",payload)
+                try:
+                    await tg_call("sendMessage",payload)
+                except HTTPException:
+                    # User may send a fresh command; never re-send a possibly delivered reply.
+                    log.warning("AURA_BOT_COMMAND reply unavailable")
     return {"ok":True}
 
 @app.post("/api/studio/rewarded-start")
@@ -1312,6 +1359,29 @@ async def support(body:SupportRequest,uid=Depends(get_user)):
     return {"ticket_id":ticket,"answer":answer,"escalated":escalated,
             "status":"escalated" if escalated else "open"}
 
+
+class PrivacyRequest(BaseModel):
+    kind: Literal["access","correction","deletion"]
+    confirmed: StrictBool
+
+@app.post("/api/privacy/request")
+async def privacy_request(body:PrivacyRequest,uid=Depends(get_user)):
+    if body.confirmed is not True:
+        raise HTTPException(422,"Confirmation required")
+    await enforce_sliding_window(cache,uid,5,60,"privacy-request")
+    labels={"access":"Доступ к персональным данным","correction":"Исправление персональных данных","deletion":"Удаление персональных данных"}
+    subject="Приватность · "+labels[body.kind]
+    async with db.acquire() as conn,conn.transaction():
+        await lock_user(conn,uid)
+        existing=await conn.fetchrow("""SELECT ticket_id,status FROM support_tickets
+            WHERE user_id=$1 AND question=$2 AND (status IN ('open','escalated') OR created_at>now()-interval '24 hours')
+            ORDER BY created_at DESC LIMIT 1""",uid,subject)
+        if existing:
+            return {"ticket_id":existing["ticket_id"],"status":existing["status"],"existing":True}
+        ticket=await conn.fetchval("""INSERT INTO support_tickets(user_id,question,ai_answer,escalated,status)
+            VALUES($1,$2,$3,true,'escalated') RETURNING ticket_id""",uid,subject,
+            "Запрос зарегистрирован для владельца AURA. Это не подтверждение исполнения. Ответ появится в истории поддержки.")
+    return {"ticket_id":ticket,"status":"escalated","existing":False}
 
 @app.get("/api/support/history")
 async def support_history(uid=Depends(get_user)):

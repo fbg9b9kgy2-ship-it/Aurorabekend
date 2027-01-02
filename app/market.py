@@ -37,7 +37,7 @@ def payments_open():
     return bool(settings.payments_enabled and settings.market_payments_enabled)
 
 def normalize_drawing(raw):
-    with Image.open(io.BytesIO(raw)) as im:
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
         if im.format != "PNG" or im.size != (512,512) or getattr(im,"n_frames",1) != 1:
             raise ValueError("Invalid drawing")
         rgba = im.convert("RGBA")
@@ -51,7 +51,7 @@ def normalize_drawing(raw):
     return clean,watermark_png(clean),hashlib.sha256(rgba.tobytes()).hexdigest()
 
 def fingerprints(raw):
-    with Image.open(io.BytesIO(raw)) as im:
+    with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
         if im.size != (512,512) or getattr(im,"n_frames",1)!=1:
             raise ValueError("Invalid sticker")
         rgba=Image.alpha_composite(Image.new("RGBA",im.size),im.convert("RGBA"))

@@ -20,7 +20,7 @@ def allowed_action(mode,method,path):
         return True
     if method=="GET" and (path in {"/api/me","/api/reports","/api/creator/status","/api/support/history"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}",path)):
         return True
-    if method=="POST" and (path in {"/api/reports","/api/support/ask"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}/cancel",path)):
+    if method=="POST" and (path in {"/api/reports","/api/support/ask","/api/privacy/request"} or re.fullmatch(r"/api/orders/[0-9a-fA-F-]{36}/cancel",path)):
         return True
     if mode=="full":
         return False

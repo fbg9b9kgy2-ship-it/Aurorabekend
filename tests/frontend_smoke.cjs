@@ -77,7 +77,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
     item.status=d.approve?'approved':'rejected';result={submission_id:item.submission_id,status:item.status};
   }
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
-  else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
+  else if(url.pathname==='/api/studio/generate'){assert.equal(route.request().postDataJSON().consent,true);engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
   else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:true),payments_enabled:false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=route.request().postDataJSON().enabled;result={enabled:items[0].favorite};}
@@ -234,7 +234,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(postCalls.length,beforeEngine,'engine selection must not call provider');
   if(width===390)await page.screenshot({path:'/tmp/aura-studio-new.png'});
 
-  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
+  page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
   await page.locator('[data-gallery-filter="clean"]').click();assert.equal(await page.locator('[data-asset]:visible').count(),1);
   await page.locator('[data-gallery-filter="drawing"]').click();assert(await page.locator('#galleryEmpty').isVisible());
@@ -296,7 +296,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.waitForFunction(()=>document.querySelector('#drawCanvas')?.getContext('2d').getImageData(256,256,1,1).data[0]===228);
   await page.locator('[data-editor-pane="edit"]').waitFor();assert(await page.locator('#drawStickerReady').isVisible());assert(!(await page.locator('#drawAiPanel').isVisible()));
   await page.locator('#closeModal').click();await page.locator('#prompt').fill('Ещё один стикер');
-  await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();await page.locator('#addToPack').click();
+  page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();await page.locator('#addToPack').click();
   await page.locator('[data-pack-add]').click();await page.locator('#packPanel').getByText('2 PNG',{exact:true}).waitFor();
   assert(postCalls.includes('/api/packs/'+pid+'/add'));assert(!postCalls.includes('/api/studio/edit'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
   page.once('dialog',d=>d.accept());

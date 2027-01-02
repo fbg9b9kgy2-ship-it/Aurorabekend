@@ -57,7 +57,7 @@ async def status(conn, cache, uid):
             "expires_at":expiry,"version":POLICY_VERSION,"available":not active or sandbox_open(),"admin":admin}
 
 EXEMPT = {("GET","/api/beta/status"),("POST","/api/beta/accept"),("POST","/api/beta/apply"),("POST","/api/preferences/language"),("GET","/api/support/history"),
-          ("POST","/api/support/ask"),("POST","/api/beta/refund-request")}
+          ("POST","/api/support/ask"),("POST","/api/privacy/request"),("POST","/api/beta/refund-request")}
 async def enforce(conn,cache,uid,method,path):
     if not required() or (method,path) in EXEMPT:
         return

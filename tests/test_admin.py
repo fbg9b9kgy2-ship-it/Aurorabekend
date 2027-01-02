@@ -16,6 +16,7 @@ def test_ban_policy_and_genres():
     assert not allowed_action("full","POST","/api/studio/drawing")
     assert not allowed_action("partial","POST","/api/billing/create-invoice")
     assert allowed_action("full","POST","/api/reports")
+    assert allowed_action("full","POST","/api/privacy/request")
     assert allowed_action("full","GET","/api/creator/status")
     assert not allowed_action("full","GET","/api/assets")
     assert not allowed_action("partial","GET","/api/admin/users")
@@ -123,3 +124,26 @@ def test_reports_bans_and_expiration(monkeypatch):
         c.portal.call(expire)
         assert get("/api/me",author)["user"]["restriction"] is None
         assert post("/api/guilds/create",author,{"name":"Restored crew"}).status_code==200
+
+
+@pytest.mark.skipif(not os.getenv("AURA_INTEGRATION"),reason="Requires fresh integration DB")
+def test_privacy_request_idempotent_and_private(monkeypatch):
+    monkeypatch.setattr(main.settings,"bot_token",TOKEN)
+    with TestClient(main.app) as c:
+        def auth(uid):
+            r=c.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]}
+        a,b=auth(96501),auth(96502)
+        path="/api/privacy/request"
+        assert c.post(path,json={"kind":"deletion","confirmed":True}).status_code==401
+        for value in [False,1,"true"]:
+            assert c.post(path,headers=a,json={"kind":"deletion","confirmed":value}).status_code==422
+        first=c.post(path,headers=a,json={"kind":"deletion","confirmed":True})
+        assert first.status_code==200,first.text
+        second=c.post(path,headers=a,json={"kind":"deletion","confirmed":True})
+        assert second.status_code==200 and second.json()["existing"]
+        ticket=first.json()["ticket_id"]
+        assert second.json()["ticket_id"]==ticket
+        assert any(x["ticket_id"]==ticket for x in c.get("/api/support/history",headers=a).json()["items"])
+        assert not any(x["ticket_id"]==ticket for x in c.get("/api/support/history",headers=b).json()["items"])

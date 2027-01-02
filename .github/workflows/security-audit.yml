@@ -1,0 +1,26 @@
+name: Aura dependency security audit
+on:
+  push:
+    branches:
+      - 'aura-v*-qa'
+      - 'aura-v2.6.1-staging'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit resolved runtime dependencies (no credentials)
+        run: |
+          python -m venv /tmp/aura-runtime
+          /tmp/aura-runtime/bin/python -m pip install -r requirements.txt
+          python -m pip install pip-audit
+          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict

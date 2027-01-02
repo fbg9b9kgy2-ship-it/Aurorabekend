@@ -89,9 +89,9 @@ def test_extended_prompt_validation():
     from app.main import GenerateRequest, EditRequest
     from pydantic import ValidationError
     text="a"*1000
-    assert GenerateRequest(prompt=text).prompt==text
+    assert GenerateRequest(prompt=text,consent=True).prompt==text
     assert EditRequest(mode="custom",prompt=text,image_png="x",consent=True).prompt==text
-    with pytest.raises(ValidationError): GenerateRequest(prompt=text+"a")
+    with pytest.raises(ValidationError): GenerateRequest(prompt=text+"a",consent=True)
     with pytest.raises(ValidationError): EditRequest(mode="custom",prompt=text+"a",image_png="x",consent=True)
 
 
@@ -199,3 +199,28 @@ def test_rejected_beta_cannot_spend_global_egress(monkeypatch):
         assert error.value.status_code==403
         assert calls==["authenticated-api"]
     asyncio.run(run())
+
+
+def test_ai_consent_must_be_explicit_boolean():
+    from app.main import GenerateRequest, EditRequest, CharacterRequest
+    from pydantic import ValidationError
+    from uuid import uuid4
+    for model,params in [(GenerateRequest,{"prompt":"test"}),(EditRequest,{"mode":"custom","image_png":"x"}),(CharacterRequest,{"pack_id":uuid4(),"emotion":"joy"})]:
+        for value in [False,1,"true",None]:
+            with pytest.raises(ValidationError):
+                model(**params,consent=value)
+        with pytest.raises(ValidationError):
+            model(**params)
+        assert model(**params,consent=True).consent is True
+
+def test_image_format_whitelist():
+    import io
+    from PIL import Image
+    from app.images import prepare_sticker
+    out=io.BytesIO()
+    Image.new("RGB",(20,20)).save(out,format="TIFF")
+    with pytest.raises(Exception):
+        prepare_sticker(out.getvalue())
+    out=io.BytesIO()
+    Image.new("RGB",(20,20)).save(out,format="PNG")
+    assert prepare_sticker(out.getvalue())[0].startswith(b"\x89PNG")
