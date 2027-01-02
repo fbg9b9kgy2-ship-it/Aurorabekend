@@ -236,6 +236,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
 
   page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
+  const stickerSurface=()=>page.locator('#galleryPreview .preview-stage').evaluate(el=>({image:getComputedStyle(el).backgroundImage,color:getComputedStyle(el).backgroundColor}));
+  assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(48, 42, 61)'});
+  assert(await page.locator('.thumb-art').count()>0);
+  assert(await page.locator('.thumb-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundImage==='none')));
+  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(242, 239, 247)'});
+  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(48, 42, 61)'});
+  assert(!html.includes('repeating-conic-gradient'),'Checkerboard background must not return');
   await page.locator('[data-gallery-filter="clean"]').click();assert.equal(await page.locator('[data-asset]:visible').count(),1);
   await page.locator('[data-gallery-filter="drawing"]').click();assert(await page.locator('#galleryEmpty').isVisible());
   await page.locator('[data-gallery-filter="all"]').click();
