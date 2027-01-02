@@ -98,6 +98,18 @@ def test_staging_wallet_http(sandbox):
         assert c.post(f"/api/creator/{sid}/publish",headers=b).status_code==200
         paid=c.post("/api/test-wallet/purchase",headers=a,json=purchase)
         assert paid.status_code==200 and paid.json()["balance"]==4822,paid.text
+        # Both buyer debit and seller test record are written atomically, once.
+        assert c.post("/api/test-wallet/purchase",headers=a,json=purchase).json()["balance"]==4822
+        s=c.get("/api/creator/status",headers=b).json()
+        sales=s["test_sales"]
+        assert sales["simulated"] and sales["currency"]=="T★" and sales["sales"]==1
+        assert sales["gross_xtr"]==29 and sales["author_cents"]==1740
+        assert sales["platform_cents"]==870 and sales["reserve_cents"]==290 and sales["referral_cents"]==0
+        assert sales["items"][0]["listing_id"]==str(sid)
+        assert "buyer_id" not in sales["items"][0] and "telegram_id" not in sales["items"][0]
+        assert s["earned_cents"]==0 and not s["payouts_enabled"]
+        assert c.get("/api/creator/status",headers=a).json()["test_sales"]["sales"]==0
+        assert c.get(f"/api/market/{sid}/purchased",headers=a).status_code>=400
         async def hide_fixture():
             async with main.db.acquire() as conn:
                 await conn.execute("UPDATE creator_submissions SET status='rejected',published_at=NULL WHERE submission_id=$1",sid)

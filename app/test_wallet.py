@@ -74,6 +74,24 @@ return expires
 def key(uid):
     return f"aura:test-wallet:v1:{uid}"
 
+def seller_sales_key(uid):
+    return f"aura:test-seller-sales:v1:{uid}"
+
+def seller_receipt(receipt):
+    # No buyer identifier, files, or spendable credits in the seller record.
+    return {"listing_id":receipt["listing_id"],"title":receipt["listing_title"],
+            "gross_xtr":receipt["amount"],"created_at":receipt["created_at"],**receipt["split"]}
+
+async def seller_sales(cache,uid):
+    if not sandbox_open():
+        return None
+    rows=[json.loads(raw) for raw in await cache.hvals(seller_sales_key(uid))]
+    rows.sort(key=lambda r:r["created_at"],reverse=True)
+    return {"currency":"T★","simulated":True,"sales":len(rows),
+            "gross_xtr":sum(r["gross_xtr"] for r in rows),
+            **{k:sum(r[k] for r in rows) for k in ("author_cents","platform_cents","referral_cents","reserve_cents")},
+            "items":rows[:30]}
+
 def initial_state(balance=None):
     return {"balance": settings.test_wallet_initial_balance if balance is None else balance, "hd": 0, "pass_expires": 0,
             "unlocked": [], "listings": [], "receipts": []}
@@ -243,6 +261,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
             has_ref = False
             quoted_price=None
             listing_title=None
+            seller=None
             if body.listing_id:
                 listing = await conn.fetchrow("""SELECT s.owner_id,s.title FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                     WHERE s.submission_id=$1 AND s.status='approved' AND s.owner_id<>$2 AND s.published_at IS NOT NULL
@@ -268,6 +287,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
                             return snapshot(wallet)
                         tx.multi()
                         tx.set(key(uid),json.dumps(wallet))
+                        if seller is not None:
+                            # Same Redis transaction as the debit. No separate credit or replay gap.
+                            tx.hset(seller_sales_key(seller),f"{uid}:{body.request_id}",
+                                    json.dumps(seller_receipt(wallet["receipts"][-1])))
                         await tx.execute()
                         return snapshot(wallet)
                 except WatchError:

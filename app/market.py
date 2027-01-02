@@ -270,6 +270,9 @@ def install(app, get_user, get_db, get_cache, lock_user):
                     FILTER(WHERE o.status='paid' AND r.status IN ('pending','blocked')),0) review_cents
                 FROM creator_sales JOIN orders o USING(order_id)
                 LEFT JOIN market_sale_reviews r USING(order_id) WHERE author_id=$1 OR referral_id=$1""",uid)
+        # Isolated non-redeemable test sales; never part of the real financial ledger.
+        from app.test_wallet import seller_sales
+        test_sales=await seller_sales(get_cache(),uid)
         raw=await get_cache().get("creator:review:"+str(uid))
         legacy=json.loads(raw) if raw else None
         return {"active":bool(p),"expires_at":p["expires_at"] if p else None,"pass_price_xtr":CREATOR_PASS_PRICE,"pass_days":7,
@@ -282,7 +285,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 "submissions":[dict(r) for r in rows],"ledger":[dict(r) for r in sales],"legacy_draft":legacy,**dict(totals),
                 "earned_xtr":int(totals["earned_cents"])/100,
                 "matured_cents":int(totals["earned_cents"])+int(totals["referral_cents"])-int(totals["held_cents"]),
-                "payouts_enabled":False}
+                "payouts_enabled":False,"test_sales":test_sales}
 
     @app.post("/api/creator/draft")
     async def submit(body:Submission,uid=Depends(get_user)):
