@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     ai_sales_enabled: bool = False
     image_total_limit: int = 300
     payments_enabled: bool = False
+    payment_pilot_user_id: int = 0
     rewarded_enabled: bool = False
     market_moderator_ids: str = ""
     aura_admin_ids: str = ""

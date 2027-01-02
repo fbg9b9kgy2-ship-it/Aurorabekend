@@ -43,8 +43,49 @@ db = None
 cache = None
 DELIVERABLE = {"remove_watermark_35", "bundle_5_hd", "pack_15_hd", "creator_pass_7d", "market_sticker_49"} | set(AI_PRODUCTS)
 MARKET_PRODUCTS = {"creator_pass_7d", "market_sticker_49"}
+PRODUCTION_ID = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
+PILOT_PRODUCT = "remove_watermark_35"
+PILOT_PRICE = 35
 # Avoid HTTP client logs containing the Telegram bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+def payment_pilot_configured():
+    """Live payments require the verified production environment and one exact owner."""
+    uid = settings.payment_pilot_user_id
+    return bool(settings.payments_enabled and os.getenv("RAILWAY_ENVIRONMENT_ID") == PRODUCTION_ID
+                and settings.railway_environment_name == "production" and settings.production_bot_sync_enabled
+                and type(uid) is int and 0 < uid < 2**52 and settings.aura_admin_ids.strip() == str(uid)
+                and not any((settings.market_payments_enabled, settings.ai_sales_enabled, settings.rewarded_enabled)))
+
+
+def local_payment_fixture():
+    return not os.getenv("RAILWAY_ENVIRONMENT_ID") and not settings.railway_environment_name
+
+
+def payment_actor_allowed(uid):
+    if not settings.payments_enabled:
+        return False
+    if payment_pilot_configured():
+        return type(uid) is int and uid == settings.payment_pilot_user_id
+    return local_payment_fixture()
+
+
+def payment_eligible(uid):
+    return payment_actor_allowed(uid) and (payment_pilot_configured() or features()["generation"])
+
+
+async def pilot_order_available(conn, uid, *, asset_id=None, order_id=None):
+    # Serialize under lock_user. Only one settled/checkout pilot order ever;
+    # a cancelled or expired pending invoice may be retried.
+    if await conn.fetchval("""SELECT 1 FROM orders WHERE user_id=$1
+        AND ($2::uuid IS NULL OR order_id<>$2)
+        AND (status IN ('checkout','paid','refunded')
+             OR (status='pending' AND created_at>now()-interval '15 minutes'
+                 AND ($3::uuid IS NULL OR asset_id IS DISTINCT FROM $3))) LIMIT 1""",
+        uid, order_id, asset_id):
+        return False
+    return True
+
 
 def validate_staging_launch_config():
     """Fail closed before allocating dependencies or calling Telegram."""
@@ -63,12 +104,14 @@ def validate_staging_launch_config():
 async def lifespan(_: FastAPI):
     global db, cache
     validate_staging_launch_config()
+    if settings.payments_enabled and not (payment_pilot_configured() or local_payment_fixture()):
+        raise RuntimeError("Real payments require verified owner-only pilot configuration")
     await verify_production_bot_identity()
     if not settings.database_url or not settings.redis_url:
         raise RuntimeError("DATABASE_URL and REDIS_URL are required")
     if settings.payments_enabled and (not settings.bot_token or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
         raise RuntimeError("Production payment secrets not configured")
-    if settings.payments_enabled and not (settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token):
+    if settings.payments_enabled and not payment_pilot_configured() and not (settings.image_generation_enabled and settings.cloudflare_account_id and settings.cloudflare_api_token):
         raise RuntimeError("Do not enable payments until image generation is configured")
     db = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5, statement_cache_size=0)
     cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
@@ -131,13 +174,12 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.57.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.57.1" if os.getenv("RAILWAY_ENVIRONMENT_ID")==PRODUCTION_ID else "2.57.1-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
 
 # Authorize the checked-in inline program, not arbitrary injected inline scripts.
-PRODUCTION_ID = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
 PRODUCTION_BASE = "https://aurorabekend-production.up.railway.app"
 PRODUCTION_MENU_URL = PRODUCTION_BASE + "/preview"
 PREVIEW_FILE=Path(__file__).resolve().parents[1] / "frontend" / "index.html"
@@ -469,15 +511,15 @@ async def create_session(body: SessionRequest, request: Request):
         await cache.delete(replay_key)
         raise
     return {"access_token":token,"expires_in":settings.session_ttl_seconds,"user":user,
-            "features":features()}
+            "features":features(uid)}
 
-def features():
+def features(uid=None):
     configured = bool(settings.image_generation_enabled and re.fullmatch(r"[0-9a-f]{32}", settings.cloudflare_account_id) and settings.cloudflare_api_token.strip())
     engines=available_text(configured)
     return {"generation":configured, "photo_edit":configured and settings.image_edit_enabled,
             "character":configured and settings.image_edit_enabled,
             "image_engines":engines,"image_catalog":image_catalog(engines,configured and settings.image_edit_enabled),
-            "payments":settings.payments_enabled,"ai_sales":settings.payments_enabled and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
+            "payments":payment_actor_allowed(uid),"payment_pilot":payment_pilot_configured() and payment_actor_allowed(uid),"ai_sales":payment_actor_allowed(uid) and settings.ai_sales_enabled and bool(paid_daily_limit()),"rewarded":settings.rewarded_enabled,
             "send_sticker":bool(settings.bot_token),"pack_publish":bool(settings.bot_token),"growth":True,"webp_export":True,"video_export":video_available()}
 
 async def generation_budget(conn, paid=False):
@@ -541,9 +583,9 @@ async def launch_readiness(uid=Depends(get_user)):
         free_status=await generation_budget(conn)
         paid_status=await generation_budget(conn,paid=True)
         outstanding_credits=await outstanding(conn)
-    return {"version":app.version,"mode":"staging" if settings.railway_environment_name=="staging" else "other",
+    return {"version":app.version,"mode":"production" if is_production_environment() else "staging" if settings.railway_environment_name=="staging" else "other",
             "backup":await backup_status(settings, cache),
-            "flags":{"generation_configured":features()["generation"],"payments_enabled":settings.payments_enabled,
+            "flags":{"generation_configured":features()["generation"],"payments_enabled":payment_actor_allowed(uid),"payment_pilot":payment_pilot_configured(),
                      "market_payments_enabled":settings.payments_enabled and settings.market_payments_enabled,
                      "ai_sales_enabled":settings.payments_enabled and settings.ai_sales_enabled,
                      "rewarded_enabled":settings.rewarded_enabled,"beta_sandbox":beta_open(),"closed_beta_required":closed_beta_required(),
@@ -632,7 +674,7 @@ async def me(uid=Depends(get_user)):
     await enforce_sliding_window(cache,0,600,60,"profile-refresh-global")
     async with db.acquire() as conn,conn.transaction():
         await record_growth(conn,uid,"open")
-        f = features()
+        f = features(uid)
         f["ai_budget_status"] = await generation_budget(conn)
         if f["ai_budget_status"] == "daily":
             f["ai_budget_retry_at"] = await conn.fetchval("""SELECT min(created_at)+interval '24 hours'
@@ -652,6 +694,9 @@ async def me(uid=Depends(get_user)):
         if f["ai_paid_budget_status"] == "daily":
             f["ai_paid_budget_retry_at"] = await conn.fetchval("""SELECT min(created_at)+interval '24 hours'
                 FROM image_attempts WHERE ai_grant_order_id IS NOT NULL AND created_at>now()-interval '24 hours'""")
+        if user["restriction"] or user["is_frozen"]:
+            f["payment_pilot"]=False
+            f["payments"]=False
         if user["restriction"]:
             f["ai_sales"]=False
             f.update({"payments":False,"rewarded":False,"send_sticker":False,"character":False,"pack_publish":False,"growth":False})
@@ -1167,15 +1212,17 @@ async def ai_plans(uid=Depends(get_user)):
                 status=await sale_status(conn,uid,code)
             result[code]=dict(plan)|{"status":status}
         return {"products":result,"daily_limit":PAID_USER_DAILY_LIMIT,
-                "payments_enabled":features()["ai_sales"] and features()["generation"] and not blocked}
+                "payments_enabled":features(uid)["ai_sales"] and features()["generation"] and not blocked}
 
 @app.post("/api/billing/create-invoice")
 async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
-    if closed_beta_required() or not settings.payments_enabled or not features()["generation"]:
+    if closed_beta_required() or not payment_eligible(uid):
         raise HTTPException(503,"Payments not enabled")
+    if payment_pilot_configured() and (body.product_code != PILOT_PRODUCT or body.expected_price_xtr != PILOT_PRICE):
+        raise HTTPException(403,"Only the 35 Stars owner pilot is available")
     if body.product_code not in DELIVERABLE:
         raise HTTPException(400,"Product not available")
-    if body.product_code in AI_PRODUCTS and not features()["ai_sales"]:
+    if body.product_code in AI_PRODUCTS and not features(uid)["ai_sales"]:
         raise HTTPException(503,"AI purchases disabled")
     if body.product_code in MARKET_PRODUCTS and not settings.market_payments_enabled:
         raise HTTPException(503,"Marketplace payments disabled")
@@ -1195,6 +1242,11 @@ async def create_invoice(body:InvoiceRequest,uid=Depends(get_user)):
             product = await conn.fetchrow("SELECT * FROM products WHERE product_code=$1 AND is_active",body.product_code)
             if not product:
                 raise HTTPException(400,"Product inactive")
+            if payment_pilot_configured():
+                if product["price_xtr"] != PILOT_PRICE or product["credits"] != 0:
+                    raise HTTPException(409,"Pilot catalog mismatch")
+                if not await pilot_order_available(conn,uid,asset_id=body.asset_id):
+                    raise HTTPException(409,"Pilot order already exists or was settled")
             if body.asset_id:
                 a = await conn.fetchrow("SELECT is_watermarked FROM assets WHERE asset_id=$1 AND owner_id=$2",body.asset_id,uid)
                 if not a or not a["is_watermarked"]:
@@ -1285,7 +1337,7 @@ async def pre_checkout(q):
     try:
         oid=UUID(q["invoice_payload"])
         payer=int(q["from"]["id"])
-        if not closed_beta_required() and settings.payments_enabled and features()["generation"] and q["currency"]=="XTR":
+        if not closed_beta_required() and payment_eligible(payer) and q["currency"]=="XTR":
             async with asyncio.timeout(3):
                 async with db.acquire() as conn:
                     async with conn.transaction():
@@ -1293,7 +1345,12 @@ async def pre_checkout(q):
                         row=await conn.fetchrow("""SELECT o.*,u.is_frozen FROM orders o JOIN users u ON u.telegram_id=o.user_id
                             WHERE o.order_id=$1 AND o.user_id=$2 FOR UPDATE OF o""",oid,payer)
                         allowed = bool(row)
-                        if row and row["product_code"] in MARKET_PRODUCTS:
+                        if payment_pilot_configured():
+                            allowed = bool(row and row["product_code"] == PILOT_PRODUCT and row["expected_xtr"] == PILOT_PRICE
+                                           and row["credits_granted"] == 0 and row["asset_id"]
+                                           and type(q.get("total_amount")) is int and q["total_amount"] == PILOT_PRICE
+                                           and await pilot_order_available(conn,payer,order_id=oid))
+                        if allowed and row and row["product_code"] in MARKET_PRODUCTS:
                             allowed = settings.market_payments_enabled
                             if allowed and row["status"]=="pending":
                                 if row["product_code"]=="creator_pass_7d":
@@ -1302,7 +1359,7 @@ async def pre_checkout(q):
                                     allowed = bool(await conn.fetchval("""SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
                                         WHERE s.submission_id=$1 AND s.owner_id<>$2 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",
                                         row["listing_id"],payer))
-                        if row and row["product_code"] in AI_PRODUCTS:
+                        if allowed and row and row["product_code"] in AI_PRODUCTS:
                             await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
                             allowed=await sales_allowed(conn,payer,row["product_code"],oid) if row["status"]=="pending" else row["status"]=="checkout" and settings.ai_sales_enabled
                         if allowed and await conn.fetchval("SELECT 1 FROM active_account_restrictions WHERE user_id=$1",payer):
@@ -1542,7 +1599,7 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                     message="Споры по покупкам AURA VIBE решает поддержка AURA, а не поддержка Telegram. Откройте AURA → Профиль → Покупки и возвраты или Поддержку и опишите проблему. На экране входа в закрытую бету доступны «Проверить операцию» и «Поддержка». Не отправляйте пароли, коды или данные карты."
                 else:
                     message="Откройте Поддержку AURA и опишите вопрос. Запросы о покупках и возвратах также можно направить через «Покупки и возвраты». Не отправляйте пароли, коды или данные карты."
-                if command in ("/paysupport","/support") and (closed_beta_required() or not settings.payments_enabled):
+                if command in ("/paysupport","/support") and (closed_beta_required() or not payment_actor_allowed(uid)):
                     message+=" Реальные платежи сейчас отключены."
                 payload={"chat_id":uid,"text":message}
                 menu_url=active_menu_url()

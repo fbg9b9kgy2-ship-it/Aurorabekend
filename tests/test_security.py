@@ -292,3 +292,21 @@ def test_fake_session_rejected_before_body(monkeypatch):
         assert sent[0]["status"] == 401
         assert guard.active_preflight == guard.active_posts == guard.active_uploads == 0
     asyncio.run(run())
+
+
+def test_owner_only_pilot_configuration(monkeypatch):
+    from app import main
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", main.PRODUCTION_ID)
+    for k,v in {"payments_enabled":True,"payment_pilot_user_id":777,"aura_admin_ids":"777","railway_environment_name":"production","production_bot_sync_enabled":True,
+                "market_payments_enabled":False,"ai_sales_enabled":False,"rewarded_enabled":False,"image_generation_enabled":False}.items():
+        monkeypatch.setattr(main.settings,k,v)
+    assert main.payment_pilot_configured()
+    assert main.payment_eligible(777) and not main.payment_eligible(778)
+    assert main.features(777)["payments"] and not main.features(778)["payments"]
+    assert not main.features()["payments"]
+    for k,v in [("aura_admin_ids","777,778"),("payment_pilot_user_id",0),("market_payments_enabled",True),("production_bot_sync_enabled",False)]:
+        with monkeypatch.context() as p:
+            p.setattr(main.settings,k,v)
+            assert not main.payment_actor_allowed(777)
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", "wrong")
+    assert not main.payment_actor_allowed(777)

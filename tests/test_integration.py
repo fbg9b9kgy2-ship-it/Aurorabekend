@@ -372,3 +372,61 @@ def test_cancel_during_invoice_creation(monkeypatch):
             async with main.db.acquire() as conn:
                 return await conn.fetchval("SELECT invoice_url FROM orders WHERE order_id=$1",ids[0])
         assert c.portal.call(check) is None
+
+
+def test_production_owner_pilot_invoices(monkeypatch):
+    settings=main.settings
+    for k,v in {"bot_token":TOKEN,"telegram_webhook_secret":"test-owner-pilot-secret-1234567890123456789",
+                "payments_enabled":False,"image_generation_enabled":False,"market_payments_enabled":False,"ai_sales_enabled":False,"rewarded_enabled":False}.items():
+        monkeypatch.setattr(settings,k,v)
+    calls=[]
+    async def fake_tg(method,payload,timeout=5):
+        calls.append((method,payload))
+        return "https://t.me/$pilot" if method=="createInvoiceLink" else True
+    monkeypatch.setattr(main,"tg_call",fake_tg)
+    wh={"X-Telegram-Bot-Api-Secret-Token":settings.telegram_webhook_secret}
+    owner,other=998711,998712
+    with TestClient(main.app) as client:
+        for k,v in {"payments_enabled":True,"payment_pilot_user_id":owner,"aura_admin_ids":str(owner),"railway_environment_name":"production","production_bot_sync_enabled":True}.items():
+            monkeypatch.setattr(settings,k,v)
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.PRODUCTION_ID)
+        def login(uid):
+            r=client.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+            assert r.status_code==200,r.text
+            return {"Authorization":"Bearer "+r.json()["access_token"]},r.json()["features"]
+        auth,features=login(owner)
+        other_auth,other_features=login(other)
+        assert features["payments"] and features["payment_pilot"] and not features["generation"]
+        assert not other_features["payments"]
+        async def new_asset():
+            async with main.db.acquire() as conn:
+                return str(await conn.fetchval("INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png) VALUES($1,'test','test',$2,$2) RETURNING asset_id",owner,b"fixture"))
+        aid=client.portal.call(new_asset)
+        aid2=client.portal.call(new_asset)
+        path="/api/billing/create-invoice"
+        body={"product_code":"remove_watermark_35","asset_id":aid,"expected_price_xtr":35}
+        assert client.post(path,json=body,headers=other_auth).status_code==503
+        assert not calls
+        assert client.post(path,json={"product_code":"bundle_5_hd","expected_price_xtr":149},headers=auth).status_code==403
+        assert client.post(path,json=body|{"expected_price_xtr":34},headers=auth).status_code==403
+        inv=client.post(path,json=body,headers=auth)
+        assert inv.status_code==200,inv.text
+        oid=inv.json()["order_id"]
+        assert client.post(path,json=body|{"asset_id":aid2},headers=auth).status_code==409
+        q={"id":"pilot1","from":{"id":other},"currency":"XTR","total_amount":35,"invoice_payload":oid}
+        client.post("/api/tg/webhook",json={"update_id":9987111,"pre_checkout_query":q},headers=wh)
+        assert calls[-1][1]["ok"] is False
+        q["from"]["id"]=owner
+        client.post("/api/tg/webhook",json={"update_id":9987112,"pre_checkout_query":q|{"total_amount":36}},headers=wh)
+        assert calls[-1][1]["ok"] is False
+        client.post("/api/tg/webhook",json={"update_id":9987113,"pre_checkout_query":q},headers=wh)
+        assert calls[-1][1]["ok"] is True
+        payment={"currency":"XTR","total_amount":35,"invoice_payload":oid,"telegram_payment_charge_id":"owner-pilot-synthetic"}
+        event={"update_id":9987114,"message":{"from":{"id":owner},"successful_payment":payment}}
+        assert client.post("/api/tg/webhook",json=event,headers=wh).status_code==200
+        assert client.post("/api/tg/webhook",json=event,headers=wh).status_code==200
+        assert client.get("/api/orders/"+oid,headers=auth).json()["status"]=="paid"
+        refund={"update_id":9987115,"message":{"refunded_payment":payment}}
+        assert client.post("/api/tg/webhook",json=refund,headers=wh).status_code==200
+        assert client.get("/api/orders/"+oid,headers=auth).json()["status"]=="refunded"
+        assert client.post(path,json=body|{"asset_id":aid2},headers=auth).status_code==409
