@@ -117,6 +117,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
   assert.equal(await page.locator('.create-methods .method').count(),4);
+  assert.equal(await page.locator('#openTextStudio').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(215, 250, 84)');
   assert(await page.locator('.studio-mosaic').evaluate(el=>{const a=el.querySelector('#openTextStudio').getBoundingClientRect(),p=el.querySelector('#openPhotoEditor').getBoundingClientRect(),d=el.querySelector('#openEditor').getBoundingClientRect();return a.right<=p.left+1&&a.height>p.height*2&&Math.abs(a.bottom-d.bottom)<2;}),'AI hero occupies the full left mosaic column');
   assert(await page.locator('.create-methods').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60),'Creation methods visible on first screen');
   assert.equal(await page.locator('#studioAdvanced').getAttribute('open'),null);
@@ -146,7 +147,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
 
-  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await noOverflow(),'Light UI overflow');
+  await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');if(await page.locator('#openTextStudio').count())assert.equal(await page.locator('#openTextStudio').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(215, 250, 84)');assert(await noOverflow(),'Light UI overflow');
   await page.locator('#topTheme').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-prompt-idea="0"]').click();assert((await page.locator('#prompt').inputValue()).includes('реакция'));assert(await page.locator('#generate').isEnabled());
 
