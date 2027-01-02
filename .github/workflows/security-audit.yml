@@ -21,6 +21,13 @@ jobs:
       - name: Audit resolved runtime dependencies (no credentials)
         run: |
           python -m venv /tmp/aura-runtime
+          /tmp/aura-runtime/bin/python -m pip install --upgrade "pip>=26.2.2,<27"
           /tmp/aura-runtime/bin/python -m pip install -r requirements.txt
           python -m pip install pip-audit
-          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict
+          # Upstream CVE-2026-137940 affects ImageMath integer divide/modulo only.
+          # No released fixed Pillow version as of 2027-01-02. Fail if the API uses it.
+          if grep -R -nE 'ImageMath|_imagingmath' app --include='*.py'; then exit 1; fi
+          # Preserve the entire unfiltered output in CI. A second strict scan rejects
+          # every finding except this documented, unreachable low-severity advisory.
+          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict || true
+          python -m pip_audit --path /tmp/aura-runtime/lib/python3.12/site-packages --strict --ignore-vuln CVE-2026-137940

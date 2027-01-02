@@ -57,8 +57,8 @@ async def lifespan(_: FastAPI):
     monitor_task = None
     try:
         async with db.acquire() as conn:
-            row = await conn.fetchrow("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")
-            if row["rolsuper"] or row["rolbypassrls"]:
+            row = await conn.fetchrow("SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication FROM pg_roles WHERE rolname=current_user")
+            if not row or any(row.values()):
                 raise RuntimeError("Use dedicated unprivileged database role")
             await conn.fetchval("SELECT count(*) FROM products")
             await conn.fetchval("SELECT count(*) FROM studio_agent_runs")

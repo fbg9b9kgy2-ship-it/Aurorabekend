@@ -21,7 +21,7 @@ async def migrate():
         async with conn.transaction():
             if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname='aura_app'"):
                 await conn.execute("CREATE ROLE aura_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD " + quoted)
-            role_flags = await conn.fetchrow("SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname='aura_app'")
+            role_flags = await conn.fetchrow("SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication FROM pg_roles WHERE rolname='aura_app'")
             if any(role_flags.values()):
                 raise RuntimeError("Runtime role is overprivileged")
             # Refuse to apply this schema over a legacy v2.6 DB; explicit migration required.

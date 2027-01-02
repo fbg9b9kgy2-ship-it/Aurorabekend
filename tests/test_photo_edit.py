@@ -61,7 +61,7 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
         assert not calls and me(a)["user"]["free_quota_left"]==1
         # The reported regression: standard generation consumed the last normal credit,
         # but an independent photo edit remains available under the same global budget.
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=a).status_code==200
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=a).status_code==200
         assert me(a)["user"]["free_quota_left"]==0
         assert me(a)["user"]["photo_quota_left"]==1
         r=c.post("/api/studio/edit",json=body,headers=a)
@@ -83,7 +83,7 @@ def test_photo_edit_quota_privacy_and_failure(monkeypatch):
         assert me(b)["user"]["free_quota_left"]==1
         assert me(b)["user"]["photo_quota_left"]==1
         assert not me(third)["features"]["photo_edit_available"]
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=third).status_code==429
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=third).status_code==429
         assert c.post("/api/studio/edit",json=body,headers=third).status_code==429
         assert me(third)["user"]["free_quota_left"]==1 and me(third)["user"]["photo_quota_left"]==1
         assert len(calls)==2 and len(text_calls)==1

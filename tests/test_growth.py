@@ -153,7 +153,7 @@ def test_first_touch_campaign_is_verified_and_immutable(monkeypatch):
             return {"Authorization":"Bearer "+r.json()["access_token"]}
         def start(uid,label,authorized=True):
             return c.post("/api/tg/webhook",headers={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret if authorized else "bad"},
-                          json={"update_id":uid,"message":{"chat":{"type":"private","id":uid},"text":"/start "+label}})
+                          json={"update_id":uid,"message":{"chat":{"type":"private","id":uid},"from":{"id":uid,"is_bot":False},"text":"/start "+label}})
         assert start(984002,"src_community",False).status_code==403
         assert start(984002,"src_community").status_code==200
         assert start(984002,"src_telegram_ads").status_code==200

@@ -79,13 +79,13 @@ def test_engine_dispatch_is_allowlisted(monkeypatch):
     monkeypatch.setattr(main,"generate_image",fast)
     monkeypatch.setattr(main,"generate_klein",klein)
     monkeypatch.setattr(main,"run_image_job",job)
-    assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="auto"),123))=="fast"
-    assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="flux_klein"),123))=="klein"
+    assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",consent=True,engine="auto"),123))=="fast"
+    assert asyncio.run(main.generate(main.GenerateRequest(prompt="cat",consent=True,engine="flux_klein"),123))=="klein"
     assert calls==["fast","klein"]
     for engine in ("https://example.com","nano_banana","gpt_image","stable_diffusion"):
         with pytest.raises(ValueError):
-            main.GenerateRequest(prompt="cat",engine=engine)
+            main.GenerateRequest(prompt="cat",consent=True,engine=engine)
     monkeypatch.setattr(main.settings,"public_base_url","https://production.example")
     with pytest.raises(HTTPException) as e:
-        asyncio.run(main.generate(main.GenerateRequest(prompt="cat",engine="flux_klein"),123))
+        asyncio.run(main.generate(main.GenerateRequest(prompt="cat",consent=True,engine="flux_klein"),123))
     assert e.value.status_code==503 and calls==["fast","klein"]

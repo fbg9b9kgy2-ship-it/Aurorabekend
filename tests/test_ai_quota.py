@@ -69,7 +69,7 @@ def test_real_grants_only_from_mocked_confirmed_payment(monkeypatch):
         assert quotes.status_code==200 and quotes.json()["daily_limit"]==10
         assert quotes.json()["products"]["ai_pack_10"]["price"]==49
         assert c.get("/api/billing/ai-plans").status_code==401
-        assert c.post("/api/studio/generate",json={"prompt":"cat","use_paid":True},headers=auth).status_code==402
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True,"use_paid":True},headers=auth).status_code==402
         monkeypatch.setattr(main.settings,"ai_sales_enabled",False)
         closed=c.get("/api/billing/ai-plans",headers=auth).json()
         assert not closed["payments_enabled"] and all(p["status"]=="disabled" for p in closed["products"].values())
@@ -93,12 +93,12 @@ def test_real_grants_only_from_mocked_confirmed_payment(monkeypatch):
         assert c.get("/api/billing/ai-plans",headers=auth).json()["products"]["sub_vip_monthly"]["status"]=="vip_active"
         assert not me()["features"]["generation_available"] and me()["features"]["ai_paid_available"]
         assert c.post("/api/billing/create-invoice",json={"product_code":"sub_vip_monthly"},headers=auth).status_code==409
-        assert c.post("/api/studio/generate",json={"prompt":"cat","use_paid":True},headers=auth).status_code==200
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True,"use_paid":True},headers=auth).status_code==200
         assert me()["user"]["ai_credits_left"]==59 and me()["user"]["free_quota_left"]==1
         async def fail(*args):
             raise RuntimeError("mock provider failure")
         monkeypatch.setattr(main,"generate_image",fail)
-        assert c.post("/api/studio/generate",json={"prompt":"cat","use_paid":True},headers=auth).status_code==502
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True,"use_paid":True},headers=auth).status_code==502
         assert me()["user"]["ai_credits_left"]==59
         assert c.post("/api/tg/webhook",json={"update_id":8930100003,"message":{"refunded_payment":pay}},headers=wh).status_code==200
         assert me()["user"]["ai_credits_left"]==0 and me()["user"]["clean_credits"]==0

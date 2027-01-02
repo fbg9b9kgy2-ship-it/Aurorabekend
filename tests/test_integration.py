@@ -42,7 +42,7 @@ def test_payment_and_refund(monkeypatch):
         assert session.status_code==200,session.text
         assert c.post("/api/auth/session",json={"init_data":raw}).status_code==409
         auth={"Authorization":"Bearer "+session.json()["access_token"]}
-        gen=c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth)
+        gen=c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=auth)
         assert gen.status_code==200,gen.text
         aid=gen.json()["asset"]["asset_id"]
         url=f"/api/assets/{aid}/image"
@@ -55,7 +55,7 @@ def test_payment_and_refund(monkeypatch):
         assert c.post(send_url,headers=other_auth,json={}).status_code==404
         assert c.post(send_url,headers=auth,json={"chat_id":456}).status_code==200
         assert sent[-1]==(123,main.telegram_sticker(pngs[1]))
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth).status_code==403
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=auth).status_code==403
         assert c.post("/api/billing/create-invoice",json={"product_code":"raid_boost"},headers=auth).status_code==400
         inv=c.post("/api/billing/create-invoice",json={"product_code":"remove_watermark_35","asset_id":aid},headers=auth)
         assert inv.status_code==200,inv.text
@@ -139,7 +139,7 @@ def test_durable_generation_budget(monkeypatch):
             assert session.status_code == 200, session.text
             return {"Authorization": "Bearer "+session.json()["access_token"]}
         auth = login(789)
-        assert c.post("/api/studio/generate", json={"prompt":"cat"}, headers=auth).status_code == 502
+        assert c.post("/api/studio/generate", json={"prompt":"cat","consent":True}, headers=auth).status_code == 502
         assert c.get("/api/me", headers=auth).json()["user"]["free_quota_left"] == 1
         # Explicitly simulate loss of Redis rate-counter state, keeping session intact.
         async def remove_rate_keys():
@@ -147,9 +147,9 @@ def test_durable_generation_budget(monkeypatch):
             if keys:
                 await main.cache.delete(*keys)
         c.portal.call(remove_rate_keys)
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth).status_code==502
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=auth).status_code==502
         auth2 = login(790)
-        assert c.post("/api/studio/generate",json={"prompt":"cat"},headers=auth2).status_code==429
+        assert c.post("/api/studio/generate",json={"prompt":"cat","consent":True},headers=auth2).status_code==429
         assert c.get("/api/me", headers=auth2).json()["user"]["free_quota_left"]==1
         assert len(attempts)==2
         assert not c.get("/api/me",headers=auth2).json()["features"]["generation_available"]

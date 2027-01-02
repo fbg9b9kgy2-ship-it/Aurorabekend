@@ -27,7 +27,7 @@ def test_v210_engagement_end_to_end(monkeypatch):
         admin,author,buyer=map(auth,[99801,99802,99803])
         # A real, verified /start webhook binds only a new account, without provider calls.
         wh={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret}
-        w=post("/api/tg/webhook",wh,{"update_id":998100,"message":{"chat":{"type":"private","id":99804},"text":"/start ref_99802"}})
+        w=post("/api/tg/webhook",wh,{"update_id":998100,"message":{"chat":{"type":"private","id":99804},"from":{"id":99804,"is_bot":False},"text":"/start ref_99802"}})
         assert w.status_code==200,w.text
         friend=auth(99804)
         assert get("/api/creator/analytics",author)["referrals"]==1
