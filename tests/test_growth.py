@@ -152,10 +152,12 @@ def test_first_touch_campaign_is_verified_and_immutable(monkeypatch):
             assert r.status_code==200,r.text
             return {"Authorization":"Bearer "+r.json()["access_token"]}
         def start(uid,label,authorized=True):
+            event_id=uid*10+{"src_community":1,"src_telegram_ads":2,"src_beta":3}[label]
             return c.post("/api/tg/webhook",headers={"X-Telegram-Bot-Api-Secret-Token":main.settings.telegram_webhook_secret if authorized else "bad"},
-                          json={"update_id":uid,"message":{"chat":{"type":"private","id":uid},"from":{"id":uid,"is_bot":False},"text":"/start "+label}})
+                          json={"update_id":event_id,"message":{"chat":{"type":"private","id":uid},"from":{"id":uid,"is_bot":False},"text":"/start "+label}})
         assert start(984002,"src_community",False).status_code==403
         assert start(984002,"src_community").status_code==200
+        assert start(984002,"src_community").status_code==200 # same Telegram update: no duplicate reply
         assert start(984002,"src_telegram_ads").status_code==200
         adm=login(984001)
         visitor=login(984002)
