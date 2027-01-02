@@ -258,7 +258,14 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.evaluate(()=>{const c=document.getElementById('drawCanvas'),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,512,512);x.fillStyle='#e43649';x.fillRect(156,156,200,200);});
   const n=postCalls.length;
   await page.locator('#drawAutoCut').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,0,1,1).data[3]),0);
-  await page.locator('#drawUndo').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,0,1,1).data[3]),255);
+  await page.locator('[data-editor-tab="draw"]').click();assert(await page.locator('[data-drawtool="restore"]').isEnabled());
+  await page.locator('[data-drawtool="restore"]').click();const restoreBox=await page.locator('#drawCanvas').boundingBox();await page.mouse.click(restoreBox.x+restoreBox.width/8,restoreBox.y+restoreBox.height/8);
+  assert.equal(await page.locator('#drawCanvas').evaluate(c=>c.getContext('2d').getImageData(64,64,1,1).data[3]),255);
+  await page.locator('#drawUndo').click();assert.equal(await page.locator('#drawCanvas').evaluate(c=>c.getContext('2d').getImageData(64,64,1,1).data[3]),0);
+  await page.locator('#drawRedo').click();assert.equal(await page.locator('#drawCanvas').evaluate(c=>c.getContext('2d').getImageData(64,64,1,1).data[3]),255);
+  await page.locator('#drawUndo').click();await page.locator('#drawUndo').click();
+  assert.equal(await page.locator('#drawCanvas').evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[3]),255);
+  assert(await page.locator('[data-drawtool="restore"]').isDisabled());await page.locator('[data-editor-tab="edit"]').click();
   // Landscape photo has transparent margins. Fast preparation preserves the object and supports undo.
   await page.evaluate(()=>{const c=document.getElementById('drawCanvas'),x=c.getContext('2d');x.clearRect(0,0,512,512);x.fillStyle='#fff';x.fillRect(0,96,512,320);x.fillStyle='#e43649';x.fillRect(156,156,200,200);});
   await page.locator('#drawStickerReady').click();assert.equal(await page.evaluate(()=>document.querySelector('#drawCanvas').getContext('2d').getImageData(0,100,1,1).data[3]),0);
@@ -299,6 +306,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('[data-recent-asset="'+id+'"]').click();await page.locator('#galleryPreview').waitFor();
   await page.locator('#addToPack').click();await page.locator('#newPackTitle').fill('Мои реакции');
   await page.locator('#newPackWithAsset').click();await page.locator('#packPanel').getByText('Мои реакции',{exact:true}).waitFor();
+  await page.locator('#packPicker [data-pack-thumb]:not([hidden])').first().waitFor();
+  await page.locator('#packTitle').fill('Проверка выбора');await page.locator('#packPicker [data-pack-asset]').first().check();
+  assert.equal(await page.locator('#packSelected').textContent(),'1 / 12');assert(await page.locator('#packSave').isEnabled());
+  await page.locator('#packSearch').fill('нет такого стикера');assert.equal(await page.locator('#packPicker [data-pack-asset]').count(),0);assert.equal(await page.locator('#packSelected').textContent(),'1 / 12');
+  await page.locator('#packSearch').clear();assert(await page.locator('#packPicker [data-pack-asset]').first().isChecked());
   await page.locator('#closeModal').click();await page.locator('[data-tab="studio"]').click();
   const sample=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=200;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,320,200);x.fillStyle='#e43649';x.fillRect(80,40,160,120);return c.toDataURL('image/png').split(',')[1];});
   const fileChooser=page.waitForEvent('filechooser');await page.locator('#openPhotoEditor').click();const chooser=await fileChooser;
