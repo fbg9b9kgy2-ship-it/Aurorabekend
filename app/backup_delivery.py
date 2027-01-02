@@ -11,6 +11,8 @@ from pathlib import Path
 
 import httpx
 
+from app import redis_backup
+
 log = logging.getLogger("aura")
 MAX_BYTES = 10 * 1024 * 1024
 PRODUCTION_ENV = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
@@ -50,6 +52,9 @@ async def backup_status(settings, cache):
         "last_delivered": await cache.get("aura:backup:last-delivered"),
         "last_failed": await cache.get("aura:backup:last-failed"),
         "max_bytes": MAX_BYTES,
+        "redis_enabled": settings.backup_redis_enabled and owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is not None,
+        "redis_last_delivered": await cache.get("aura:backup:last-redis-delivered"),
+        "redis_last_failed": await cache.get("aura:backup:last-redis-failed"),
     }
 
 
@@ -69,7 +74,9 @@ def owner_chat(settings, environment_id):
     return chat
 
 
-async def send_archive(settings, chat, archive, *, transport=None):
+async def send_archive(settings, chat, archive, *, transport=None, kind="PostgreSQL"):
+    if kind not in ("PostgreSQL", "Redis"):
+        raise ValueError("Invalid archive kind")
     # Only ciphertext <= configured traffic budget; never send a raw database dump.
     if owner_chat(settings, PRODUCTION_ENV) != chat:
         raise RuntimeError("Unapproved backup destination")
@@ -89,7 +96,7 @@ async def send_archive(settings, chat, archive, *, transport=None):
         with archive.open("rb") as f:
             result = await client.post(
                 url + "/sendDocument",
-                data={"chat_id": str(chat), "caption": "AURA VIBE · зашифрованная резервная копия PostgreSQL (UTC). Храни закрытый ключ отдельно."},
+                data={"chat_id": str(chat), "caption": f"AURA VIBE · зашифрованная резервная копия {kind} (UTC). Храни закрытый ключ отдельно."},
                 files={"document": (archive.name, f, "application/octet-stream")},
             )
         result.raise_for_status()
@@ -125,21 +132,35 @@ async def create_and_deliver(settings, chat):
                 await child.wait()
 
 
-async def backup_tick(settings, cache, now, *, deliver=create_and_deliver):
+async def create_and_deliver_redis(settings, chat):
+    with tempfile.TemporaryDirectory(prefix="aura-redis-backup-") as root:
+        archive, count = await redis_backup.export(settings, Path(root))
+        await send_archive(settings, chat, archive, kind="Redis")
+        log.warning("AURA_REDIS_BACKUP_DELIVERED keys=%s bytes=%s", count, archive.stat().st_size)
+
+
+async def backup_tick(settings, cache, now, *, deliver=create_and_deliver, deliver_redis=create_and_deliver_redis):
     chat = owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID"))
     if chat is None or now.hour < 3:
         return
+    # Independent daily locks: a failure or earlier PostgreSQL run does not suppress Redis.
     key = "aura:backup:attempt:" + now.date().isoformat()
-    # At most one attempt per UTC day, including restarts and failed sends.
-    if not await cache.set(key, "1", nx=True, ex=172800):
-        return
-    try:
-        await deliver(settings, chat)
-        await cache.set("aura:backup:last-delivered", now.isoformat(), ex=604800)
-    except Exception:
-        # NEVER log exception text (Telegram URL may contain bot token).
-        log.error("AURA_BACKUP_FAILED check owner chat, TLS, age key or size limit")
-        await cache.set("aura:backup:last-failed", now.isoformat(), ex=604800)
+    if await cache.set(key, "1", nx=True, ex=172800):
+        try:
+            await deliver(settings, chat)
+            await cache.set("aura:backup:last-delivered", now.isoformat(), ex=604800)
+        except Exception:
+            log.error("AURA_BACKUP_FAILED check owner chat, TLS, age key or size limit")
+            await cache.set("aura:backup:last-failed", now.isoformat(), ex=604800)
+    if settings.backup_redis_enabled:
+        key = "aura:backup:redis-attempt:" + now.date().isoformat()
+        if await cache.set(key, "1", nx=True, ex=172800):
+            try:
+                await deliver_redis(settings, chat)
+                await cache.set("aura:backup:last-redis-delivered", now.isoformat(), ex=604800)
+            except Exception:
+                log.error("AURA_REDIS_BACKUP_FAILED check owner chat, age or archive limits")
+                await cache.set("aura:backup:last-redis-failed", now.isoformat(), ex=604800)
 
 
 async def backup_loop(settings, cache):
