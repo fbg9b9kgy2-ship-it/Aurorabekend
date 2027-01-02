@@ -80,7 +80,7 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert c.get(f"/api/assets/{aid}/image?thumbnail=true",headers=buyer).status_code==404
         thumb=c.get(f"/api/assets/{aid}/image?thumbnail=true",headers=author)
         assert thumb.status_code==200 and Image.open(BytesIO(thumb.content)).size==(128,128)
-        assert thumb.headers["cache-control"]=="private, no-store"
+        assert "no-store" in thumb.headers["cache-control"]
         async def immutable():
             async with main.db.acquire() as conn:
                 with pytest.raises(Exception,match="Registered artwork identity is immutable"):

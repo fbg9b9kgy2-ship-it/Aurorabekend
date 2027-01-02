@@ -361,7 +361,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  }
  // Purchase from the card, receipt and direct gallery-to-author flow.
  {
-  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,320,568,false,true);
+  const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,320,568,false,true,1,false,"ru",[{asset_id:variant,prompt:"BOT второй стикер",preset_code:"manual_drawing",is_watermarked:false,work_key:"AURA-"+variant.toUpperCase()}]);
   await page.locator('[data-tab="market"]').click();await page.locator('[data-market-buy]').click();
   await page.locator('#testMarketPay').waitFor();
   assert(await page.getByText('После покупки',{exact:true}).isVisible());
@@ -375,7 +375,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.getByText('✓ Тестовая покупка сохранена',{exact:true}).waitFor();assert.equal(await page.locator('#testMarketPay').count(),0);
   await page.locator('#closeModal').click();
   await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();assert.equal(await page.locator('#galleryWorkKey').inputValue(),'AURA-'+id.toUpperCase());await page.locator('#galleryWorkKeyVerify').click();await page.locator('#registryResult').getByText('BOT автор',{exact:false}).waitFor();await page.locator('#closeModal').click();await page.locator('#sellSaved').click();
-  await page.locator('#creatorAssetToggle').waitFor();await page.locator('#creatorAssetToggle img:not([hidden])').waitFor();await page.locator('#creatorAssetToggle').click();await page.locator('[data-creator-choice="'+id+'"] img:not([hidden])').waitFor();await page.locator('#creatorAssetSearch').fill('AURA-'+id.toUpperCase());await page.locator('[data-creator-choice="'+id+'"]').click();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
+  await page.locator('#creatorAssetToggle').waitFor();await page.locator('#creatorAssetToggle img:not([hidden])').waitFor();await page.locator('#creatorAssetToggle').click();await page.locator('[data-creator-choice="'+id+'"] img:not([hidden])').waitFor();await page.locator('#creatorRights').check();await page.locator('#creatorAssetSearch').fill('BOT второй');await page.locator('[data-creator-choice="'+variant+'"] img:not([hidden])').waitFor();await page.locator('[data-creator-choice="'+variant+'"]').click();assert.equal(await page.locator('#creatorTitle').inputValue(),'BOT второй стикер');assert(!(await page.locator('#creatorRights').isChecked()));await page.locator('#creatorAssetToggle').click();await page.locator('#creatorAssetSearch').fill('AURA-'+id.toUpperCase());await page.locator('[data-creator-choice="'+id+'"]').click();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
   await page.locator('#creatorTitle').fill('BOT Стикер автора');
   await page.locator('#creatorSaveDraft').click();assert(!postCalls.includes('/api/creator/draft'));
   await page.locator('#creatorRights').check();await page.locator('#creatorSaveDraft').click();
