@@ -520,7 +520,7 @@ async def launch_readiness(uid=Depends(get_user)):
             "manual_launch_review_required":True}
 
 @app.get("/api/admin/payment-reconciliation")
-async def payment_reconciliation(kind:Literal["checkout","pending","exception"]="checkout",offset:int=0,uid=Depends(get_user)):
+async def payment_reconciliation(kind:Literal["checkout","pending","exception","ledger"]="checkout",offset:int=0,uid=Depends(get_user)):
     """Owner-only, bounded read-only queue. Never assumes that a stale order was unpaid."""
     if not is_admin(uid):
         raise HTTPException(403,"Administrator access required")
@@ -531,6 +531,44 @@ async def payment_reconciliation(kind:Literal["checkout","pending","exception"]=
         if await restriction(conn,uid) or await conn.fetchval(
                 "SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
             raise HTTPException(403,"Administrator access required")
+        if kind=="ledger":
+            # Read-only accounting projection, not a Telegram balance or payout authorization.
+            # Gross amounts come from orders; splits remain immutable, even after refunds.
+            ledger=await conn.fetchrow("""SELECT
+                count(*) FILTER(WHERE o.status='paid' AND o.product_code='market_sticker_49') AS paid_orders,
+                count(*) FILTER(WHERE o.status='refunded' AND o.product_code='market_sticker_49') AS refunded_orders,
+                coalesce(sum(o.expected_xtr::bigint*100) FILTER(WHERE o.status='paid' AND o.product_code='market_sticker_49'),0) AS paid_gross_cents,
+                coalesce(sum(o.expected_xtr::bigint*100) FILTER(WHERE o.status='refunded' AND o.product_code='market_sticker_49'),0) AS refunded_gross_cents,
+                coalesce(sum(s.author_cents) FILTER(WHERE o.status='paid'),0) AS paid_author_cents,
+                coalesce(sum(s.platform_cents) FILTER(WHERE o.status='paid'),0) AS paid_platform_cents,
+                coalesce(sum(s.referral_cents) FILTER(WHERE o.status='paid'),0) AS paid_referral_cents,
+                coalesce(sum(s.reserve_cents) FILTER(WHERE o.status='paid'),0) AS paid_reserve_cents,
+                coalesce(sum(s.reserve_cents) FILTER(WHERE o.status='refunded'),0) AS refunded_reserve_cents,
+                count(*) FILTER(WHERE o.product_code='market_sticker_49' AND o.status IN ('paid','refunded')
+                    AND (s.order_id IS NULL OR o.telegram_payment_charge_id IS NULL)) AS missing_receipt_or_split,
+                count(*) FILTER(WHERE s.order_id IS NOT NULL AND
+                    (o.product_code<>'market_sticker_49' OR o.status NOT IN ('paid','refunded')
+                    OR o.listing_id IS DISTINCT FROM s.listing_id OR s.author_id IS DISTINCT FROM c.owner_id
+                    OR s.author_id=o.user_id OR s.referral_id IN (o.user_id,s.author_id)
+                    OR s.gross_xtr<>o.expected_xtr
+                    OR s.author_cents<>s.gross_xtr::bigint*60 OR s.reserve_cents<>s.gross_xtr::bigint*10
+                    OR s.referral_cents<>s.gross_xtr::bigint*(CASE WHEN s.referral_id IS NULL THEN 0 ELSE 5 END)
+                    OR s.platform_cents<>s.gross_xtr::bigint*(CASE WHEN s.referral_id IS NULL THEN 30 ELSE 25 END))) AS inconsistent_splits,
+                count(*) FILTER(WHERE o.status='paid' AND o.product_code='market_sticker_49'
+                    AND (c.status IS DISTINCT FROM 'approved' OR b.is_frozen
+                    OR EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=o.user_id))) AS unavailable_paid_orders
+                FROM orders o LEFT JOIN creator_sales s USING(order_id)
+                LEFT JOIN creator_submissions c ON c.submission_id=o.listing_id
+                LEFT JOIN users b ON b.telegram_id=o.user_id
+                WHERE o.product_code='market_sticker_49' OR s.order_id IS NOT NULL""")
+            exceptions=await conn.fetchrow("""SELECT count(*) AS unresolved_receipts,
+                coalesce(sum(amount_xtr) FILTER(WHERE currency='XTR'),0) AS unresolved_xtr,
+                count(*) FILTER(WHERE currency<>'XTR') AS unresolved_non_xtr_receipts
+                FROM payment_exceptions WHERE refunded_at IS NULL""")
+            return {"kind":kind,"items":[],"has_more":False,"read_only":True,
+                "manual_reconciliation_required":True,"payouts_enabled":False,
+                "withdrawable_cents":0,"unit":"hundredths_of_XTR",
+                "summary":dict(ledger)|dict(exceptions)}
         if kind=="checkout":
             # Age is only a review signal; late successful_payment can still arrive.
             rows=await conn.fetch("""SELECT order_id,product_code,expected_xtr AS amount_xtr,created_at,checkout_at
@@ -1305,12 +1343,21 @@ async def successful_payment(update_id,msg):
                     log.warning("Conflicting duplicate payment; review required")
                 return
             row=await conn.fetchrow("SELECT * FROM orders WHERE order_id=$1 FOR UPDATE",oid)
+            reason=None
             if not row or payload!=str(oid) or row["user_id"]!=payer or row["expected_xtr"]!=amount or currency!="XTR" or row["status"]!="checkout" or row["product_code"] not in DELIVERABLE:
-                # Don't silently count an unmatched payment as fulfilled. Persist a
-                # reconciliation record; an operator must investigate/refund separately.
+                reason="unmatched_successful_payment"
+            elif row["product_code"]=="market_sticker_49":
+                # The listing may have been rejected after checkout. Do not record
+                # revenue or a delivered purchase which cannot be downloaded.
+                if not await conn.fetchval("""SELECT 1 FROM creator_submissions WHERE submission_id=$1
+                    AND owner_id<>$2 AND status='approved' FOR SHARE""",row["listing_id"],payer):
+                    reason="unavailable_market_delivery"
+            if reason:
+                # Persist a terminal reconciliation receipt; never initiate an
+                # actual refund or mark unavailable goods fulfilled.
                 await conn.execute("""INSERT INTO payment_exceptions(charge_id,order_id,payer_id,amount_xtr,reason,invoice_payload,currency)
-                     VALUES($1,$2,$3,$4,'unmatched_successful_payment',$5,$6) ON CONFLICT DO NOTHING""",charge,oid,payer,amount,payload,currency)
-                log.error("Unmatched successful_payment; reconciliation required")
+                     VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING""",charge,oid,payer,amount,reason,payload,currency)
+                log.error("Unmatched or undeliverable successful_payment; reconciliation required")
                 return
             if row["asset_id"]:
                 await conn.execute("UPDATE assets SET is_watermarked=false WHERE asset_id=$1 AND owner_id=$2",row["asset_id"],payer)

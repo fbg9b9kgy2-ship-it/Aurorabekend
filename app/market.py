@@ -163,11 +163,12 @@ async def record_sale(conn, order):
         WHERE u.telegram_id=$1 AND NOT r.is_frozen AND r.telegram_id<>$2
         AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=r.telegram_id)""",order["user_id"],listing["owner_id"])
     shares=split_sale(order["expected_xtr"],bool(ref))
-    await conn.execute("""INSERT INTO creator_sales(order_id,listing_id,author_id,referral_id,gross_xtr,
+    inserted=await conn.fetchval("""INSERT INTO creator_sales(order_id,listing_id,author_id,referral_id,gross_xtr,
         author_cents,platform_cents,referral_cents,reserve_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        ON CONFLICT(order_id) DO NOTHING""",order["order_id"],order["listing_id"],listing["owner_id"],ref,
+        ON CONFLICT(order_id) DO NOTHING RETURNING 1""",order["order_id"],order["listing_id"],listing["owner_id"],ref,
         order["expected_xtr"],shares["author_cents"],shares["platform_cents"],shares["referral_cents"],shares["reserve_cents"])
-    await flag_sale(conn,order["order_id"],order["user_id"],listing["owner_id"])
+    if inserted:
+        await flag_sale(conn,order["order_id"],order["user_id"],listing["owner_id"])
 
 class Submission(BaseModel):
     asset_id: UUID
