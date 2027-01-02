@@ -25,6 +25,7 @@ from redis.exceptions import RedisError
 from app.config import settings
 from app.backup_delivery import backup_loop, backup_status
 from app.recovery_audit import run_audit
+from app.one_time_restore import session as recovery_session
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
@@ -114,8 +115,11 @@ async def lifespan(_: FastAPI):
             backup_task = asyncio.create_task(backup_loop(settings, cache), name="encrypted-backup")
         if settings.recovery_audit_enabled:
             audit_task = asyncio.create_task(run_audit(settings, db, cache), name="recovery-audit")
+        if settings.recovery_restore_enabled:
+            await recovery_session.start(settings, cache, tg_call)
         yield
     finally:
+        await recovery_session.stop()
         if audit_task is not None:
             audit_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -1462,6 +1466,8 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
         msg=update.get("message") or {}
         if not isinstance(msg,dict):
             raise HTTPException(400,"Invalid webhook payload")
+        if settings.recovery_restore_enabled and await recovery_session.accept(settings,cache,msg,update.get("update_id"),tg_call):
+            return {"ok":True}
         if "successful_payment" in msg or "refunded_payment" in msg:
             update_id=update.get("update_id")
             if type(update_id) is not int or not 0<=update_id<2**63 or ("successful_payment" in msg and "refunded_payment" in msg):
