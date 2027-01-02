@@ -6,7 +6,7 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[],initialShare=""){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[],initialShare="",production=false){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let invited=false,accepted=false,applied=false,full=false,language=initialLanguage,creatorSubmissions=[];
@@ -26,9 +26,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  let profileLiked=false;
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
-  if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
+  if(url.hostname==='aura-ui.test'&&!url.pathname.startsWith('/api/'))return route.fulfill({contentType:'text/html',body:production?html.replace('data-aura-environment="staging"','data-aura-environment="production"'):html});
   if(url.hostname==='telegram.org')return route.fulfill({contentType:'application/javascript',body:guest?'window.Telegram={WebApp:{ready(){},expand(){}}}':'window.Telegram={WebApp:{initData:"test-only",initDataUnsafe:{user:{id:12345}},ready(){},expand(){window.__qaExpand=(window.__qaExpand||0)+1},close(){window.__qaClose=(window.__qaClose||0)+1},disableVerticalSwipes(){},enableVerticalSwipes(){},openTelegramLink(url){(window.__qaTelegramLinks??=[]).push(url)}}}'});
-  if(url.hostname!=='aura-api-staging-f1206148.up.railway.app'){externalCalls.push(url.hostname);return route.abort();}
+  if(url.hostname!=='aura-ui.test'){externalCalls.push(url.hostname);return route.abort();}
   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
   calls.push(url.pathname);if(route.request().method()==='POST')postCalls.push(url.pathname);
   let result={};
@@ -548,6 +548,16 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    const {ctx,page,errors,noOverflow}=await setup(browser,390,844,false,false,1,false,"ru",[],"work_"+other);
    await page.locator('#shareWork').waitFor();assert(await page.locator('#modal').getByText('Тестовый стикер',{exact:true}).isVisible());
    assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS exact work deep link');
+ }
+ {
+   const {ctx,page,errors,calls,externalCalls}=await setup(browser,390,844,false,false,1,false,"ru",[],"",true);
+   assert.equal(await page.locator('html').getAttribute('data-aura-environment'),'production');
+   assert.equal(await page.locator('.brand-sub').textContent(),'Creative Studio');
+   assert(calls.includes('/api/auth/session'),'Production auth stays on same origin');
+   assert.equal(await page.locator('[data-ad-slot]').count(),0,'Demo ads must not appear in production');
+   assert.equal(await page.evaluate(()=>auraStartLink('work','11111111-1111-4111-8111-111111111111')),'https://t.me/AuraIA27bot?start=work_11111111-1111-4111-8111-111111111111');
+   assert.equal(externalCalls.length,0,externalCalls.join(','));
+   assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS production API origin, bot links and hidden demo ads');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

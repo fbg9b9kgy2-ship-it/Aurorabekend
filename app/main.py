@@ -12,7 +12,7 @@ from decimal import Decimal
 from uuid import UUID
 from pathlib import Path
 from typing import Literal
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.types import ASGIApp, Scope, Receive, Send
 import asyncpg
 import httpx
@@ -119,9 +119,20 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
 
 # Authorize the checked-in inline program, not arbitrary injected inline scripts.
+PRODUCTION_ID = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
 PREVIEW_FILE=Path(__file__).resolve().parents[1] / "frontend" / "index.html"
+PREVIEW_TEMPLATE=PREVIEW_FILE.read_text(encoding="utf-8")
+
+def is_production_environment():
+    return os.getenv("RAILWAY_ENVIRONMENT_ID")==PRODUCTION_ID
+
+def render_preview():
+    # Substitute only the hard-coded environment attribute, never script contents.
+    # The CSP hashes remain identical, and no user-supplied URL is interpolated.
+    return PREVIEW_TEMPLATE.replace('data-aura-environment="staging"',
+        'data-aura-environment="production"',1) if is_production_environment() else PREVIEW_TEMPLATE
 def preview_csp():
-    inline=re.findall(r"<script>(.*?)</script>",PREVIEW_FILE.read_text(encoding="utf-8"),re.S)
+    inline=re.findall(r"<script>(.*?)</script>",PREVIEW_TEMPLATE,re.S)
     hashes=" ".join("'sha256-"+base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()+"'" for js in inline)
     return ("default-src 'none'; script-src 'self' https://telegram.org "+hashes+"; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://telegram.org; "
@@ -362,7 +373,7 @@ async def root():
 
 @app.get("/preview", include_in_schema=False)
 async def preview():
-    return FileResponse(Path(__file__).resolve().parents[1] / "frontend" / "index.html", media_type="text/html")
+    return HTMLResponse(render_preview())
 
 @app.get("/health")
 async def health():

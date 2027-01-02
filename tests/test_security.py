@@ -260,3 +260,19 @@ def test_staging_launch_safe_and_unknown_environment(monkeypatch):
     monkeypatch.setattr(main.settings, "railway_environment_name", "production")
     monkeypatch.setattr(main.settings, "payments_enabled", True)
     main.validate_staging_launch_config()
+
+
+def test_preview_environment_is_server_owned_and_csp_is_stable(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    client=TestClient(main.app)
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.STAGING_ID)
+    staging=client.get("/preview?environment=production")
+    assert 'data-aura-environment="staging"' in staging.text
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.PRODUCTION_ID)
+    production=client.get("/preview?environment=staging")
+    assert 'data-aura-environment="production"' in production.text
+    assert staging.headers["content-security-policy"]==production.headers["content-security-policy"]
+    assert 'aura-api-staging-f1206148.up.railway.app' not in production.text
+    assert "location.origin" in production.text
+    assert production.headers["cache-control"]=="no-store"
