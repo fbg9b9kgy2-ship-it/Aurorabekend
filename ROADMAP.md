@@ -142,3 +142,8 @@
 - Fast / Pro modes, prompt-first layout, contextual local ideas, explicit single-request Copilot with consent; no image generation without separate confirmation.
 - Telegram Mini App no longer forces expand on boot; Pro mode may explicitly expand and gallery can close back to chat. Native compact behavior depends on Telegram client.
 - No production, payment, provider, or ownership-policy changes.
+
+### v2.54 — PLAY × FLOW / CLUB design system
+- Visual home / community discovery (default launch), search to marketplace, one create entry, light default with dark option. Session-scoped last screen recovery.
+- Studio project-first, distinct editing palette, visual hierarchy and compact mode. Library first, selected work and paid clean export intact. Dedicated editorial market, creator profile and club surfaces. Original transparent artwork is app illustration, not a generated user asset.
+- Existing backend permissions, paid export, moderation, ownership keys, AI consent and quotas unchanged. All real payment settings unchanged.

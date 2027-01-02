@@ -107,6 +107,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  });
  await page.goto(testUrl);
  if(!guest&&!betaScenario)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
+ if(!betaScenario){await page.locator('#homeCreate').waitFor();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await page.locator('.play-art').isVisible());await page.waitForFunction(()=>document.querySelector('.play-art')?.naturalWidth>0);assert(await noOverflow(),'Play home overflow');await page.locator('#homeCreate').click();await page.locator('#topTheme').click();}
  function noOverflow(){return page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);}
  return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls,invite:()=>{invited=true;},setFull:v=>{full=v;}};
 }
@@ -122,7 +123,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.evaluate(()=>window.__qaExpand||0),0,'No automatic full-height expansion on launch');
   assert.equal(await page.locator('#studioAdvanced').isVisible(),false);
   assert(await page.locator('#generate').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight),'Primary creation action in first viewport');
-  assert.equal(await page.locator('#homeGallery,#homeMarket,#homeChallenge').count(),0);
+  assert.equal(await page.locator('#homeCreate').count(),0);
   assert(await page.locator('#prompt').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'Prompt starts in first viewport');
 
   const nav=await page.locator('.nav button').evaluateAll(nodes=>nodes.map(n=>({tab:n.dataset.tab,x:n.getBoundingClientRect().x,center:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2,y:n.getBoundingClientRect().bottom})));
@@ -131,7 +132,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
 
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-tab="feed"]').click();await page.locator('#feedGrid').waitFor();
-  assert(await noOverflow(),'Feed overflow '+width);
+  assert(await page.locator('#homeCreate').isVisible());assert(await page.locator('#homeSearch').isVisible());assert(await noOverflow(),'Feed overflow '+width);
   assert(await page.locator('.feed-art').count()>0);
   assert(await page.locator('.feed-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')));
   assert(await page.getByText('Тестовый стикер',{exact:true}).isVisible());
@@ -192,6 +193,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.evaluate(()=>localStorage.getItem('aura:text-draft:v1:12345')),null);
   await page.locator('[data-prompt-idea="0"]').click();
   await page.locator('[data-tab="gallery"]').click();await page.locator('#galleryPreview').waitFor();
+  assert(await page.locator('#galleryLibrary').evaluate(el=>el.getBoundingClientRect().top<document.getElementById('galleryPreview').getBoundingClientRect().top));
   await page.locator('#returnChat').click();assert.equal(await page.evaluate(()=>window.__qaClose),1);
   await page.locator('#exportSticker').click();await page.locator('[data-export-fx="wiggle"]').click();assert.equal(await page.locator('#exportImage').getAttribute('data-effect'),'wiggle');await page.locator('#exportVideo').click();await page.waitForFunction(()=>document.getElementById('exportStatus')?.textContent.includes('Файл готов.'));assert(calls.some(p=>p.endsWith('/export')));assert(await noOverflow(),'Export modal overflow');await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
@@ -516,6 +518,12 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    await page.getByRole('heading',{name:'Профіль',exact:true}).waitFor();
    await page.locator('[data-tab="studio"]').click();await page.getByRole('heading',{name:'Студія',exact:true}).waitFor();
    assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS language selection, persistence and mobile navigation');
+ }
+ {
+   const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
+   await page.locator('[data-tab="feed"]').click();await page.locator('#homeSearch').fill('кот');const before=postCalls.length;
+   await page.locator('#homeFind').click();await page.locator('#marketGrid').waitFor();
+   assert.equal(await page.locator('#marketSearch').inputValue(),'кот');assert.equal(postCalls.length,before);assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS home discovery search');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
