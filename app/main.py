@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, StrictBool, field_validator
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from app.config import settings
+from app.backup_delivery import backup_loop
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
@@ -71,6 +72,7 @@ async def lifespan(_: FastAPI):
     db = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5, statement_cache_size=0)
     cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
     monitor_task = None
+    backup_task = None
     try:
         async with db.acquire() as conn:
             row = await conn.fetchrow("SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication FROM pg_roles WHERE rolname=current_user")
@@ -106,8 +108,14 @@ async def lifespan(_: FastAPI):
         await sync_production_bot()
         if monitor_enabled():
             monitor_task = asyncio.create_task(monitor_loop(db),name="antifraud-monitor")
+        if settings.backup_delivery_enabled:
+            backup_task = asyncio.create_task(backup_loop(settings, cache), name="encrypted-backup")
         yield
     finally:
+        if backup_task is not None:
+            backup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await backup_task
         if monitor_task is not None:
             monitor_task.cancel()
             with suppress(asyncio.CancelledError):

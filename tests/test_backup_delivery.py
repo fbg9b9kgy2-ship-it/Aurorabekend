@@ -1,0 +1,86 @@
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+import httpx
+import pytest
+from app import backup_delivery as b
+
+
+def config(**overrides):
+    return SimpleNamespace(**({"backup_delivery_enabled": True, "railway_environment_name": "production",
+        "production_bot_sync_enabled": True, "aura_admin_ids": "123", "backup_telegram_chat_id": 123,
+        "backup_age_recipient": "age1" + "a"*58, "bot_token": "synthetic", "database_url": "synthetic"} | overrides))
+
+
+@pytest.mark.parametrize("values", [{"backup_delivery_enabled": False}, {"aura_admin_ids": "123,456"},
+    {"backup_telegram_chat_id": 456}, {"backup_age_recipient": "secret-key"},
+    {"production_bot_sync_enabled": False}])
+def test_owner_fails_closed(values):
+    assert b.owner_chat(config(**values), b.PRODUCTION_ENV) is None
+
+
+def test_staging_disallowed():
+    assert b.owner_chat(config(), "staging") is None
+    assert b.owner_chat(config(), b.PRODUCTION_ENV) == 123
+
+
+def test_private_chat_and_encrypted_file(tmp_path):
+    archive = tmp_path / "synthetic.dump.age"
+    archive.write_bytes(b"age-encryption.org/v1\nsynthetic")
+    calls = []
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/getChat"):
+            return httpx.Response(200, json={"ok": True, "result":{"id":123,"type":"private"}})
+        assert b"synthetic.dump.age" in request.content
+        assert b"age-encryption.org/v1" in request.content
+        return httpx.Response(200, json={"ok":True,"result":{"chat":{"id":123}}})
+    asyncio.run(b.send_archive(config(),123,archive,transport=httpx.MockTransport(handler)))
+    assert len(calls) == 2
+
+
+def test_group_or_wrong_chat_never_uploads(tmp_path):
+    p = tmp_path / "test.age"
+    p.write_bytes(b"age-encryption.org/v1\nsynthetic")
+    for target in [{"id":123,"type":"group"}, {"id":456,"type":"private"}]:
+        calls = []
+        def handler(request):
+            calls.append(request.url.path)
+            return httpx.Response(200,json={"ok":True,"result":target})
+        with pytest.raises(RuntimeError):
+            asyncio.run(b.send_archive(config(),123,p,transport=httpx.MockTransport(handler)))
+        assert len(calls) == 1
+
+
+def test_plaintext_or_size_rejected(tmp_path, monkeypatch):
+    p = tmp_path / "test.age"
+    p.write_bytes(b"plaintext")
+    with pytest.raises(RuntimeError):
+        asyncio.run(b.send_archive(config(),123,p))
+    p.write_bytes(b"age-encryption.org/v1\nsynthetic")
+    monkeypatch.setattr(b,"MAX_BYTES",10)
+    with pytest.raises(RuntimeError):
+        asyncio.run(b.send_archive(config(),123,p))
+
+
+def test_once_daily_and_disabled(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", b.PRODUCTION_ENV)
+    class Cache:
+        def __init__(self): self.d = {}
+        async def set(self,k,v,nx=False,ex=None):
+            if nx and k in self.d: return False
+            self.d[k]=v
+            return True
+    cache = Cache()
+    sent=[]
+    async def send(s,c): sent.append(c)
+    async def run():
+        early=datetime(2027,1,2,2,tzinfo=timezone.utc)
+        late=datetime(2027,1,2,4,tzinfo=timezone.utc)
+        await b.backup_tick(config(),cache,early,deliver=send)
+        await b.backup_tick(config(backup_delivery_enabled=False),cache,late,deliver=send)
+        await b.backup_tick(config(),cache,late,deliver=send)
+        await b.backup_tick(config(),cache,late,deliver=send)
+    asyncio.run(run())
+    assert sent==[123]
+    assert "aura:backup:last-delivered" in cache.d

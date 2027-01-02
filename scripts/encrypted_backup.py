@@ -5,13 +5,16 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, unquote, parse_qs
+import resource
 
 
 def pg_env(url):
     parsed = urlsplit(url)
     if parsed.scheme not in ("postgres", "postgresql") or not parsed.hostname or not parsed.username or not parsed.path.strip("/"):
         raise ValueError("Invalid PostgreSQL backup configuration")
-    options = parse_qs(parsed.query)
+    if parsed.fragment:
+        raise ValueError("Invalid PostgreSQL backup configuration")
+    options = parse_qs(parsed.query, keep_blank_values=True)
     if set(options) - {"sslmode"} or any(len(v) != 1 for v in options.values()):
         raise ValueError("Unsupported database URL options")
     sslmode = options.get("sslmode", ["require"])[0]
@@ -26,6 +29,7 @@ def pg_env(url):
         "PGDATABASE": unquote(parsed.path.lstrip("/")),
         "PGSSLMODE": sslmode,
         "PGCONNECT_TIMEOUT": "15",
+        "PGOPTIONS": "-c default_transaction_read_only=on",
     }
 
 
@@ -74,6 +78,11 @@ def backup(url, recipient, destination):
 
 if __name__ == "__main__":
     try:
+        # Linux runner only: hard file-size limit inherited by pg_dump and age.
+        maximum = int(os.environ.get("BACKUP_MAX_BYTES", str(10 * 1024 * 1024)))
+        if not 1 <= maximum <= 10 * 1024 * 1024:
+            raise ValueError("Invalid encrypted backup byte budget")
+        resource.setrlimit(resource.RLIMIT_FSIZE, (maximum, maximum))
         path = backup(os.environ["BACKUP_DATABASE_URL"], os.environ["BACKUP_AGE_RECIPIENT"], os.environ["BACKUP_DIRECTORY"])
         print("AURA_BACKUP_ENCRYPTED", path.name)
     except Exception:

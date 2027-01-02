@@ -35,5 +35,8 @@ class Settings(BaseSettings):
     closed_beta_enabled: bool = True
     test_wallet_user_id: int = 0
     test_wallet_initial_balance: int = 0
+    backup_delivery_enabled: bool = False
+    backup_age_recipient: str = ""
+    backup_telegram_chat_id: int = 0
 
 settings = Settings()

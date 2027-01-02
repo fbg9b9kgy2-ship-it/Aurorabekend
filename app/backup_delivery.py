@@ -1,0 +1,118 @@
+"""Owner-only encrypted backups; no external services or live payment calls."""
+import asyncio
+import logging
+import os
+import re
+import signal
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+
+log = logging.getLogger("aura")
+MAX_BYTES = 10 * 1024 * 1024
+PRODUCTION_ENV = "ba4d0308-eb27-4463-b3be-2a041b3a0c30"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "encrypted_backup.py"
+
+
+def owner_chat(settings, environment_id):
+    # Only the verified production bot and exactly one configured owner.
+    if not settings.backup_delivery_enabled or environment_id != PRODUCTION_ENV:
+        return None
+    if settings.railway_environment_name != "production" or not settings.production_bot_sync_enabled:
+        return None
+    admin = settings.aura_admin_ids.strip()
+    chat = settings.backup_telegram_chat_id
+    recipient = settings.backup_age_recipient
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", admin) or str(chat) != admin:
+        return None
+    if not re.fullmatch(r"age1[0-9a-z]{58}", recipient) or not settings.bot_token:
+        return None
+    return chat
+
+
+async def send_archive(settings, chat, archive, *, transport=None):
+    # Only ciphertext <= configured traffic budget; never send a raw database dump.
+    if owner_chat(settings, PRODUCTION_ENV) != chat:
+        raise RuntimeError("Unapproved backup destination")
+    if not archive.is_file() or not 0 < archive.stat().st_size <= MAX_BYTES:
+        raise RuntimeError("Invalid backup size")
+    with archive.open("rb") as f:
+        if f.read(21) != b"age-encryption.org/v1":
+            raise RuntimeError("Expected encrypted age archive")
+    url = "https://api.telegram.org/bot" + settings.bot_token
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), trust_env=False, transport=transport) as client:
+        result = await client.post(url + "/getChat", json={"chat_id": chat})
+        result.raise_for_status()
+        payload = result.json()
+        target = payload.get("result") or {}
+        if payload.get("ok") is not True or target.get("type") != "private" or target.get("id") != chat:
+            raise RuntimeError("Owner private chat could not be verified")
+        with archive.open("rb") as f:
+            result = await client.post(
+                url + "/sendDocument",
+                data={"chat_id": str(chat), "caption": "AURA VIBE · зашифрованная резервная копия PostgreSQL (UTC). Храни закрытый ключ отдельно."},
+                files={"document": (archive.name, f, "application/octet-stream")},
+            )
+        result.raise_for_status()
+        payload = result.json()
+        if payload.get("ok") is not True or (payload.get("result") or {}).get("chat", {}).get("id") != chat:
+            raise RuntimeError("Telegram did not confirm delivery")
+
+
+async def create_and_deliver(settings, chat):
+    with tempfile.TemporaryDirectory(prefix="aura-backup-") as root:
+        # Only runtime DB credentials; never the migration/admin DB URL.
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SSL_CERT_FILE", "SSL_CERT_DIR")}
+        env.update(BACKUP_DATABASE_URL=settings.database_url, BACKUP_AGE_RECIPIENT=settings.backup_age_recipient,
+                   BACKUP_DIRECTORY=root, BACKUP_MAX_BYTES=str(MAX_BYTES))
+        child = await asyncio.create_subprocess_exec(
+            sys.executable, str(SCRIPT), env=env, start_new_session=True,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            if await asyncio.wait_for(child.wait(), timeout=120) != 0:
+                raise RuntimeError("Backup subprocess failed")
+            archives = list(Path(root).glob("aura-postgres-*.dump.age"))
+            if len(archives) != 1:
+                raise RuntimeError("Missing single encrypted backup")
+            await send_archive(settings, chat, archives[0])
+            log.warning("AURA_BACKUP_DELIVERED bytes=%s", archives[0].stat().st_size)
+        finally:
+            if child.returncode is None:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await child.wait()
+
+
+async def backup_tick(settings, cache, now, *, deliver=create_and_deliver):
+    chat = owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID"))
+    if chat is None or now.hour < 3:
+        return
+    key = "aura:backup:attempt:" + now.date().isoformat()
+    # At most one attempt per UTC day, including restarts and failed sends.
+    if not await cache.set(key, "1", nx=True, ex=172800):
+        return
+    try:
+        await deliver(settings, chat)
+        await cache.set("aura:backup:last-delivered", now.isoformat(), ex=604800)
+    except Exception:
+        # NEVER log exception text (Telegram URL may contain bot token).
+        log.error("AURA_BACKUP_FAILED check owner chat, TLS, age key or size limit")
+        await cache.set("aura:backup:last-failed", now.isoformat(), ex=604800)
+
+
+async def backup_loop(settings, cache):
+    if owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is None:
+        log.warning("AURA_BACKUP_DISABLED missing or invalid owner/key configuration")
+        return
+    while True:
+        try:
+            await backup_tick(settings, cache, datetime.now(timezone.utc))
+        except Exception:
+            log.error("AURA_BACKUP_SCHEDULER_FAILED")
+        await asyncio.sleep(60)
