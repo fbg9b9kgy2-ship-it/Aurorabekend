@@ -224,3 +224,39 @@ def test_image_format_whitelist():
     out=io.BytesIO()
     Image.new("RGB",(20,20)).save(out,format="PNG")
     assert prepare_sticker(out.getvalue())[0].startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("flag", ["payments_enabled", "market_payments_enabled",
+                                 "ai_sales_enabled", "rewarded_enabled", "closed_beta_enabled"])
+@pytest.mark.parametrize("environment_name", ["staging", "renamed"])
+def test_staging_launch_fails_before_dependencies(monkeypatch, flag, environment_name):
+    from fastapi.testclient import TestClient
+    from app import main
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", main.STAGING_ID)
+    monkeypatch.setattr(main.settings, "railway_environment_name", environment_name)
+    for key in ("payments_enabled", "market_payments_enabled", "ai_sales_enabled", "rewarded_enabled"):
+        monkeypatch.setattr(main.settings, key, False)
+    monkeypatch.setattr(main.settings, "closed_beta_enabled", True)
+    monkeypatch.setattr(main.settings, flag, flag != "closed_beta_enabled")
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("Must reject unsafe staging flags before opening connections")
+    monkeypatch.setattr(main.asyncpg, "create_pool", forbidden)
+    with pytest.raises(RuntimeError, match="(monetization|Closed beta)"):
+        with TestClient(main.app):
+            pytest.fail("Unsafe staging started")
+
+
+def test_staging_launch_safe_and_unknown_environment(monkeypatch):
+    from app import main
+    for key in ("payments_enabled", "market_payments_enabled", "ai_sales_enabled", "rewarded_enabled"):
+        monkeypatch.setattr(main.settings, key, False)
+    monkeypatch.setattr(main.settings, "closed_beta_enabled", True)
+    monkeypatch.setattr(main.settings, "railway_environment_name", "staging")
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", main.STAGING_ID)
+    main.validate_staging_launch_config()
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", "other")
+    with pytest.raises(RuntimeError, match="Unrecognized staging"):
+        main.validate_staging_launch_config()
+    monkeypatch.setattr(main.settings, "railway_environment_name", "production")
+    monkeypatch.setattr(main.settings, "payments_enabled", True)
+    main.validate_staging_launch_config()

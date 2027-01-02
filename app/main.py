@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 from contextlib import asynccontextmanager, suppress
@@ -27,7 +28,7 @@ from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstand
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
                           sale_status, PAID_USER_DAILY_LIMIT, storage_availability)
 from app.economy import price_for_listing, install as install_economy
-from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
+from app.test_wallet import STAGING_ID, allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.beta_access import required as closed_beta_required, enforce as enforce_beta, status as beta_status, install as install_beta
 from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker, sticker_thumbnail
@@ -43,9 +44,23 @@ MARKET_PRODUCTS = {"creator_pass_7d", "market_sticker_49"}
 # Avoid HTTP client logs containing the Telegram bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+def validate_staging_launch_config():
+    """Fail closed before allocating dependencies or calling Telegram."""
+    staging_id = os.getenv("RAILWAY_ENVIRONMENT_ID")
+    if staging_id != STAGING_ID and settings.railway_environment_name != "staging":
+        return
+    if staging_id != STAGING_ID:
+        raise RuntimeError("Unrecognized staging environment")
+    if not settings.closed_beta_enabled:
+        raise RuntimeError("Closed beta access must remain enabled in staging")
+    if any((settings.payments_enabled, settings.market_payments_enabled,
+            settings.ai_sales_enabled, settings.rewarded_enabled)):
+        raise RuntimeError("Real monetization is prohibited in staging")
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global db, cache
+    validate_staging_launch_config()
     if not settings.database_url or not settings.redis_url:
         raise RuntimeError("DATABASE_URL and REDIS_URL are required")
     if settings.payments_enabled and (not settings.bot_token or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", settings.telegram_webhook_secret)):
