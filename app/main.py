@@ -70,6 +70,8 @@ async def lifespan(_: FastAPI):
             await conn.fetchval("SELECT count(*) FROM ai_grants")
             await conn.fetchval("SELECT count(*) FROM market_favorites")
             await conn.fetchval("SELECT count(*) FROM market_likes")
+            await conn.fetchval("SELECT count(*) FROM creator_likes")
+            await conn.fetchval("SELECT count(*) FROM market_reposts")
             await conn.fetchval("SELECT count(photo_quota_left) FROM users")
             await conn.fetchval("SELECT count(*) FROM guilds")
             await conn.fetchval("SELECT count(*) FROM drop_catalog")
@@ -95,7 +97,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.54.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.55.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])

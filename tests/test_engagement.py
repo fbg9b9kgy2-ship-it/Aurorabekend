@@ -87,6 +87,40 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert stats["followers"]==1 and next(x for x in stats["items"] if x["submission_id"]==sid)["views"]==1
         assert next(x for x in stats["items"] if x["submission_id"]==sid)["favorites"]==1
         assert next(x for x in stats["items"] if x["submission_id"]==sid)["likes"]==1
+        # Public profile reactions and reposts use separate counters and no private ID.
+        profile=f"/api/creators/{key}/profile"
+        pl=f"/api/creators/{key}/like"
+        rp=f"/api/market/{sid}/repost"
+        assert c.get(profile).status_code==401
+        p=get(profile,buyer)
+        assert p["work_count"]==2 and p["followers"]==1 and p["following"] and not p["mine"]
+        assert "telegram_id" not in p and "owner_id" not in p
+        assert get(profile,author)["mine"]
+        assert post(pl,author,{"enabled":True}).status_code==404
+        assert post(rp,author,{"enabled":True}).status_code==404
+        for _ in range(2):
+            assert post(pl,buyer,{"enabled":True}).json()=={"enabled":True,"profile_likes":1}
+            assert post(rp,buyer,{"enabled":True}).json()=={"enabled":True,"reposts":1}
+        assert get(profile,buyer)["liked"]
+        assert get("/api/creator/analytics",author)["profile_likes"]==1
+        item=get("/api/market?scope=reposted",buyer)["items"][0]
+        assert item["submission_id"]==sid and item["reposted"] and item["reposts"]==1 and item["price_xtr"]==29
+        assert post(pl,buyer,{"enabled":False}).json()=={"enabled":False,"profile_likes":0}
+        assert post(rp,buyer,{"enabled":False}).json()=={"enabled":False,"reposts":0}
+        assert not get("/api/market?scope=reposted",buyer)["items"]
+        assert post(pl,buyer,{"enabled":True}).status_code==200
+        assert post(rp,buyer,{"enabled":True}).status_code==200
+        # Another author reposts the original; their follower sees it without following the original author.
+        basset=upload(buyer,"#ff7441","circle")
+        draft=post("/api/creator/draft",buyer,{"asset_id":basset,"title":"V255 orange circle","category":"abstract","rights_confirmed":True})
+        assert draft.status_code==200,draft.text
+        bsid=draft.json()["submission_id"]
+        assert post(f"/api/moderation/{bsid}/review",admin,{"approve":True}).status_code==200
+        assert post(f"/api/creator/{bsid}/publish",buyer).status_code==200
+        bkey=get("/api/market?scope=mine",buyer)["items"][0]["creator_key"]
+        assert post(f"/api/creators/{bkey}/follow",friend,{"enabled":True}).status_code==200
+        shared=next(x for x in get("/api/market?scope=following",friend)["items"] if x["submission_id"]==sid)
+        assert shared["from_followed_repost"] and shared["creator_key"]==key and not shared["following"]
         assert post("/api/packs",buyer,{"title":"Foreign","asset_ids":[aid]}).status_code==404
         assert post("/api/packs",author,{"title":"Repeated","asset_ids":[aid,aid]}).status_code==400
         pack=post("/api/packs",author,{"title":"My pack","asset_ids":[aid,aid2]})
@@ -135,4 +169,8 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":False}).status_code==403
         assert post(f"/api/market/{sid}/like",buyer,{"enabled":True}).status_code==403
         blocked_likes=next(x for x in get("/api/market?q=V210",friend)["items"] if x["submission_id"]==sid)
-        assert blocked_likes["likes"]==0
+        assert blocked_likes["likes"]==0 and blocked_likes["reposts"]==0
+        assert get(profile,friend)["profile_likes"]==0
+        assert post(pl,buyer,{"enabled":True}).status_code==403
+        assert post(rp,buyer,{"enabled":True}).status_code==403
+        assert not any(x["submission_id"]==sid for x in get("/api/market?scope=following",friend)["items"])

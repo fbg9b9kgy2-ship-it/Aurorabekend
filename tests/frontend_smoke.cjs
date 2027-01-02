@@ -22,7 +22,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   {submission_id:pid,title:'BOT заблокированная работа',category:'animals',status:'pending',mine:false,author_name:'BOT автор',technical_status:'blocked',technical_reasons:['registry_mismatch'],matches:[]},
   {submission_id:id,title:'BOT моя работа',category:'animals',status:'pending',mine:true,technical_status:'clear',technical_reasons:[],matches:[]}
  ];
- const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
+ const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:true,following:false,reposted:false,reposts:0}];
+ let profileLiked=false;
  await ctx.route('**/*',async route=>{
   let url=new URL(route.request().url());const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
   if(url.hostname==='aura-ui.test')return route.fulfill({contentType:'text/html',body:html});
@@ -79,8 +80,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){assert.equal(route.request().postDataJSON().consent,true);engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
-  else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:true),payments_enabled:false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
+  else if(url.pathname==='/api/market'){const scope=url.searchParams.get('scope');result={items:items.filter(x=>scope==='favorite'?x.favorite:scope==='liked'?x.liked:scope==='following'?x.following:scope==='reposted'?x.reposted:true),payments_enabled:false,price_tiers:wallet.price_tiers,offset:Number(url.searchParams.get('offset')||0),has_more:false};}
   else if(url.pathname.endsWith('/favorite')){items[0].favorite=route.request().postDataJSON().enabled;result={enabled:items[0].favorite};}
+  else if(url.pathname.endsWith('/profile')){result={creator_key:id,author_name:'Автор',mine:false,work_count:1,followers:items[0].following?1:0,profile_likes:profileLiked?1:0,liked:profileLiked,following:items[0].following};}
+  else if(url.pathname.startsWith('/api/creators/')&&url.pathname.endsWith('/like')){profileLiked=route.request().postDataJSON().enabled;result={enabled:profileLiked,profile_likes:profileLiked?1:0};}
+  else if(url.pathname.endsWith('/repost')){items[0].reposted=route.request().postDataJSON().enabled;items[0].reposts=items[0].reposted?1:0;result={enabled:items[0].reposted,reposts:items[0].reposts};}
   else if(url.pathname.endsWith('/like')){items[0].liked=route.request().postDataJSON().enabled;items[0].likes=items[0].liked?1:0;result={enabled:items[0].liked,likes:items[0].likes};}
   else if(url.pathname.endsWith('/follow')){items[0].following=route.request().postDataJSON().enabled;result={enabled:items[0].following};}
   else if(url.pathname==='/api/community')result={guild:null,drops:[],leaderboard:[]};
@@ -140,6 +144,13 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.locator('[data-feed-save]').getAttribute('aria-pressed'),'false');
   await page.locator('[data-feed-save]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-save]')?.getAttribute('aria-pressed')==='true');
   await page.locator('[data-feed-follow]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-follow]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('[data-feed-author]').click();await page.locator('#publicLike').waitFor();
+  await page.locator('#publicLike').click();await page.waitForFunction(()=>document.querySelector('#publicLike')?.getAttribute('aria-pressed')==='true');
+  await page.locator('#publicLike').click();await page.waitForFunction(()=>document.querySelector('#publicLike')?.getAttribute('aria-pressed')==='false');
+  await page.locator('#closeModal').click();
+  await page.locator('[data-feed-repost]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-repost]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('[data-feed-filter="reposted"]').click();await page.locator('#feedGrid').waitFor();
+  await page.locator('[data-feed-repost]').click();await page.getByText('Пока нет репостов').waitFor();
   await page.locator('[data-feed-filter="favorite"]').click();await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('[data-feed-like]').getAttribute('aria-pressed'),'true');
   await page.locator('[data-feed-save]').click();await page.getByText('Избранное пока пусто').waitFor();
   await page.locator('[data-feed-filter="liked"]').click();await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('[data-feed-save]').getAttribute('aria-pressed'),'false');

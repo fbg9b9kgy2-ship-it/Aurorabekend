@@ -409,7 +409,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
     @app.get("/api/market")
     async def market(q:str="",category:str="",scope:str="all",sort:str="new",author:UUID|None=None,
                      similar:UUID|None=None,offset:int=0,limit:int=24,uid=Depends(get_user)):
-        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)) or scope not in ("all","mine","purchased","favorite","following","liked") or sort not in ("new","popular","popular30","recommended") or not 0<=offset<=500 or not 1<=limit<=24:
+        if len(q)>80 or (category and not re.fullmatch(CATEGORIES,category)) or scope not in ("all","mine","purchased","favorite","following","liked","reposted") or sort not in ("new","popular","popular30","recommended") or not 0<=offset<=500 or not 1<=limit<=24:
             raise HTTPException(400,"Invalid search")
         async with get_db().acquire() as conn:
             reference=None
@@ -428,6 +428,11 @@ def install(app, get_user, get_db, get_cache, lock_user):
                   WHERE l.submission_id=s.submission_id AND NOT lu.is_frozen
                   AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)) likes,
                 EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1) liked,
+                (SELECT count(*) FROM market_reposts r JOIN users ru ON ru.telegram_id=r.user_id WHERE r.submission_id=s.submission_id AND NOT ru.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=ru.telegram_id)) reposts,
+                EXISTS(SELECT 1 FROM market_reposts WHERE submission_id=s.submission_id AND user_id=$1) reposted,
+                (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND EXISTS(SELECT 1 FROM market_reposts r JOIN creator_follows cf ON cf.author_id=r.user_id AND cf.user_id=$1
+                    JOIN users ru ON ru.telegram_id=r.user_id WHERE r.submission_id=s.submission_id AND NOT ru.is_frozen
+                    AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=ru.telegram_id))) from_followed_repost,
                 EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1) favorite,
                 EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1) following,
                 (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales,
@@ -475,7 +480,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 AND ($4='all' OR ($4='mine' AND s.owner_id=$1) OR ($4='purchased' AND EXISTS(
                     SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                     OR ($4='favorite' AND EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1))
-                    OR ($4='following' AND EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1))
+                    OR ($4='following' AND (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AND (EXISTS(SELECT 1 FROM creator_follows WHERE author_id=s.owner_id AND user_id=$1) OR EXISTS(SELECT 1 FROM market_reposts r JOIN creator_follows cf ON cf.author_id=r.user_id AND cf.user_id=$1
+                    JOIN users ru ON ru.telegram_id=r.user_id WHERE r.submission_id=s.submission_id AND NOT ru.is_frozen
+                    AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=ru.telegram_id))))
+                    OR ($4='reposted' AND (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AND EXISTS(SELECT 1 FROM market_reposts WHERE submission_id=s.submission_id AND user_id=$1))
                     OR ($4='liked' AND EXISTS(SELECT 1 FROM market_likes WHERE submission_id=s.submission_id AND user_id=$1)))
                 AND ($5::uuid IS NULL OR u.creator_key=$5)
                 AND ($6::uuid IS NULL OR s.submission_id<>$6)

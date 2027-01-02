@@ -359,6 +359,16 @@ CREATE TABLE IF NOT EXISTS creator_follows (
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,author_id), CHECK(user_id<>author_id)
 );
 CREATE INDEX IF NOT EXISTS idx_follows_author ON creator_follows(author_id);
+CREATE TABLE IF NOT EXISTS creator_likes (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), author_id bigint NOT NULL REFERENCES users(telegram_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,author_id), CHECK(user_id<>author_id)
+);
+CREATE INDEX IF NOT EXISTS idx_creator_likes_author ON creator_likes(author_id);
+CREATE TABLE IF NOT EXISTS market_reposts (
+  user_id bigint NOT NULL REFERENCES users(telegram_id), submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,submission_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reposts_submission ON market_reposts(submission_id);
 CREATE TABLE IF NOT EXISTS market_views (
   viewer_id bigint NOT NULL REFERENCES users(telegram_id), submission_id uuid NOT NULL REFERENCES creator_submissions(submission_id),
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(viewer_id,submission_id)

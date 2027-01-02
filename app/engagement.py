@@ -91,6 +91,80 @@ def install(app,get_user,get_db,get_cache,lock_user):
               OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$2 AND status='paid'))""",
             sid,uid)
 
+    async def public_work(conn,sid):
+        return await conn.fetchrow("""SELECT s.owner_id FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+            WHERE s.submission_id=$1 AND s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen
+            AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)""",sid)
+
+    async def public_author(conn,key):
+        return await conn.fetchrow("""SELECT u.telegram_id,coalesce(nullif(u.username,''),'Автор Aura') author_name
+            FROM users u WHERE u.creator_key=$1 AND NOT u.is_frozen
+            AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=u.telegram_id)
+            AND EXISTS(SELECT 1 FROM creator_submissions s WHERE s.owner_id=u.telegram_id AND s.status='approved' AND s.published_at IS NOT NULL)""",key)
+
+    async def reaction_count(conn,table,column,target):
+        # Table/column are literal internal identifiers; never user input.
+        return await conn.fetchval(f"""SELECT count(*) FROM {table} r JOIN users u ON u.telegram_id=r.user_id
+            WHERE r.{column}=$1 AND NOT u.is_frozen
+            AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=u.telegram_id)""",target)
+
+    @app.get("/api/creators/{key}/profile")
+    async def creator_profile(key:UUID,uid=Depends(get_user)):
+        await rate(uid,"creator-profile",30)
+        async with get_db().acquire() as conn:
+            author=await public_author(conn,key)
+            if not author:
+                raise HTTPException(404,"Author unavailable")
+            aid=author["telegram_id"]
+            return {"creator_key":key,"author_name":author["author_name"],"mine":aid==uid,
+                "work_count":await conn.fetchval("SELECT count(*) FROM creator_submissions WHERE owner_id=$1 AND status='approved' AND published_at IS NOT NULL",aid),
+                "followers":await reaction_count(conn,"creator_follows","author_id",aid),
+                "profile_likes":await reaction_count(conn,"creator_likes","author_id",aid),
+                "liked":bool(await conn.fetchval("SELECT 1 FROM creator_likes WHERE user_id=$1 AND author_id=$2",uid,aid)),
+                "following":bool(await conn.fetchval("SELECT 1 FROM creator_follows WHERE user_id=$1 AND author_id=$2",uid,aid))}
+
+    @app.post("/api/creators/{key}/like")
+    async def creator_like(key:UUID,body:Toggle,uid=Depends(get_user)):
+        await rate(uid,"creator-like")
+        async with get_db().acquire() as conn,conn.transaction():
+            await write_guard(conn,uid,f"/api/creators/{key}/like")
+            aid=await conn.fetchval("SELECT telegram_id FROM users WHERE creator_key=$1 AND telegram_id<>$2",key,uid)
+            if not aid:
+                raise HTTPException(404,"Author unavailable")
+            if body.enabled:
+                if not await public_author(conn,key):
+                    raise HTTPException(404,"Author unavailable")
+                if not await conn.fetchval("SELECT 1 FROM creator_likes WHERE user_id=$1 AND author_id=$2",uid,aid):
+                    if await conn.fetchval("SELECT count(*) FROM creator_likes WHERE user_id=$1",uid)>=100:
+                        raise HTTPException(429,"Profile likes limit reached")
+                    await guard_new_reaction(conn,get_cache(),uid)
+                    await conn.execute("INSERT INTO creator_likes(user_id,author_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,aid)
+            else:
+                await conn.execute("DELETE FROM creator_likes WHERE user_id=$1 AND author_id=$2",uid,aid)
+                if not await public_author(conn,key):
+                    return {"enabled":False,"profile_likes":0}
+            return {"enabled":body.enabled,"profile_likes":await reaction_count(conn,"creator_likes","author_id",aid)}
+
+    @app.post("/api/market/{sid}/repost")
+    async def repost(sid:UUID,body:Toggle,uid=Depends(get_user)):
+        await rate(uid,"market-repost")
+        async with get_db().acquire() as conn,conn.transaction():
+            await write_guard(conn,uid,f"/api/market/{sid}/repost")
+            if body.enabled:
+                listing=await public_work(conn,sid)
+                if not listing or listing["owner_id"]==uid:
+                    raise HTTPException(404,"Artwork unavailable")
+                if not await conn.fetchval("SELECT 1 FROM market_reposts WHERE user_id=$1 AND submission_id=$2",uid,sid):
+                    if await conn.fetchval("SELECT count(*) FROM market_reposts WHERE user_id=$1",uid)>=100:
+                        raise HTTPException(429,"Repost limit reached")
+                    await guard_new_reaction(conn,get_cache(),uid)
+                    await conn.execute("INSERT INTO market_reposts(user_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
+            else:
+                await conn.execute("DELETE FROM market_reposts WHERE user_id=$1 AND submission_id=$2",uid,sid)
+                if not await public_work(conn,sid):
+                    return {"enabled":False,"reposts":0}
+            return {"enabled":body.enabled,"reposts":await reaction_count(conn,"market_reposts","submission_id",sid)}
+
     def admin(uid):
         if not is_admin(uid):
             raise HTTPException(403,"Administrator access required")
@@ -118,7 +192,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
         async with get_db().acquire() as conn,conn.transaction():
             await write_guard(conn,uid,f"/api/market/{sid}/like")
             if body.enabled:
-                listing=await visible(conn,sid,uid)
+                listing=await public_work(conn,sid)
                 if not listing or listing["owner_id"]==uid:
                     raise HTTPException(404,"Artwork unavailable")
                 if not await conn.fetchval("SELECT 1 FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid):
@@ -128,7 +202,7 @@ def install(app,get_user,get_db,get_cache,lock_user):
                     await conn.execute("INSERT INTO market_likes(user_id,submission_id) VALUES($1,$2) ON CONFLICT DO NOTHING",uid,sid)
             else:
                 await conn.execute("DELETE FROM market_likes WHERE user_id=$1 AND submission_id=$2",uid,sid)
-                if not await visible(conn,sid,uid):
+                if not await public_work(conn,sid):
                     # Allow removal of a stale own reaction without exposing private counts.
                     return {"enabled":False,"likes":0}
             count=await conn.fetchval("""SELECT count(*) FROM market_likes l JOIN users u ON u.telegram_id=l.user_id
@@ -178,13 +252,15 @@ def install(app,get_user,get_db,get_cache,lock_user):
                 (SELECT count(*) FROM market_views WHERE submission_id=s.submission_id) views,
                 (SELECT count(*) FROM market_favorites WHERE submission_id=s.submission_id) favorites,
                 (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id WHERE l.submission_id=s.submission_id AND NOT lu.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=lu.telegram_id)) likes,
+                (SELECT count(*) FROM market_reposts r JOIN users ru ON ru.telegram_id=r.user_id WHERE r.submission_id=s.submission_id AND NOT ru.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=ru.telegram_id)) reposts,
                 (SELECT count(*) FROM orders WHERE listing_id=s.submission_id AND status='paid') sales,
                 (SELECT count(DISTINCT buyer_id) FROM market_clean_sales WHERE listing_id=s.submission_id
                     AND available_at<=now() AND paid_at<=now()-interval '25 days') price_sales
                 FROM creator_submissions s WHERE s.owner_id=$1 ORDER BY s.created_at DESC LIMIT 30""",uid)
-            followers=await conn.fetchval("SELECT count(*) FROM creator_follows WHERE author_id=$1",uid)
+            followers=await reaction_count(conn,"creator_follows","author_id",uid)
+            profile_likes=await reaction_count(conn,"creator_likes","author_id",uid)
             referrals=await conn.fetchval("SELECT count(*) FROM users WHERE referrer_id=$1",uid)
-        return {"items":[dict(r)|{"price_xtr":market_price(r["price_sales"])} for r in rows],"followers":followers,"referrals":referrals}
+        return {"items":[dict(r)|{"price_xtr":market_price(r["price_sales"])} for r in rows],"followers":followers,"profile_likes":profile_likes,"referrals":referrals}
 
     @app.get("/api/packs")
     async def packs(uid=Depends(get_user)):
