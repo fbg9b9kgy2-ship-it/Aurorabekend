@@ -116,7 +116,18 @@ def test_market_pricing_and_review(monkeypatch):
         assert post("/api/tg/webhook",wh,{"update_id":9330002,"pre_checkout_query":q}).status_code==200
         assert calls[-1][1]["ok"]
         pay={"currency":"XTR","total_amount":29,"invoice_payload":linked_oid,"telegram_payment_charge_id":"econ-ref-paid"}
+        reconciliation="/api/admin/payment-reconciliation?kind=ledger"
+        assert c.get(reconciliation,headers=b).status_code==403
+        before=get(reconciliation,m)
+        assert before["read_only"] and before["manual_reconciliation_required"] and before["payouts_enabled"] is False
+        assert before["withdrawable_cents"]==0 and before["unit"]=="hundredths_of_XTR"
         assert post("/api/tg/webhook",wh,{"update_id":9330003,"message":{"from":{"id":linked},"successful_payment":pay}}).status_code==200
+        assert post("/api/tg/webhook",wh,{"update_id":9330013,"message":{"from":{"id":linked},"successful_payment":pay}}).status_code==200
+        after=get(reconciliation,m)["summary"]
+        for key,delta in (("paid_orders",1),("paid_gross_cents",2900),("paid_author_cents",1740),
+                          ("paid_platform_cents",870),("paid_referral_cents",0),("paid_reserve_cents",290)):
+            assert after[key]==before["summary"][key]+delta,key
+        assert after["inconsistent_splits"]==before["summary"]["inconsistent_splits"]
         review=next(x for x in get("/api/admin/economy",m)["items"] if x["order_id"]==linked_oid)
         assert review["flags"]==["referral_link"] and review["can_review"]
         status=get("/api/creator/status",a)
@@ -127,6 +138,13 @@ def test_market_pricing_and_review(monkeypatch):
         assert post(f"/api/admin/economy/{linked_oid}/decision",m,{"decision":"blocked","reason":"retry"}).status_code==409
         assert get("/api/creator/status",a)["payouts_enabled"] is False
         assert post("/api/tg/webhook",wh,{"update_id":9330004,"message":{"refunded_payment":pay}}).status_code==200
+        assert post("/api/tg/webhook",wh,{"update_id":9330014,"message":{"refunded_payment":pay}}).status_code==200
+        refunded=get(reconciliation,m)["summary"]
+        for key in ("paid_orders","paid_gross_cents","paid_author_cents","paid_platform_cents","paid_referral_cents","paid_reserve_cents"):
+            assert refunded[key]==before["summary"][key],key
+        assert refunded["refunded_orders"]==before["summary"]["refunded_orders"]+1
+        assert refunded["refunded_gross_cents"]==before["summary"]["refunded_gross_cents"]+2900
+        assert refunded["refunded_reserve_cents"]==before["summary"]["refunded_reserve_cents"]+290
         assert get("/api/creator/status",a)["review_cents"]==0
         assert get("/api/market?q=Economy")["items"][0]["price_xtr"]==29
         # Three distinct BOT buyers referred by the author within a day:
@@ -174,3 +192,25 @@ def test_market_pricing_and_review(monkeypatch):
         c.portal.call(cohort)
         # Keep the shared integration database's public catalog isolated from later tests.
         assert post(f"/api/moderation/{sid}/review",m,{"approve":False,"reason":"End of isolated pricing fixture"}).status_code==200
+
+        # The accepted checkout predates rejection. A signed synthetic receipt
+        # must never be booked as a delivered sale, even on replay.
+        late={"currency":"XTR","total_amount":39,"invoice_payload":oid,"telegram_payment_charge_id":"BOT-undeliverable-market"}
+        snapshot=get(reconciliation,m)["summary"]
+        for event_id in (9330020,9330021):
+            assert post("/api/tg/webhook",wh,{"update_id":event_id,"message":{"from":{"id":shopper},"successful_payment":late}}).status_code==200
+        async def late_status():
+            async with main.db.acquire() as conn:
+                order=await conn.fetchval("SELECT status FROM orders WHERE order_id=$1",UUID(oid))
+                assert order=="checkout"
+                assert await conn.fetchval("SELECT count(*) FROM creator_sales WHERE order_id=$1",UUID(oid))==0
+                assert await conn.fetchval("SELECT reason FROM payment_exceptions WHERE charge_id=$1",late["telegram_payment_charge_id"])=="unavailable_market_delivery"
+        c.portal.call(late_status)
+        fresh=get(reconciliation,m)["summary"]
+        assert fresh["paid_orders"]==snapshot["paid_orders"]
+        assert fresh["paid_reserve_cents"]==snapshot["paid_reserve_cents"]
+        assert fresh["unresolved_xtr"]==snapshot["unresolved_xtr"]+39
+        # Only a simulated incoming refund receipt resolves the exception; no refund API call.
+        assert post("/api/tg/webhook",wh,{"update_id":9330022,"message":{"refunded_payment":late}}).status_code==200
+        assert get(reconciliation,m)["summary"]["unresolved_xtr"]==snapshot["unresolved_xtr"]
+        assert all(method in ("createInvoiceLink","answerPreCheckoutQuery") for method,_ in calls)
