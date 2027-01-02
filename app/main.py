@@ -30,7 +30,7 @@ from app.economy import price_for_listing, install as install_economy
 from app.test_wallet import allowed as test_wallet_allowed, sandbox_open as beta_open, seed as seed_test_wallet, install as install_test_wallet, key as test_wallet_key
 from app.admin import is_admin, restriction, ensure_action, install as install_admin
 from app.beta_access import required as closed_beta_required, enforce as enforce_beta, status as beta_status, install as install_beta
-from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker
+from app.images import PRESETS, PHOTO_MODES, CHARACTER_EMOTIONS, generate_image, generate_klein, edit_image, prepare_reference, telegram_sticker, sticker_thumbnail
 from app.exports import whatsapp_webp, video_webm, video_available
 from app.ai_engines import available_text, resolve_text, catalog as image_catalog
 from app.security import verify_init_data, verify_ads_s2s_signature, enforce_sliding_window
@@ -95,7 +95,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.42.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.43.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -525,12 +525,12 @@ async def me(uid=Depends(get_user)):
 def asset_data(row):
     aid = str(row["asset_id"])
     return {"asset_id":aid,"preset_code":row["preset_code"],"prompt":row["prompt"],
-            "is_watermarked":row["is_watermarked"],"preview_url":"/api/assets/"+aid+"/image"}
+            "is_watermarked":row["is_watermarked"],"work_key":row["work_key"],"preview_url":"/api/assets/"+aid+"/image"}
 
 @app.get("/api/assets")
 async def assets(uid=Depends(get_user)):
     async with db.acquire() as conn:
-        rows = await conn.fetch("""SELECT asset_id,preset_code,prompt,is_watermarked FROM assets
+        rows = await conn.fetch("""SELECT asset_id,preset_code,prompt,is_watermarked,work_key FROM assets
             WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100""",uid)
         return {"assets":[asset_data(r) for r in rows]}
 
@@ -548,8 +548,12 @@ async def asset_image_response(asset_id, uid):
     return Response(await owned_image(asset_id, uid), media_type="image/png")
 
 @app.get("/api/assets/{asset_id}/image")
-async def asset_image(asset_id: UUID, uid=Depends(get_user)):
-    return await asset_image_response(asset_id, uid)
+async def asset_image(asset_id: UUID, thumbnail: bool=False, uid=Depends(get_user)):
+    if not thumbnail:
+        return await asset_image_response(asset_id, uid)
+    raw=await owned_image(asset_id,uid)
+    return Response(await asyncio.to_thread(sticker_thumbnail,raw),media_type="image/png",
+                    headers={"Cache-Control":"private, no-store"})
 
 # One encoder per process plus persistent global/user request caps.
 export_lock = asyncio.Lock()
@@ -752,7 +756,7 @@ async def run_image_job(uid, path, preset_code, prompt, provider, pack_ref=None,
                 if stored+len(clean)+len(preview)+await storage_reserve(conn) > STORAGE_CAP:
                     raise HTTPException(503,"Staging image storage full")
                 row = await conn.fetchrow("""INSERT INTO assets(owner_id,preset_code,prompt,preview_png,clean_png)
-                    VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked""",
+                    VALUES($1,$2,$3,$4,$5) RETURNING asset_id,preset_code,prompt,is_watermarked,work_key""",
                     uid,preset_code,prompt,preview,clean)
                 if pack_ref:
                     # If the pack was removed while the provider ran, keep the generated asset

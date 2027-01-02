@@ -106,6 +106,6 @@ def test_migrate_old_watermark(monkeypatch):
                 return await conn.fetchrow("SELECT clean_png,preview_png,preview_version,is_watermarked FROM assets WHERE asset_id=$1",aid)
         r=c.portal.call(read)
         assert r["clean_png"]==original and r["preview_png"]==watermark_png(original)
-        assert r["preview_version"]==2 and r["is_watermarked"]
+        assert r["preview_version"]==3 and r["is_watermarked"]
         c.portal.call(migrate)
         assert c.portal.call(read)==r

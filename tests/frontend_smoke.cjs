@@ -6,7 +6,7 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru"){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[]){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let invited=false,accepted=false,applied=false,full=false,language=initialLanguage,creatorSubmissions=[];
@@ -14,7 +14,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  const checklistStates={};
  const checklistSnapshot=()=>{const items=checklistItems.map(x=>({...x,result:checklistStates[x.id]||'todo'}));const counts=Object.fromEntries(['todo','passed','issue','blocked'].map(k=>[k,items.filter(x=>x.result===k).length]));return {version:'beta-checklist-v1',items,counts,total:items.length,checked:counts.passed+counts.issue,self_reported:true};};
 
- let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false}];
+ let free=1,photo=photoInitial,betaActive=false,packs=[],assets=[{asset_id:id,prompt:'Тестовый стикер',preset_code:'cute_pet',is_watermarked:false,work_key:'AURA-'+id.toUpperCase()},...extraAssets];
  let calls=[],postCalls=[],externalCalls=[],agentLeft=4,engineCalls=[],creativeDrafts=[],fraudScanned=false,fraudReviewed=false;
  const wallet={balance:5000,hd:0,pass_expires:0,listings:[],unlocked:[],receipts:[],price_tiers:[[0,29],[10,39],[50,49],[150,69],[500,99]],products:{bundle_5_hd:{price:149,title:'5 HD-кредитов'},pack_15_hd:{price:399,title:'15 HD-кредитов'},creator_pass_7d:{price:49,title:'Creator Pass'}}};
  const items=[{submission_id:other,creator_key:id,author_name:'Автор',title:'Тестовый стикер',category:'animals',price_xtr:29,favorites:1,favorite:false,likes:0,liked:false,mine:false,purchased:false,sale_eligible:false,following:false}];
@@ -61,6 +61,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/admin/antifraud')result={items:fraudScanned&&((url.searchParams.get('status')==='dismissed')===fraudReviewed)?[{case_id:id,kind:'like_referral_cluster',target_key:other,scan_day:'2027-01-01',evidence_count:5,status:fraudReviewed?'dismissed':'pending',decision_reason:fraudReviewed?'BOT проверено':''}]:[],has_more:false,financial_reviews_pending:0,automatic_sanctions:false,monitor:{enabled:true,health:"healthy",interval_minutes:15,last_success:"2027-01-01T00:00:00Z",runs:[{source:"automatic",status:"success",created_count:1,updated_count:1,ran_at:"2027-01-01T00:00:00Z"}]}};
   else if(url.pathname==='/api/admin/economy')result={items:[],counts:{pending:0,blocked:0,cleared:0},has_more:false,payouts_enabled:false};
   else if(url.pathname.endsWith('/export'))return route.fulfill({body:png,contentType:url.searchParams.get('format')==='webm'?'video/webm':'image/webp',headers});
+  else if(url.pathname.startsWith('/api/works/verify/'))result={work_key:'AURA-'+id.toUpperCase(),original_sha256:'a'.repeat(64),title:'Тестовый стикер',author_key:id,author_name:'BOT автор',mine:true,license:null};
   else if(url.pathname.endsWith('/image'))return route.fulfill({body:png,contentType:'image/png',headers});
   else if(url.pathname==='/api/studio/generate'){engineCalls.push(route.request().postDataJSON().engine);free=0;assets=[{asset_id:other,prompt:'Кот на Луне',preset_code:'cute_pet',is_watermarked:true},...assets];result={asset:assets[0]};}
   else if(url.pathname==='/api/studio/drawing'){assets=[{asset_id:other,prompt:'Рисунок от руки',preset_code:'manual_drawing',is_watermarked:false},...assets.filter(x=>x.asset_id!==other)];result={asset:assets[0]};}
@@ -373,8 +374,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('#closeModal').click();await page.locator('[data-market-buy]').click();
   await page.getByText('✓ Тестовая покупка сохранена',{exact:true}).waitFor();assert.equal(await page.locator('#testMarketPay').count(),0);
   await page.locator('#closeModal').click();
-  await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();await page.locator('#sellSaved').click();
-  await page.locator('#creatorAsset').waitFor();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
+  await page.locator('[data-tab="gallery"]').click();await page.locator('[data-asset="'+id+'"]').click();assert.equal(await page.locator('#galleryWorkKey').inputValue(),'AURA-'+id.toUpperCase());await page.locator('#galleryWorkKeyVerify').click();await page.locator('#registryResult').getByText('BOT автор',{exact:false}).waitFor();await page.locator('#closeModal').click();await page.locator('#sellSaved').click();
+  await page.locator('#creatorAssetToggle').waitFor();await page.locator('#creatorAssetToggle img:not([hidden])').waitFor();await page.locator('#creatorAssetToggle').click();await page.locator('[data-creator-choice="'+id+'"] img:not([hidden])').waitFor();await page.locator('#creatorAssetSearch').fill('AURA-'+id.toUpperCase());await page.locator('[data-creator-choice="'+id+'"]').click();assert.equal(await page.locator('#creatorAsset').inputValue(),id);assert.equal(await page.locator('#creatorTitle').inputValue(),'Тестовый стикер');
   await page.locator('#creatorTitle').fill('BOT Стикер автора');
   await page.locator('#creatorSaveDraft').click();assert(!postCalls.includes('/api/creator/draft'));
   await page.locator('#creatorRights').check();await page.locator('#creatorSaveDraft').click();

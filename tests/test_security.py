@@ -52,7 +52,7 @@ def test_watermark_is_baked_into_png():
     assert c.size==p.size==(512,512)
     assert c.getpixel((40,110))==p.getpixel((40,110))
     bbox=ImageChops.difference(c.convert("RGB"),p.convert("RGB")).getbbox()
-    assert bbox and bbox[0]>400 and bbox[1]>450
+    assert bbox and bbox[0]>300 and bbox[1]>430
     assert clean!=preview
 
 

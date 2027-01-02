@@ -163,7 +163,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
         async with get_db().acquire() as conn, conn.transaction():
             await lock_user(conn,uid)
             await unfrozen(conn,uid,private=True)
-            cols="asset_id,preset_code,prompt,is_watermarked"
+            cols="asset_id,preset_code,prompt,is_watermarked,work_key"
             row=await conn.fetchrow("SELECT "+cols+" FROM assets WHERE owner_id=$1 AND drawing_hash=$2",uid,digest)
             if row:
                 return {"asset":dict(row),"existing":True}
@@ -334,7 +334,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                     similar,uid,payments_open())
                 if reference is None:
                     raise HTTPException(404,"Artwork unavailable")
-            rows=await conn.fetch("""SELECT * FROM (SELECT s.submission_id,s.title,s.category,s.published_at,s.perceptual_hash,s.created_at,
+            rows=await conn.fetch("""SELECT * FROM (SELECT s.submission_id,s.title,s.category,s.published_at,s.perceptual_hash,s.created_at,a.work_key,
                 u.creator_key,coalesce(nullif(u.username,''),'Автор Aura') AS author_name,
                 (SELECT count(*) FROM market_favorites WHERE submission_id=s.submission_id) favorites,
                 (SELECT count(*) FROM market_likes l JOIN users lu ON lu.telegram_id=l.user_id
@@ -381,10 +381,10 @@ def install(app, get_user, get_db, get_cache, lock_user):
                     WHERE f.user_id=$1 AND t.category=s.category) affinity,
                 (s.published_at IS NOT NULL AND NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id)) AS sale_eligible,
                 (s.owner_id=$1) AS mine, EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid') AS purchased
-                FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+                FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id JOIN assets a USING(asset_id)
                 WHERE s.status='approved' AND (s.owner_id=$1 OR (NOT u.is_frozen AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=s.owner_id) AND (s.published_at IS NOT NULL OR NOT $4))
                 OR EXISTS(SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
-                AND ($2='' OR strpos(lower(s.title),lower($2))>0) AND ($3='' OR s.category=$3)
+                AND ($2='' OR strpos(lower(s.title),lower($2))>0 OR a.work_key=upper($2)) AND ($3='' OR s.category=$3)
                 AND ($5='all' OR ($5='mine' AND s.owner_id=$1) OR ($5='purchased' AND EXISTS(
                     SELECT 1 FROM orders WHERE listing_id=s.submission_id AND user_id=$1 AND status='paid'))
                     OR ($5='favorite' AND EXISTS(SELECT 1 FROM market_favorites WHERE submission_id=s.submission_id AND user_id=$1))
@@ -399,6 +399,45 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 rows=sorted(rows,key=lambda r:(int(r["perceptual_hash"],16)^int(reference,16)).bit_count())[offset:offset+limit+1]
             price=await conn.fetchval("SELECT price_xtr FROM products WHERE product_code='market_sticker_49' AND is_active")
         return {"items":[{k:v for k,v in dict(r).items() if k not in ("perceptual_hash","affinity","created_at")}|{"price_xtr":market_price(r["price_sales"]) if price is not None else None} for r in rows[:limit]],"payments_enabled":payments_open() and price is not None,"price_tiers":PRICE_TIERS,"price_hold_days":25,"has_more":len(rows)>limit,"offset":offset}
+
+    @app.get("/api/works/verify/{key}")
+    async def verify_work(key: str, uid=Depends(get_user)):
+        # A key identifies a record, never grants access to files or private works.
+        if not re.fullmatch(r"AURA-(?:L-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",key,re.I):
+            raise HTTPException(404,"Registry record not found")
+        license_lookup=key.upper().startswith("AURA-L-")
+        ident=UUID(key[7:] if license_lookup else key[5:])
+        await enforce_sliding_window(get_cache(),uid,20,60,"work-verify")
+        async with get_db().acquire() as conn:
+            row=await conn.fetchrow("""SELECT a.work_key,a.original_sha256,a.created_at,
+                coalesce(s.title,a.prompt) AS title,u.creator_key AS author_key,
+                coalesce(nullif(u.username,''),'Автор Aura') AS author_name,
+                a.owner_id=$1 AS mine,s.status AS moderation_status,
+                o.order_id,o.status AS license_status,b.creator_key AS buyer_key,
+                coalesce(nullif(b.username,''),'Пользователь Aura') AS buyer_name,
+                (o.status='paid' AND s.status='approved' AND NOT b.is_frozen) AS license_active
+                FROM assets a JOIN users u ON u.telegram_id=a.owner_id
+                LEFT JOIN creator_submissions s USING(asset_id)
+                LEFT JOIN LATERAL (SELECT orders.order_id,orders.status,orders.user_id FROM orders
+                    WHERE listing_id=s.submission_id AND product_code='market_sticker_49'
+                    AND status IN ('paid','refunded')
+                    AND (($3 AND order_id=$2 AND (user_id=$1 OR a.owner_id=$1))
+                      OR (NOT $3 AND user_id=$1))
+                    ORDER BY (status='paid') DESC,created_at DESC LIMIT 1) o ON true
+                LEFT JOIN users b ON b.telegram_id=o.user_id
+                WHERE (($3 AND o.order_id=$2) OR (NOT $3 AND a.asset_id=$2 AND
+                    (a.owner_id=$1 OR o.order_id IS NOT NULL OR
+                     (s.status='approved' AND NOT u.is_frozen
+                     AND NOT EXISTS(SELECT 1 FROM active_account_restrictions WHERE user_id=a.owner_id)
+                     AND (s.published_at IS NOT NULL OR NOT $4)))))""",uid,ident,license_lookup,payments_open())
+        if not row:
+            raise HTTPException(404,"Registry record not found")
+        result={k:row[k] for k in ("work_key","original_sha256","created_at","title","author_key","author_name","mine","moderation_status")}
+        result["license"]=({"key":"AURA-L-"+str(row["order_id"]).upper(),"holder_key":row["buyer_key"],
+                            "holder_name":row["buyer_name"],"status":"active" if row["license_active"] else
+                            "refunded" if row["license_status"]=="refunded" else "unavailable",
+                            "kind":"personal_use"} if row["order_id"] else None)
+        return result
 
     @app.get("/api/market/{sid}/image")
     async def preview(sid:UUID,uid=Depends(get_user)):

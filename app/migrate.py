@@ -33,11 +33,11 @@ async def migrate():
             # watermark entitlement flags. No network or AI calls.
             await conn.execute("SELECT pg_advisory_xact_lock(61426,1)")
             while True:
-                old = await conn.fetchrow("SELECT asset_id,clean_png FROM assets WHERE preview_version<2 LIMIT 1 FOR UPDATE")
+                old = await conn.fetchrow("SELECT asset_id,clean_png FROM assets WHERE preview_version<3 LIMIT 1 FOR UPDATE")
                 if not old:
                     break
                 preview = await asyncio.to_thread(watermark_png, bytes(old["clean_png"]))
-                await conn.execute("UPDATE assets SET preview_png=$2,preview_version=2 WHERE asset_id=$1",old["asset_id"],preview)
+                await conn.execute("UPDATE assets SET preview_png=$2,preview_version=3 WHERE asset_id=$1",old["asset_id"],preview)
             await conn.execute("GRANT USAGE ON SCHEMA public TO aura_app; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO aura_app; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO aura_app")
     finally:
         await conn.close()

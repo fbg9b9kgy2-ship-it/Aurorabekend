@@ -179,7 +179,23 @@ CREATE TABLE IF NOT EXISTS drop_claims (
 
 -- Existing assets receive the subtle corner mark once during migration.
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS preview_version integer NOT NULL DEFAULT 1;
-ALTER TABLE assets ALTER COLUMN preview_version SET DEFAULT 2;
+ALTER TABLE assets ALTER COLUMN preview_version SET DEFAULT 3;
+-- Permanent registry: stored, indexed public identifier and fingerprint of original.
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS work_key text GENERATED ALWAYS AS ('AURA-' || upper(asset_id::text)) STORED;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS original_sha256 text GENERATED ALWAYS AS (encode(sha256(clean_png),'hex')) STORED;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_assets_work_key ON assets(work_key);
+CREATE OR REPLACE FUNCTION protect_work_identity() RETURNS trigger LANGUAGE plpgsql AS $work$
+BEGIN
+  IF NEW.asset_id IS DISTINCT FROM OLD.asset_id OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+    OR NEW.clean_png IS DISTINCT FROM OLD.clean_png THEN
+    RAISE EXCEPTION 'Registered artwork identity is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$work$;
+DROP TRIGGER IF EXISTS protect_work_identity ON assets;
+CREATE TRIGGER protect_work_identity BEFORE UPDATE OF asset_id,owner_id,clean_png ON assets
+FOR EACH ROW EXECUTE FUNCTION protect_work_identity();
 
 -- v2.8: bounded original drawings, durable moderation and creator commerce.
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS drawing_hash text;

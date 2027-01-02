@@ -66,6 +66,26 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         first=upload(author,art())
         assert first.status_code==200,first.text
         aid=first.json()["asset"]["asset_id"]
+        import hashlib
+        key=first.json()["asset"]["work_key"]
+        assert key=="AURA-"+aid.upper()
+        path="/api/works/verify/"+key
+        assert c.get(path).status_code==401
+        assert c.get(path,headers=buyer).status_code==404
+        cert=get(path,author)
+        assert cert["mine"] and cert["license"] is None
+        assert cert["original_sha256"]==hashlib.sha256(normalize_drawing(art())[0]).hexdigest()
+        assert "telegram_id" not in cert and "owner_id" not in cert
+        assert get("/api/assets",author)["assets"][0]["work_key"]==key
+        assert c.get(f"/api/assets/{aid}/image?thumbnail=true",headers=buyer).status_code==404
+        thumb=c.get(f"/api/assets/{aid}/image?thumbnail=true",headers=author)
+        assert thumb.status_code==200 and Image.open(BytesIO(thumb.content)).size==(128,128)
+        assert thumb.headers["cache-control"]=="private, no-store"
+        async def immutable():
+            async with main.db.acquire() as conn:
+                with pytest.raises(Exception,match="Registered artwork identity is immutable"):
+                    await conn.execute("UPDATE assets SET owner_id=9202 WHERE asset_id=$1",UUID(aid))
+        c.portal.call(immutable)
         assert get("/api/me",author)["user"]["free_quota_left"]==q
         assert get("/api/assets",author)["assets"][0]["prompt"]=="My original cat"
         assert upload(author,art()).json()["asset"]["asset_id"]==aid
@@ -106,6 +126,9 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert post(f"/api/moderation/{sid}/review",admin,{"approve":True}).status_code==200
         assert get("/api/market?q=КОТ&category=animals",buyer)["items"][0]["submission_id"]==sid
         assert get("/api/market?q=dog",buyer)["items"]==[]
+        assert get("/api/market?q="+key,buyer)["items"][0]["work_key"]==key
+        cert=get(path,buyer)
+        assert not cert["mine"] and cert["license"] is None and cert["moderation_status"]=="approved"
         assert get("/api/market?scope=mine",buyer)["items"]==[]
         assert get("/api/market?scope=mine",author)["items"][0]["submission_id"]==sid
         assert get("/api/market?scope=purchased",buyer)["items"]==[]
@@ -204,6 +227,13 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert any(x["submission_id"]==more[2] and x["published_at"] for x in get("/api/creator/status",author)["submissions"])
         assert get("/api/market?category=animals",buyer)["items"][0]["submission_id"]==sid
         sp=pay(buyer,9202,"market_sticker_49",29,"creator-test-sale",92011,sid)
+        license_path="/api/works/verify/AURA-L-"+sp["invoice_payload"].upper()
+        bought=get(path,buyer)["license"]
+        assert bought["status"]=="active" and bought["kind"]=="personal_use"
+        assert get(license_path,buyer)["license"]==bought
+        assert get(license_path,author)["license"]==bought
+        assert c.get(license_path,headers=ref).status_code==404
+        assert get(path,author)["license"] is None
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).content==normalize_drawing(art())[0]
         assert c.get(f"/api/market/{sid}/purchased",headers=ref).status_code==404
         d=get("/api/creator/status",author)
@@ -211,6 +241,8 @@ def test_creator_market_contest_and_ledger(monkeypatch):
         assert get("/api/creator/status",ref)["referral_cents"]==145
         assert post("/api/billing/create-invoice",buyer,{"product_code":"market_sticker_49","listing_id":sid,"expected_price_xtr":29}).status_code==409
         assert post("/api/tg/webhook",wh,{"update_id":92020,"message":{"refunded_payment":sp}}).status_code==200
+        assert get(license_path,buyer)["license"]["status"]=="refunded"
+        assert get(license_path,author)["license"]["status"]=="refunded"
         assert c.get(f"/api/market/{sid}/purchased",headers=buyer).status_code==404
         d=get("/api/creator/status",author)
         assert d["sales"]==0 and d["earned_cents"]==0 and d["ledger"][0]["status"]=="refunded"

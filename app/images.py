@@ -93,7 +93,7 @@ def prepare_sticker(raw: bytes, cutout: bool=False) -> tuple[bytes, bytes]:
     return clean_png, watermark_png(clean_png)
 
 def watermark_png(clean_png: bytes) -> bytes:
-    """Apply the current subtle mark to existing clean artwork, without generation."""
+    """Apply the current visible mark to existing clean artwork, without generation."""
     with Image.open(io.BytesIO(clean_png)) as source:
         if source.size != (512, 512):
             raise ValueError("Unexpected sticker size")
@@ -101,17 +101,29 @@ def watermark_png(clean_png: bytes) -> bytes:
     # Bake the mark into the actual preview instead of a client-side overlay.
     overlay = Image.new("RGBA", preview.size)
     draw = ImageDraw.Draw(overlay)
-    font = ImageFont.load_default(size=22)
-    label = "AURA"
+    font = ImageFont.load_default(size=32)
+    label = "AURA VIBE"
     box = draw.textbbox((0, 0), label, font=font, stroke_width=1)
     x = 512 - 14 - box[2]
     y = 512 - 14 - box[3]
-    draw.text((x, y), label, font=font, fill=(255,255,255,155),
-              stroke_width=1, stroke_fill=(0,0,0,125))
+    draw.rounded_rectangle((x-9, y+box[1]-6, x+box[2]+8, y+box[3]+6),
+                           radius=8, fill=(25,20,36,205))
+    draw.text((x, y), label, font=font, fill=(255,255,255,245),
+              stroke_width=1, stroke_fill=(0,0,0,190))
     preview = Image.alpha_composite(preview, overlay)
     marked = io.BytesIO()
     preview.save(marked, format="PNG", optimize=True)
     return marked.getvalue()
+
+def sticker_thumbnail(raw: bytes) -> bytes:
+    """Bounded in-memory preview; caller must enforce full-image access rules."""
+    with Image.open(io.BytesIO(raw)) as source:
+        if source.format != "PNG" or source.size != (512,512) or getattr(source,"n_frames",1)!=1:
+            raise ValueError("Invalid sticker")
+        thumb = source.convert("RGBA").resize((128,128), Image.Resampling.LANCZOS)
+    out=io.BytesIO()
+    thumb.save(out,format="PNG",optimize=True)
+    return out.getvalue()
 
 async def generate_image(preset, prompt):
     if not settings.image_generation_enabled or not settings.cloudflare_account_id or not settings.cloudflare_api_token:
