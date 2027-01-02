@@ -147,16 +147,16 @@ def test_post_queue_limit_and_release():
             raise AssertionError("Over-limit body must not be read")
         async def send(message): sent.append(message)
         guard=BoundPostBody(app)
-        guard.active_posts=47
+        guard.active_public_posts=7
         scope={"type":"http","method":"POST","path":"/api/auth/session","headers":[]}
         task=asyncio.create_task(guard(scope,stalled,send))
         await started.wait()
-        assert guard.active_posts==48
+        assert guard.active_public_posts==8
         await guard(scope,forbidden,send)
         assert sent[0]["status"]==503
         release.set()
         await task
-        assert guard.active_posts==47
+        assert guard.active_public_posts==7
     asyncio.run(test())
 
 def test_verified_webhook_reserved_lane(monkeypatch):
@@ -276,3 +276,19 @@ def test_preview_environment_is_server_owned_and_csp_is_stable(monkeypatch):
     assert 'aura-api-staging-f1206148.up.railway.app' not in production.text
     assert "location.origin" in production.text
     assert production.headers["cache-control"]=="no-store"
+
+def test_fake_session_rejected_before_body(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app import main
+    async def get(key): return None
+    monkeypatch.setattr(main, "cache", SimpleNamespace(get=get))
+    async def run():
+        async def forbidden(*args): raise AssertionError("Invalid session must not read body")
+        sent=[]
+        async def send(message): sent.append(message)
+        guard=main.BoundPostBody(forbidden)
+        await guard({"type":"http","method":"POST","path":"/api/studio/edit","headers":[(b"authorization",b"Bearer fake-session")]}, forbidden,send)
+        assert sent[0]["status"] == 401
+        assert guard.active_preflight == guard.active_posts == guard.active_uploads == 0
+    asyncio.run(run())

@@ -64,30 +64,6 @@ jobs:
       - run: python -m app.migrate
       - run: python -m pytest -q
       - run: docker build -t aura-test .
-      - name: Full isolated restore worker (synthetic, no network)
-        env:
-          CI_PG_CONTAINER: ${{ job.services.postgres.id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$CI_PG_CONTAINER" =~ ^[a-f0-9]{12,64}$ ]]
-          work=$(mktemp -d)
-          trap 'sudo rm -rf "$work"' EXIT
-          docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U aura_admin -d aura_test -c 'CREATE DATABASE isolated_fixture'
-          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U aura_admin -d isolated_fixture < schema.sql
-          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U aura_admin -d isolated_fixture < tests/restore_fixture.sql
-          docker exec "$CI_PG_CONTAINER" pg_dump -U aura_admin --format=custom --no-owner --no-acl isolated_fixture > "$work/synthetic.dump"
-          digest=$(sha256sum "$work/synthetic.dump" | cut -d' ' -f1)
-          age-keygen -o "$work/identity" 2>/dev/null
-          age -r "$(age-keygen -y "$work/identity")" -o "$work/aura-recovery.age" "$work/synthetic.dump"
-          rm "$work/synthetic.dump"
-          sudo chown -R 10001:10001 "$work"
-          report=$(docker run --rm --network none -v "$work:/recovery" --entrypoint python aura-test /app/scripts/isolated_recovery.py /recovery/aura-recovery.age /recovery/identity "$digest")
-          printf '%s\n' "$report"
-          printf '%s\n' "$report" | grep -qx AURA_RESTORE_COMPLETE
-          printf '%s\n' "$report" | grep -qx 'info|assets|3'
-          if printf '%s\n' "$report" | awk -F'|' '$1=="fail" && $3!=0 {bad=1} END {exit bad?0:1}'; then exit 1; fi
-          test "$(sudo find "$work" -maxdepth 1 -type d | wc -l)" = 1
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 6

@@ -100,7 +100,7 @@ def test_readiness_exposes_no_key_or_chat(monkeypatch):
         async def get(self, key): return None
     status = asyncio.run(b.backup_status(config(), Cache()))
     assert status["enabled"] and status["key_valid"] and status["key_confirmed"]
-    assert set(status) == {"enabled","key_valid","key_confirmed","last_delivered","last_failed","max_bytes","redis_enabled","redis_last_delivered","redis_last_failed"}
+    assert set(status) == {"enabled","key_valid","key_confirmed","last_delivered","last_failed","max_bytes","redis_enabled","redis_last_delivered","redis_last_failed","postgres_health","redis_health"}
 
 
 def test_redis_independent_daily_lock_and_postgres_failure(monkeypatch):
@@ -127,3 +127,31 @@ def test_redis_independent_daily_lock_and_postgres_failure(monkeypatch):
     assert sent == ["pg","redis"]
     assert "aura:backup:last-failed" in cache.d
     assert "aura:backup:last-redis-delivered" in cache.d
+
+def test_delivery_deadline():
+    now = datetime(2027,1,2,5,tzinfo=timezone.utc)
+    assert b.delivery_health(True, "2027-01-02T03:00:00+00:00", now) == "ok"
+    assert b.delivery_health(True, "2027-01-01T03:00:00+00:00", now) == "overdue"
+    assert b.delivery_health(True, "2027-01-02T06:00:00+00:00", now) == "overdue"
+    assert b.delivery_health(True, "2027-01-02T03:00:00", now) == "overdue"
+    assert b.delivery_health(True, None, now.replace(hour=4)) == "pending"
+    assert b.delivery_health(False, None, now) == "disabled"
+
+
+def test_monitor_warns_once_per_kind_per_day(monkeypatch, caplog):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", b.PRODUCTION_ENV)
+    class Cache:
+        def __init__(self): self.d = {}
+        async def get(self,k): return self.d.get(k)
+        async def set(self,k,v,nx=False,ex=None):
+            if nx and k in self.d: return False
+            self.d[k] = v
+            return True
+    cache = Cache()
+    async def run():
+        now = datetime(2027,1,2,5,tzinfo=timezone.utc)
+        await b.monitor_delivery(config(backup_redis_enabled=True),cache,now)
+        await b.monitor_delivery(config(backup_redis_enabled=True),cache,now)
+    asyncio.run(run())
+    assert caplog.text.count("AURA_BACKUP_OVERDUE kind=postgres") == 1
+    assert caplog.text.count("AURA_BACKUP_OVERDUE kind=redis") == 1

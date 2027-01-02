@@ -38,9 +38,6 @@ class Settings(BaseSettings):
     backup_delivery_enabled: bool = False
     backup_redis_enabled: bool = False
     recovery_audit_enabled: bool = False
-    recovery_restore_enabled: bool = False
-    recovery_restore_owner_id: int = 0
-    recovery_restore_run_id: str = ""
     backup_key_confirmed: bool = False
     backup_age_recipient: str = ""
     backup_telegram_chat_id: int = 0

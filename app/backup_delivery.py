@@ -43,17 +43,39 @@ def valid_age_recipient(recipient):
     return checksum == 1
 
 
+def delivery_health(enabled, last, now):
+    """Daily UTC deadline, with two hours for the scheduled delivery."""
+    if not enabled:
+        return "disabled"
+    try:
+        if isinstance(last, bytes):
+            last = last.decode("ascii")
+        value = datetime.fromisoformat(last)
+        if value.tzinfo is not None and value.astimezone(timezone.utc).date() == now.date() and value <= now:
+            return "ok"
+    except (TypeError, ValueError, UnicodeError):
+        pass
+    return "pending" if now.hour < 5 else "overdue"
+
+
 async def backup_status(settings, cache):
     """Owner-only caller; never return recipient, chat ID or DB configuration."""
+    enabled = owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is not None
+    redis_enabled = enabled and settings.backup_redis_enabled
+    last = await cache.get("aura:backup:last-delivered")
+    redis_last = await cache.get("aura:backup:last-redis-delivered")
+    now = datetime.now(timezone.utc)
     return {
-        "enabled": owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is not None,
+        "enabled": enabled,
+        "postgres_health": delivery_health(enabled, last, now),
+        "redis_health": delivery_health(redis_enabled, redis_last, now),
         "key_valid": valid_age_recipient(settings.backup_age_recipient),
         "key_confirmed": settings.backup_key_confirmed,
-        "last_delivered": await cache.get("aura:backup:last-delivered"),
+        "last_delivered": last,
         "last_failed": await cache.get("aura:backup:last-failed"),
         "max_bytes": MAX_BYTES,
-        "redis_enabled": settings.backup_redis_enabled and owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is not None,
-        "redis_last_delivered": await cache.get("aura:backup:last-redis-delivered"),
+        "redis_enabled": redis_enabled,
+        "redis_last_delivered": redis_last,
         "redis_last_failed": await cache.get("aura:backup:last-redis-failed"),
     }
 
@@ -122,7 +144,10 @@ async def create_and_deliver(settings, chat):
             if len(archives) != 1:
                 raise RuntimeError("Missing single encrypted backup")
             await send_archive(settings, chat, archives[0])
-            log.warning("AURA_BACKUP_DELIVERED bytes=%s", archives[0].stat().st_size)
+            size = archives[0].stat().st_size
+            log.warning("AURA_BACKUP_DELIVERED bytes=%s", size)
+            if size >= MAX_BYTES * 0.8:
+                log.warning("AURA_BACKUP_NEAR_LIMIT kind=postgres bytes=%s", size)
         finally:
             if child.returncode is None:
                 try:
@@ -136,7 +161,10 @@ async def create_and_deliver_redis(settings, chat):
     with tempfile.TemporaryDirectory(prefix="aura-redis-backup-") as root:
         archive, count = await redis_backup.export(settings, Path(root))
         await send_archive(settings, chat, archive, kind="Redis")
-        log.warning("AURA_REDIS_BACKUP_DELIVERED keys=%s bytes=%s", count, archive.stat().st_size)
+        size = archive.stat().st_size
+        log.warning("AURA_REDIS_BACKUP_DELIVERED keys=%s bytes=%s", count, size)
+        if size >= MAX_BYTES * 0.8:
+            log.warning("AURA_BACKUP_NEAR_LIMIT kind=redis bytes=%s", size)
 
 
 async def backup_tick(settings, cache, now, *, deliver=create_and_deliver, deliver_redis=create_and_deliver_redis):
@@ -163,6 +191,18 @@ async def backup_tick(settings, cache, now, *, deliver=create_and_deliver, deliv
                 await cache.set("aura:backup:last-redis-failed", now.isoformat(), ex=604800)
 
 
+async def monitor_delivery(settings, cache, now):
+    if owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is None or now.hour < 5:
+        return
+    for kind, enabled, key in (
+        ("postgres", True, "aura:backup:last-delivered"),
+        ("redis", settings.backup_redis_enabled, "aura:backup:last-redis-delivered"),
+    ):
+        if delivery_health(enabled, await cache.get(key), now) == "overdue":
+            if await cache.set("aura:backup:overdue:" + kind + ":" + now.date().isoformat(), "1", nx=True, ex=172800):
+                log.error("AURA_BACKUP_OVERDUE kind=%s", kind)
+
+
 async def backup_loop(settings, cache):
     if owner_chat(settings, os.getenv("RAILWAY_ENVIRONMENT_ID")) is None:
         log.warning("AURA_BACKUP_DISABLED missing or invalid owner/key configuration")
@@ -172,4 +212,8 @@ async def backup_loop(settings, cache):
             await backup_tick(settings, cache, datetime.now(timezone.utc))
         except Exception:
             log.error("AURA_BACKUP_SCHEDULER_FAILED")
+        try:
+            await monitor_delivery(settings, cache, datetime.now(timezone.utc))
+        except Exception:
+            log.error("AURA_BACKUP_MONITOR_FAILED")
         await asyncio.sleep(60)

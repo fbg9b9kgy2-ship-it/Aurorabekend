@@ -25,7 +25,6 @@ from redis.exceptions import RedisError
 from app.config import settings
 from app.backup_delivery import backup_loop, backup_status
 from app.recovery_audit import run_audit
-from app.one_time_restore import session as recovery_session
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
@@ -115,11 +114,8 @@ async def lifespan(_: FastAPI):
             backup_task = asyncio.create_task(backup_loop(settings, cache), name="encrypted-backup")
         if settings.recovery_audit_enabled:
             audit_task = asyncio.create_task(run_audit(settings, db, cache), name="recovery-audit")
-        if settings.recovery_restore_enabled:
-            await recovery_session.start(settings, cache, tg_call)
         yield
     finally:
-        await recovery_session.stop()
         if audit_task is not None:
             audit_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -171,6 +167,8 @@ class BoundPostBody:
         self.active_uploads = 0
         self.active_posts = 0
         self.active_webhooks = 0
+        self.active_public_posts = 0
+        self.active_preflight = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -200,6 +198,30 @@ class BoundPostBody:
                 return await self._post(scope,receive,send,path,auth)
             finally:
                 self.active_webhooks-=1
+        if path in public:
+            if self.active_public_posts >= 8:
+                return await JSONResponse({"detail":"Authentication queue busy; retry later"},status_code=503)(scope,receive,send)
+            self.active_public_posts += 1
+            try:
+                return await self._post(scope,receive,send,path,auth)
+            finally:
+                self.active_public_posts -= 1
+        if path.startswith("/api/"):
+            if self.active_preflight >= 16:
+                return await JSONResponse({"detail":"Server busy; retry later"},status_code=503)(scope,receive,send)
+            self.active_preflight += 1
+            try:
+                try:
+                    async with asyncio.timeout(3):
+                        valid=bool(cache and await cache.get(token_key(auth[7:].decode("ascii"))))
+                except (UnicodeError, ValueError):
+                    valid=False
+                except (RedisError, TimeoutError):
+                    return await JSONResponse({"detail":"Server busy; retry later"},status_code=503)(scope,receive,send)
+                if not valid:
+                    return await JSONResponse({"detail":"Session expired; reopen Aura"},status_code=401)(scope,receive,send)
+            finally:
+                self.active_preflight -= 1
         if self.active_posts >= 48:
             return await JSONResponse({"detail":"Request queue busy; retry later"},status_code=503)(scope,receive,send)
         self.active_posts += 1
@@ -215,14 +237,6 @@ class BoundPostBody:
                 return await JSONResponse({"detail":"Upload queue busy; retry later"},status_code=503)(scope,receive,send)
             self.active_uploads+=1
             try:
-                try:
-                    valid=bool(cache and await cache.get(token_key(auth[7:].decode("ascii"))))
-                except (UnicodeError, ValueError):
-                    valid=False
-                except RedisError:
-                    return await JSONResponse({"detail":"Server busy; retry later"},status_code=503)(scope,receive,send)
-                if not valid:
-                    return await JSONResponse({"detail":"Session expired; reopen Aura"},status_code=401)(scope,receive,send)
                 return await self._bounded(scope,receive,send)
             finally:
                 self.active_uploads-=1
@@ -495,6 +509,10 @@ async def launch_readiness(uid=Depends(get_user)):
                 "SELECT is_frozen FROM users WHERE telegram_id=$1",uid) is not False:
             raise HTTPException(403,"Administrator access required")
         counts=await conn.fetchrow("""SELECT
+            (SELECT count(*) FROM beta_volunteer_applications) beta_volunteers,
+            (SELECT count(DISTINCT user_id) FROM beta_policy_acceptances) beta_policy_users,
+            (SELECT count(*) FROM studio_agent_runs WHERE created_at>now()-interval '24 hours') studio_agent_attempts_24h,
+            (SELECT count(*) FROM studio_agent_runs) studio_agent_attempts_total,
             (SELECT count(*) FROM image_attempts) total_attempts,
             (SELECT count(*) FROM image_attempts WHERE created_at>now()-interval '24 hours'
                 AND ai_grant_order_id IS NULL) free_attempts_24h,
@@ -1466,8 +1484,6 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
         msg=update.get("message") or {}
         if not isinstance(msg,dict):
             raise HTTPException(400,"Invalid webhook payload")
-        if settings.recovery_restore_enabled and await recovery_session.accept(settings,cache,msg,update.get("update_id"),tg_call):
-            return {"ok":True}
         if "successful_payment" in msg or "refunded_payment" in msg:
             update_id=update.get("update_id")
             if type(update_id) is not int or not 0<=update_id<2**63 or ("successful_payment" in msg and "refunded_payment" in msg):
