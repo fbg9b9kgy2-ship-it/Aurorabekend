@@ -1,0 +1,92 @@
+name: Encrypted backup recovery rehearsal
+on:
+  push:
+    branches:
+      - 'qa/backup-*'
+      - 'aura-v2.6.1-staging'
+      - 'release/**'
+  pull_request:
+    paths:
+      - 'scripts/encrypted_backup.py'
+      - '.github/workflows/backup-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: rehearsal
+          POSTGRES_USER: rehearsal_admin
+          POSTGRES_PASSWORD: synthetic_admin_only
+        options: >-
+          --health-cmd "pg_isready -U rehearsal_admin -d rehearsal"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      CI_PG_CONTAINER: ${{ job.services.postgres.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install age (no production credentials)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+      - name: Real encrypted dump and isolated restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CI_PG_CONTAINER" =~ ^[a-f0-9]{12,64}$ ]]
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          chmod 700 "$work"
+          mkdir -m 700 "$work/bin" "$work/archives"
+
+          # TLS in the disposable database only. No production connection or keys.
+          openssl req -new -newkey rsa:2048 -days 1 -nodes -x509 \
+            -subj /CN=localhost -keyout "$work/tls.key" -out "$work/tls.crt" >/dev/null 2>&1
+          docker cp "$work/tls.key" "$CI_PG_CONTAINER:/tmp/aura-ci.key"
+          docker cp "$work/tls.crt" "$CI_PG_CONTAINER:/tmp/aura-ci.crt"
+          docker exec -u root "$CI_PG_CONTAINER" sh -ec 'chown postgres:postgres /tmp/aura-ci.key /tmp/aura-ci.crt; chmod 600 /tmp/aura-ci.key'
+          docker exec -u postgres "$CI_PG_CONTAINER" sh -ec \
+            'printf "\nssl = on\nssl_cert_file = '\''/tmp/aura-ci.crt'\''\nssl_key_file = '\''/tmp/aura-ci.key'\''\n" >> "$PGDATA/postgresql.conf"; pg_ctl -D "$PGDATA" reload'
+          for attempt in $(seq 1 20); do
+            if docker exec "$CI_PG_CONTAINER" psql -U rehearsal_admin -d rehearsal -Atc 'SHOW ssl' | grep -qx on; then break; fi
+            sleep 1
+          done
+          docker exec "$CI_PG_CONTAINER" psql -U rehearsal_admin -d rehearsal -Atc 'SHOW ssl' | grep -qx on
+
+          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d rehearsal <<'SQL'
+          CREATE DATABASE backup_source;
+          CREATE DATABASE restore_target;
+          CREATE ROLE backup_reader LOGIN PASSWORD 'synthetic_backup_only';
+          SQL
+          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d backup_source <<'SQL'
+          CREATE TABLE fixture (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, amount integer NOT NULL CHECK(amount>=0), label text NOT NULL, image bytea NOT NULL);
+          INSERT INTO fixture(amount,label,image) VALUES (2900,'synthetic artwork',decode('0001abcdff','hex'));
+          GRANT CONNECT ON DATABASE backup_source TO backup_reader;
+          GRANT USAGE ON SCHEMA public TO backup_reader;
+          GRANT SELECT ON ALL TABLES IN SCHEMA public TO backup_reader;
+          GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO backup_reader;
+          SQL
+
+          # Use the server-matching pg_dump binary, forwarding values through env, not argv.
+          printf '#!/bin/sh\nexec docker exec -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT %s pg_dump "$@"\n' "$CI_PG_CONTAINER" > "$work/bin/pg_dump"
+          chmod 700 "$work/bin/pg_dump"
+          age-keygen -o "$work/identity" 2>/dev/null
+          recipient=$(age-keygen -y "$work/identity")
+          PATH="$work/bin:$PATH" BACKUP_DATABASE_URL='postgresql://backup_reader:synthetic_backup_only@127.0.0.1:5432/backup_source?sslmode=require' \
+            BACKUP_AGE_RECIPIENT="$recipient" BACKUP_DIRECTORY="$work/archives" python3 scripts/encrypted_backup.py
+          archive=$(find "$work/archives" -maxdepth 1 -name '*.dump.age' -type f)
+          test -n "$archive" && test -s "$archive"
+          grep -q '^age-encryption.org/v1' "$archive"
+          age --decrypt -i "$work/identity" "$archive" | docker exec -i "$CI_PG_CONTAINER" pg_restore --exit-on-error --no-owner --no-acl -U rehearsal_admin -d restore_target
+          actual=$(docker exec "$CI_PG_CONTAINER" psql -U rehearsal_admin -d restore_target -Atc "SELECT id||':'||amount||':'||label||':'||encode(image,'hex') FROM fixture")
+          test "$actual" = '1:2900:synthetic artwork:0001abcdff'
+          docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d restore_target -Atc "INSERT INTO fixture(amount,label,image) VALUES (0,'next',decode('ff','hex')) RETURNING id" | grep -qx 2
+          echo 'PASS: encrypted PostgreSQL 18 backup, restore, binary payload, money values, identity sequence'
+          # No artifact upload and no reusable keys.
