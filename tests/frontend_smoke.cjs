@@ -225,6 +225,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert(await ad('studio').getByText('Тестовое действие завершено.',{exact:false}).isVisible());
   assert.equal(postCalls.length,beforeAdPosts,'demo ad must never send a POST');
   assert.equal(await page.locator('.page-heading .tag').textContent(),beforeQuota,'demo must not change quota');
+  await page.locator('[data-ad-preview="studio"]').click();
+  assert(await ad('studio').locator('[data-ad-creative]').isVisible());
+  assert(await ad('studio').getByText('Локальная демонстрация.',{exact:false}).isVisible());
+  assert.equal(postCalls.length,beforeAdPosts,'creative preview must not send a POST');
+  assert(await noOverflow(),'ad preview overflow');
   if(width===390)await ad('studio').screenshot({path:'/tmp/aura-ad-studio.png'});
   await page.locator('[data-ad-dismiss="studio"]').click();
   assert.equal(await ad('studio').count(),0);

@@ -333,6 +333,7 @@ html:has(body.modal-open),body.modal-open{overflow:hidden;overscroll-behavior:no
 .ad-cta{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 12px;color:var(--ad-ink);background:transparent;border:1px solid var(--ad-line);border-radius:10px;font:inherit;font-size:12px;font-weight:750;cursor:pointer;text-align:left}
 .ad-detail{padding:9px 10px;border-radius:9px;background:#111a15;color:var(--text);font-size:12px;line-height:1.45}
 @media(max-width:350px){.ad-body{grid-template-columns:38px minmax(0,1fr);gap:8px}.ad-art{width:38px;height:38px;font-size:22px}.ad-actions{padding-left:46px}.ad-slot{padding:9px 10px}}
+.ad-preview-controls{margin-top:9px}.ad-creative[hidden]{display:none}.ad-creative{display:grid;gap:9px;margin-top:10px;padding:12px;border-radius:14px;background:#171b22;color:#f8f7fb;overflow:hidden}.ad-creative-art{display:flex;min-height:130px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:12px;background:linear-gradient(135deg,#d8befa,#f4d6a4);color:#242032}.ad-creative-art[data-ad-theme="mood"]{background:linear-gradient(135deg,#ffc391,#fc80b3)}.ad-creative-art[data-ad-theme="club"]{background:linear-gradient(135deg,#a6efa8,#8ecaef)}.ad-creative-art span{font-size:56px;line-height:1.15}.ad-creative-art small{font-weight:800;letter-spacing:.07em}.ad-creative strong{font-size:17px;line-height:1.2}.ad-creative p{margin:0;font-size:12px;color:#dedbe4}.ad-creative>small{font-size:11px;color:#d5d0de}.ad-progress{display:grid;gap:5px}.ad-progress progress{width:100%;height:7px;accent-color:#b8eac8}.ad-progress span{font-size:11px;color:#e1e0e6}
 /* v2.12 — character workspace */
 .character-method{border-color:#54705b;background:linear-gradient(120deg,#294536,#1b3026);width:100%;padding:13px 14px;grid-template-columns:44px minmax(0,1fr);column-gap:12px;min-height:78px}.character-method .method-icon{width:42px;height:42px;background:#3f6348;color:#d0f7d8;font-size:26px}.character-method strong{font-size:17px}.character-method small{font-size:12px}
 .character-intro{padding:18px 16px;background:linear-gradient(135deg,#2d4f39,#22352a);border:1px solid #527056;border-radius:17px;display:grid;gap:7px}.character-emblem{color:var(--accent);font-size:34px;line-height:1}.character-intro h2{font-size:21px;letter-spacing:-.5px;margin:0}.character-intro p{font-size:13px;color:#c4d8c8;margin:0}
@@ -745,7 +746,22 @@ const h = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 // No SDK, cookies, remote creative, billing, quota or impression endpoint.
 const demoAdsEnabled=true;
 const dismissedDemoAds=new Set(), openedDemoAds=new Set();
+// Local creative rotation: no network, tracking, personal targeting or financial events.
+const adCreativeCatalog=[
+ {name:'Color Pop',headline:'Больше цвета. Больше эмоций.',copy:'Подборка ярких идей для стикеров.',emoji:'🎨',theme:'color'},
+ {name:'Mood Pack',headline:'Один стикер — тысяча слов.',copy:'Новая коллекция реакций для чатов.',emoji:'✨',theme:'mood'},
+ {name:'Create Club',headline:'Твой следующий мем начинается здесь.',copy:'Вдохновение для авторских наборов.',emoji:'💬',theme:'club'}
+];
+let demoCreativeIndex=0;
+function showDemoCreative(card){
+ const host=card.querySelector('[data-ad-creative]');if(!host||!card.isConnected)return;
+ const art=adCreativeCatalog[demoCreativeIndex++%adCreativeCatalog.length];
+ host.innerHTML='<div class="ad-creative-art" data-ad-theme="'+art.theme+'"><span aria-hidden="true">'+art.emoji+'</span><small>ДЕМО · '+h(art.name)+'</small></div><strong>'+h(art.headline)+'</strong><p>'+h(art.copy)+'</p><div class="ad-progress"><progress max="5" value="0" aria-label="Тестовый просмотр"></progress><span role="status">5 сек</span></div><small>Локальная демонстрация. Доход и бонусы не начисляются.</small>';
+ host.hidden=false;const progress=host.querySelector('progress'),status=host.querySelector('[role=status]');let count=0;
+ const timer=setInterval(()=>{if(!host.isConnected||!progress.isConnected){clearInterval(timer);return;}if(host.closest('.ad-detail')?.hidden){clearInterval(timer);host.hidden=true;return;}count++;progress.value=count;status.textContent=count>=5?'Демонстрация завершена':(5-count)+' сек';if(count>=5)clearInterval(timer);},1000);
+}
 const demoAds={
+  feed:{tone:'blue',icon:'✦',title:'Идеи для твоего следующего стикера',copy:'Нативный рекламный блок · без переходов из приложения.',cta:'Открыть тестовый показ',detail:'Это демонстрация рекламного размещения в ленте, а не реальный оплаченный показ.'},
   studio:{tone:'mint',icon:'▶',title:'Ещё одна AI-попытка',copy:'Будущий бонус за просмотр рекламы.',cta:'Тест просмотра',detail:'Тестовое действие завершено. Реальная реклама не показана, AI-попытка не начислена и общий лимит не изменён.'},
   gallery:{tone:'blue',icon:'▦',title:'Ваш стиль — ваша коллекция',copy:'Место для рекламы тематических наборов.',cta:'Проверить баннер',detail:'Пример нативной рекламы в галерее. Никаких внешних переходов или списаний.'},
   market:{tone:'warm',icon:'✦',title:'Стикер в центре внимания',copy:'Место для продвигаемой работы автора.',cta:'Пример продвижения',detail:'Это образец рекламной карточки, не реальный товар. Продвижение и оплата пока отключены.'},
@@ -762,18 +778,19 @@ function demoAd(slot){
     '<div class="ad-top"><span class="ad-label">Тестовая реклама · Aura</span><button type="button" class="ad-dismiss" data-ad-dismiss="'+slot+'" aria-label="Скрыть тестовую рекламу">×</button></div>'+
     '<div class="ad-body"><span class="ad-art" aria-hidden="true">'+ad.icon+'</span><div class="ad-copy"><strong>'+h(ad.title)+'</strong><small>'+h(ad.copy)+'</small></div></div>'+
     '<div class="ad-actions"><button type="button" class="ad-cta" data-ad-open="'+slot+'" aria-expanded="'+opened+'" aria-controls="ad-detail-'+slot+'">'+h(ad.cta)+'</button></div>'+
-    '<div id="ad-detail-'+slot+'" class="ad-detail" role="status" '+(opened?'':'hidden')+'>'+h(ad.detail)+'</div></aside>';
+    '<div id="ad-detail-'+slot+'" class="ad-detail" role="status" '+(opened?'':'hidden')+'>'+h(ad.detail)+'<div class="ad-preview-controls"><button type="button" class="ad-cta" data-ad-preview="'+slot+'">Смотреть демо · 5 сек</button></div><div class="ad-creative" data-ad-creative hidden></div></div></aside>';
 }
 function marketDemoAd(){
   return !state.marketQuery&&!state.marketCategory&&state.marketScope==='all'&&!state.marketAuthor&&!state.marketSimilar?demoAd('market'):'';
 }
 // Delegation also covers the two ad slots inside existing dialogs; no modal replacement.
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button[data-ad-open],button[data-ad-dismiss]');
+  const b=e.target.closest('button[data-ad-open],button[data-ad-dismiss],button[data-ad-preview]');
   if(!b)return;
-  const slot=b.dataset.adOpen||b.dataset.adDismiss,card=b.closest('[data-ad-slot]');
+  const slot=b.dataset.adOpen||b.dataset.adDismiss||b.dataset.adPreview,card=b.closest('[data-ad-slot]');
   if(!card||!Object.hasOwn(demoAds,slot)||card.dataset.adSlot!==slot)return;
   if(b.hasAttribute('data-ad-dismiss')){dismissedDemoAds.add(slot);card.remove();return;}
+  if(b.hasAttribute('data-ad-preview')){showDemoCreative(card);return;}
   const detail=card.querySelector('.ad-detail'),open=b.getAttribute('aria-expanded')!=='true';
   if(open)openedDemoAds.add(slot);else openedDemoAds.delete(slot);
   detail.hidden=!open;b.setAttribute('aria-expanded',String(open));
@@ -1879,7 +1896,7 @@ function feedScreen(){
       '<div class="row-between"><strong class="feed-title">'+h(x.title)+'</strong><span class="muted">'+h(x.price_xtr??'—')+' ★</span></div>'+
       '<div class="feed-actions">'+(mine?'<span class="feed-stat">♥ '+h(x.likes??0)+'</span><span class="feed-stat">▱ '+h(x.favorites??0)+'</span>':'<button class="btn btn-ghost feed-like" data-feed-like="'+sid+'" aria-label="Нравится" aria-pressed="'+!!x.liked+'"'+disabled+'>'+(x.liked?'♥':'♡')+' '+h(x.likes??0)+'</button><button class="btn btn-ghost feed-save" data-feed-save="'+sid+'" aria-label="'+(x.favorite?'Убрать из избранного':'В избранное')+'" aria-pressed="'+!!x.favorite+'"'+disabled+'>'+(x.favorite?'★ Сохранено':'☆ Сохранить')+'</button>')+(mine?'<span class="feed-stat">↻ '+h(x.reposts??0)+'</span>':x.sale_eligible!==false?'<button class="btn btn-ghost" data-feed-repost="'+sid+'" aria-label="Репост" aria-pressed="'+!!x.reposted+'"'+disabled+'>↻ '+h(x.reposts??0)+'</button>':'')+'</div></article>';
     }).join('')+'</div><div class="row-gap">'+(d.offset>0?'<button id="feedPrev" class="btn btn-ghost flex1">← Назад</button>':'')+(d.has_more&&d.offset<496?'<button id="feedMore" class="btn btn-ghost flex1">Далее →</button>':'')+'</div>')+
-    demoAd('feed');
+    (f==='recommended'&&!feed.query?demoAd('feed'):'');
 }
 async function loadFeed(offset=0){
   if(!state.token){render();return;}
