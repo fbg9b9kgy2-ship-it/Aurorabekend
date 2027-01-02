@@ -51,6 +51,10 @@ def test_payment_and_refund(monkeypatch):
         other=c.post("/api/auth/session",json={"init_data":signed_init(uid=456)}).json()
         other_auth={"Authorization":"Bearer "+other["access_token"]}
         assert c.get(url,headers=other_auth).status_code==404
+        assert c.get(url+"?thumbnail=true",headers=other_auth).status_code==404
+        assert c.post("/api/assets/"+aid+"/unlock",headers=other_auth).status_code==404
+        assert c.post("/api/assets/"+aid+"/unlock",headers=auth).status_code==402
+        assert c.get(url,headers=auth).content==pngs[1]
         send_url="/api/assets/"+aid+"/send"
         assert c.post(send_url,headers=other_auth,json={}).status_code==404
         assert c.post(send_url,headers=auth,json={"chat_id":456}).status_code==200
@@ -104,6 +108,8 @@ def test_payment_and_refund(monkeypatch):
         # Same charge with new update ID still must not duplicate credits.
         assert c.post("/api/tg/webhook",json=be|{"update_id":7},headers=wh).status_code==200
         assert c.get("/api/me",headers=auth).json()["user"]["clean_credits"]==5
+        assert c.post("/api/assets/"+aid+"/unlock",headers=auth).status_code==200
+        assert c.get("/api/me",headers=auth).json()["user"]["clean_credits"]==4
         assert c.post("/api/assets/"+aid+"/unlock",headers=auth).status_code==200
         assert c.get("/api/me",headers=auth).json()["user"]["clean_credits"]==4
         assert c.get(url,headers=auth).content==pngs[0]

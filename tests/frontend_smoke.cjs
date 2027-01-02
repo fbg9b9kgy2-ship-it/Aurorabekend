@@ -241,6 +241,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
   const stickerSurface=()=>page.locator('#galleryPreview .preview-stage').evaluate(el=>({image:getComputedStyle(el).backgroundImage,color:getComputedStyle(el).backgroundColor}));
   assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
+  await page.locator('#galleryContrast').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(21, 18, 29)'});
+  await page.locator('#galleryContrast').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(255, 255, 255)'});
+  await page.locator('#galleryContrast').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
   assert(await page.locator('.thumb-art').count()>0);
   assert(await page.locator('.thumb-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundImage==='none'&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')));
   await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
