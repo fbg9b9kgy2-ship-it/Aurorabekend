@@ -90,7 +90,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    else result={items:packs};
   }
   else if(url.pathname==='/api/packs/'+pid+'/publish'){
-    assert.equal(route.request().postDataJSON().rights_confirmed,true);packs[0].published_name='aura_fixture_by_AuraIA261bot';packs[0].publication_status='published';result={name:packs[0].published_name,url:'https://t.me/addstickers/'+packs[0].published_name};
+    assert.equal(route.request().postDataJSON().rights_confirmed,true);assert.equal(route.request().postDataJSON().emojis[packs[0].asset_ids[0]],'😂');assert.equal(route.request().postDataJSON().emojis[packs[0].asset_ids[1]],'🔥');packs[0].published_name='aura_fixture_by_AuraIA261bot';packs[0].publication_status='published';result={name:packs[0].published_name,url:'https://t.me/addstickers/'+packs[0].published_name};
   }
   else if(url.pathname==='/api/packs/'+pid+'/add'){
     const d=route.request().postDataJSON();const exists=packs[0].asset_ids.includes(d.asset_id);if(!exists)packs[0].asset_ids.push(d.asset_id);result={added:!exists,asset_count:packs[0].asset_ids.length};
@@ -117,6 +117,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   const {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls}=await setup(browser,width,height);
   assert(await noOverflow(),'Studio horizontal overflow '+width);
   assert.equal(await page.locator('.create-methods .method').count(),4);
+  assert(await page.locator('.studio-mosaic').evaluate(el=>{const a=el.querySelector('#openTextStudio').getBoundingClientRect(),p=el.querySelector('#openPhotoEditor').getBoundingClientRect(),d=el.querySelector('#openEditor').getBoundingClientRect();return a.right<=p.left+1&&a.height>p.height*2&&Math.abs(a.bottom-d.bottom)<2;}),'AI hero occupies the full left mosaic column');
   assert(await page.locator('.create-methods').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight-60),'Creation methods visible on first screen');
   assert.equal(await page.locator('#studioAdvanced').getAttribute('open'),null);
   assert.equal(await page.locator('#homeGallery,#homeMarket,#homeChallenge').count(),0);
@@ -326,8 +327,10 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();await page.locator('#addToPack').click();
   await page.locator('[data-pack-add]').click();await page.locator('#packPanel').getByText('2 PNG',{exact:true}).waitFor();
   assert(postCalls.includes('/api/packs/'+pid+'/add'));assert(!postCalls.includes('/api/studio/edit'));assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));
-  page.once('dialog',d=>d.accept());
   await page.locator('[data-pack-publish]').click();
+  assert(await page.locator('#publishConfirm').isDisabled());assert.equal(await page.locator('[data-publish-emoji]').count(),2);
+  await page.locator('[data-publish-emoji]').first().selectOption('😂');await page.locator('[data-publish-emoji]').nth(1).selectOption('🔥');
+  assert(await noOverflow(),'Pack emoji overflow');await page.locator('#publishRights').check();await page.locator('#publishConfirm').click();
   await page.locator('[data-pack-install]').waitFor();
   assert(postCalls.includes('/api/packs/'+pid+'/publish'));
   await page.locator('[data-pack-install]').click();

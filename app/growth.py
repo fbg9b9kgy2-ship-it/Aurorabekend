@@ -8,7 +8,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.admin import ensure_action, is_admin
 from app.config import settings
 from app.images import telegram_sticker
@@ -31,8 +31,29 @@ class EventIn(BaseModel):
     event: Literal["template_open", "share_intent"]
 
 
+PackEmoji = Literal["✨","😂","❤️","😍","😊","😭","😡","😱","😎","🔥","👍","🙏","🥺","😴","🤔","🎉"]
+PACK_EMOJIS = ["✨","😂","❤️","😍","😊","😭","😡","😱","😎","🔥","👍","🙏","🥺","😴","🤔","🎉"]
 class PublishIn(BaseModel):
     rights_confirmed: Literal[True]
+    emojis: dict[UUID, PackEmoji] | None = Field(default=None,max_length=12)
+
+
+def pack_snapshot(image_hash: str, labels: list[str]) -> str:
+    # Legacy all-sparkle packs keep the original 64-char image fingerprint.
+    # The versioned suffix durably preserves ordered emoji for retry without a schema change.
+    return image_hash if all(v=="✨" for v in labels) else image_hash+":"+json.dumps(labels,ensure_ascii=False,separators=(",",":"))
+
+
+def snapshot_emojis(snapshot: str, count: int) -> list[str]:
+    if ":" not in snapshot:
+        return ["✨"]*count
+    try:
+        labels=json.loads(snapshot.split(":",1)[1])
+        if not isinstance(labels,list) or len(labels)!=count or not all(isinstance(v,str) and v in PACK_EMOJIS for v in labels):
+            raise ValueError("Invalid emoji snapshot")
+        return labels
+    except (ValueError,TypeError):
+        raise HTTPException(409,"Pack publication snapshot is invalid") from None
 
 
 async def record(conn, uid, event):
@@ -135,7 +156,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
         # Never accept a target user, files, URLs, custom bot name or arbitrary external set.
         await enforce_sliding_window(get_cache(),uid,3,60,"pack-publish")
         async with get_db().acquire() as conn:
-            owned=await conn.fetchval("SELECT 1 FROM sticker_packs WHERE pack_id=$1 AND owner_id=$2",pid,uid)
+            owned=await conn.fetchrow("SELECT asset_ids FROM sticker_packs WHERE pack_id=$1 AND owner_id=$2",pid,uid)
             if not owned:
                 raise HTTPException(404,"Pack not found")
             if not await conn.fetchval("SELECT NOT is_frozen FROM users WHERE telegram_id=$1",uid):
@@ -143,6 +164,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
             prior=await conn.fetchrow("SELECT name,status FROM pack_publications WHERE pack_id=$1 AND owner_id=$2",pid,uid)
         if prior and prior["status"]=="published":
             return {"name":prior["name"], "url":"https://t.me/addstickers/"+prior["name"]}
+        if body.emojis is not None and set(body.emojis)!=set(owned["asset_ids"]):
+            raise HTTPException(400,"Select an emoji for each owned pack asset")
         await enforce_sliding_window(get_cache(),uid,4,86400,"pack-publish-daily")
         await enforce_sliding_window(get_cache(),0,10,86400,"pack-publish-global")
         if not prior:
@@ -167,9 +190,16 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 raise HTTPException(409,"Pack assets unavailable")
             if sum(len(r["image"]) for r in rows)>25*1024*1024:
                 raise HTTPException(413,"Pack too large")
-            fingerprint=hashlib.sha256(b"".join(hashlib.sha256(r["image"]).digest() for r in rows)).hexdigest()
+            image_hash=hashlib.sha256(b"".join(hashlib.sha256(r["image"]).digest() for r in rows)).hexdigest()
+            if body.emojis is not None and set(body.emojis)!=set(pack["asset_ids"]):
+                raise HTTPException(409,"Pack changed; reopen publication")
+            requested=[body.emojis[a] if body.emojis is not None else "✨" for a in pack["asset_ids"]]
             reservation=await conn.fetchrow("SELECT *,updated_at>now()-interval '90 seconds' AS busy FROM pack_publications WHERE pack_id=$1 FOR UPDATE",pid)
             if reservation:
+                labels=snapshot_emojis(reservation["fingerprint"],len(rows))
+                if body.emojis is not None and labels!=requested:
+                    raise HTTPException(409,"Emoji already fixed; reopen pack to check publication")
+                fingerprint=pack_snapshot(image_hash,labels)
                 name=reservation["name"]
                 if reservation["status"]=="published":
                     return {"name":name,"url":"https://t.me/addstickers/"+name}
@@ -179,6 +209,8 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 # Telegram confirms that the stable name is still absent.
                 lease=await conn.fetchval("UPDATE pack_publications SET updated_at=now() WHERE pack_id=$1 RETURNING updated_at",pid)
             else:
+                labels=requested
+                fingerprint=pack_snapshot(image_hash,labels)
                 # Validate every sticker before allocating a durable publication slot.
                 # User lock/pack row lock keep this snapshot stable while encoding.
                 pngs=await encode_pack(rows)
@@ -207,7 +239,7 @@ def install(app, get_user, get_db, get_cache, lock_user):
                 if not await conn.fetchval("""SELECT 1 FROM pack_publications n JOIN sticker_packs p USING(pack_id)
                     WHERE n.pack_id=$1 AND n.owner_id=$2 AND p.owner_id=$2 AND n.updated_at=$3 AND n.status='pending'""",pid,uid,lease):
                     raise HTTPException(409,"Pack publication changed; retry later")
-            items=[{"sticker":f"attach://s{i}","format":"static","emoji_list":["✨"]} for i in range(len(pngs))]
+            items=[{"sticker":f"attach://s{i}","format":"static","emoji_list":[labels[i]]} for i in range(len(pngs))]
             files={f"s{i}":(f"aura-{i}.webp",p,"image/webp") for i,p in enumerate(pngs)}
             ok=await pack_bot_call("createNewStickerSet",{"user_id":str(uid),"name":name,"title":pack["title"],"stickers":json.dumps(items)},files)
             if ok is not True:

@@ -30,7 +30,7 @@ def test_growth_and_native_packs(monkeypatch):
         assert data["user_id"]=="981502"
         assert data["name"].endswith("_by_AuraIA261bot")
         assert data["title"]=="Test native set"
-        assert json.loads(data["stickers"])==[{"sticker":"attach://s0","format":"static","emoji_list":["✨"]}]
+        assert json.loads(data["stickers"])==[{"sticker":"attach://s0","format":"static","emoji_list":["😂"]}]
         filename,raw,media=files["s0"]
         assert filename.endswith(".webp") and media=="image/webp" and len(raw)<=512*1024
         with Image.open(io.BytesIO(raw)) as im:
@@ -75,8 +75,9 @@ def test_growth_and_native_packs(monkeypatch):
         path=f"/api/packs/{pid}/publish"
         assert c.post(path,headers=other,json={"rights_confirmed":True}).status_code==404
         assert c.post(path,headers=artist,json={"rights_confirmed":False}).status_code==422
+        assert c.post(path,headers=artist,json={"rights_confirmed":True,"emojis":{"11111111-1111-4111-8111-111111111111":"😂"}}).status_code==400
         assert calls==[]
-        r=c.post(path,headers=artist,json={"rights_confirmed":True})
+        r=c.post(path,headers=artist,json={"rights_confirmed":True,"emojis":{aid:"😂"}})
         assert r.status_code==200,r.text
         name=r.json()["name"]
         assert r.json()["url"]=="https://t.me/addstickers/"+name
@@ -205,6 +206,8 @@ def test_native_pack_recovery_and_preflight(monkeypatch):
         assert method=="createNewStickerSet"
         attempt_count[name]=attempt_count.get(name,0)+1
         assert files and len(files)==1
+        expected="🔥" if data["user_id"]=="981522" else "✨"
+        assert json.loads(data["stickers"])[0]["emoji_list"]==[expected]
         # First attempt either succeeds remotely but response is lost, or never arrives.
         if attempt_count[name]==1:
             if data["user_id"] in lost_success_users:
@@ -257,8 +260,8 @@ def test_native_pack_recovery_and_preflight(monkeypatch):
         assert c.portal.call(state,pid)["status"]=="published"
 
         # A genuinely missing external set can be retried once using unchanged bytes.
-        auth2,_,pid2=setup(981522,"#91c7c3")
-        assert publish(auth2,pid2).status_code==502
+        auth2,aid2,pid2=setup(981522,"#91c7c3")
+        assert c.post(f"/api/packs/{pid2}/publish",headers=auth2,json={"rights_confirmed":True,"emojis":{str(aid2):"🔥"}}).status_code==502
         pending2=c.portal.call(state,pid2)
         assert publish(auth2,pid2).status_code==409  # fresh lease, no repeat request
         assert attempt_count[pending2["name"]]==1
@@ -267,3 +270,17 @@ def test_native_pack_recovery_and_preflight(monkeypatch):
         assert r.status_code==200,r.text
         assert attempt_count[pending2["name"]]==2
         assert r.json()["url"]=="https://t.me/addstickers/"+pending2["name"]
+
+
+def test_pack_emoji_snapshot_and_validation():
+    from pydantic import ValidationError
+    from uuid import UUID
+    aid=UUID("11111111-1111-4111-8111-111111111111")
+    hash_="a"*64
+    assert growth.pack_snapshot(hash_,["✨"])==hash_
+    assert growth.snapshot_emojis(hash_,1)==["✨"]
+    snapshot=growth.pack_snapshot(hash_,["🔥","😂"])
+    assert growth.snapshot_emojis(snapshot,2)==["🔥","😂"]
+    assert growth.PublishIn(rights_confirmed=True,emojis={aid:"❤️"}).emojis[aid]=="❤️"
+    with pytest.raises(ValidationError):
+        growth.PublishIn(rights_confirmed=True,emojis={aid:"unsupported"})
