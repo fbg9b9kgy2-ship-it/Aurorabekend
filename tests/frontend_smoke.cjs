@@ -521,7 +521,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
  }
  {
    const {ctx,page,errors,postCalls,noOverflow}=await setup(browser,390,844);
-   await page.locator('[data-tab="feed"]').click();await page.locator('#homeSearch').fill('кот');const before=postCalls.length;
+   await page.locator('[data-tab="feed"]').click();await page.locator('#homeSearch').fill('кот');await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('#homeSearch').inputValue(),'кот','Home search survives feed refresh');const before=postCalls.length;
    await page.locator('#homeFind').click();await page.locator('#marketGrid').waitFor();
    assert.equal(await page.locator('#marketSearch').inputValue(),'кот');assert.equal(postCalls.length,before);assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS home discovery search');
  }

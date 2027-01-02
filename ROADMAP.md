@@ -147,3 +147,5 @@
 - Visual home / community discovery (default launch), search to marketplace, one create entry, light default with dark option. Session-scoped last screen recovery.
 - Studio project-first, distinct editing palette, visual hierarchy and compact mode. Library first, selected work and paid clean export intact. Dedicated editorial market, creator profile and club surfaces. Original transparent artwork is app illustration, not a generated user asset.
 - Existing backend permissions, paid export, moderation, ownership keys, AI consent and quotas unchanged. All real payment settings unchanged.
+
+- Fixed home search draft surviving asynchronous feed refresh; regression covers value and no payment POST.
