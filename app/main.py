@@ -1504,6 +1504,12 @@ async def successful_payment(update_id,msg):
                 return
             if row["product_code"] == "creator_pass_7d":
                 return
+            # Production owner pilot must not generate internal referral liabilities.
+            # Native Telegram affiliate commissions, if launched later, are managed
+            # by Telegram. Keep the historical ledger simulation local-only until
+            # a single approved commercial referral policy exists.
+            if not local_payment_fixture():
+                return
             # Ledger only: no promised payout or pseudo-Stars balance.
             refs=await conn.fetchrow("""SELECT u.referrer_id l1,r.referrer_id l2 FROM users u
                   LEFT JOIN users r ON r.telegram_id=u.referrer_id WHERE u.telegram_id=$1""",payer)

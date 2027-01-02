@@ -390,12 +390,16 @@ def test_production_owner_pilot_invoices(monkeypatch):
         for k,v in {"payments_enabled":True,"payment_pilot_user_id":owner,"aura_admin_ids":str(owner),"railway_environment_name":"production","production_bot_sync_enabled":True}.items():
             monkeypatch.setattr(settings,k,v)
         monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID",main.PRODUCTION_ID)
-        def login(uid):
-            r=client.post("/api/auth/session",json={"init_data":signed_init(uid=uid)})
+        def login(uid, extra=None):
+            r=client.post("/api/auth/session",json={"init_data":signed_init(uid=uid,extra=extra or {})})
             assert r.status_code==200,r.text
             return {"Authorization":"Bearer "+r.json()["access_token"]},r.json()["features"]
-        auth,features=login(owner)
         other_auth,other_features=login(other)
+        auth,features=login(owner,{"start_param":f"ref_{other}"})
+        async def linked_referrer():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT referrer_id FROM users WHERE telegram_id=$1",owner)
+        assert client.portal.call(linked_referrer)==other
         assert features["payments"] and features["payment_pilot"] and not features["generation"]
         assert not other_features["payments"]
         async def new_asset():
@@ -432,6 +436,10 @@ def test_production_owner_pilot_invoices(monkeypatch):
         assert client.post("/api/tg/webhook",json=event,headers=wh).status_code==200
         assert client.post("/api/tg/webhook",json=event,headers=wh).status_code==200
         assert client.get("/api/orders/"+oid,headers=auth).json()["status"]=="paid"
+        async def referral_entries():
+            async with main.db.acquire() as conn:
+                return await conn.fetchval("SELECT count(*) FROM referral_ledger WHERE source_order_id=$1",UUID(oid))
+        assert client.portal.call(referral_entries)==0
         refund={"update_id":9987115,"message":{"refunded_payment":payment}}
         assert client.post("/api/tg/webhook",json=refund,headers=wh).status_code==200
         assert client.get("/api/orders/"+oid,headers=auth).json()["status"]=="refunded"
