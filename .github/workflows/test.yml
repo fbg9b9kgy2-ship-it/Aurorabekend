@@ -8,9 +8,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: '16'
+            redis: '7'
+          - postgres: '18'
+            redis: '8.2'
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_DB: aura_test
           POSTGRES_USER: aura_admin
@@ -20,7 +28,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
         ports: ["5432:5432"]
       redis:
-        image: redis:7
+        image: redis:${{ matrix.redis }}
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
