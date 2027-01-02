@@ -23,7 +23,7 @@ def test_ban_policy_and_genres():
     html=Path(__file__).resolve().parents[1].joinpath("frontend/index.html").read_text()
     presets=html.split("const presets = [",1)[1].split("];",1)[0]
     ids=re.findall(r'\[\s*["\']([a-z_]+)["\']\s*,',presets)
-    assert len(ids)==len(PRESETS)==27 and set(ids)==set(PRESETS)
+    assert len(ids)==len(PRESETS)==28 and set(ids)==set(PRESETS) and ids[0]=='custom'
     assert re.fullmatch(CATEGORIES,"gaming") and re.fullmatch(CATEGORIES,"travel")
     assert not re.fullmatch(CATEGORIES,"not_a_category")
 
