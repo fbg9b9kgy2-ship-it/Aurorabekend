@@ -97,7 +97,7 @@ async def lifespan(_: FastAPI):
         await cache.aclose()
         await db.close()
 
-app = FastAPI(title="Aura TMA Backend", version="2.56.0-staging", lifespan=lifespan,
+app = FastAPI(title="Aura TMA Backend", version="2.57.0-staging", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["GET","POST","OPTIONS"], allow_headers=["Authorization","Content-Type"])
@@ -261,13 +261,40 @@ async def restore_job_quota(conn,uid,kind,day,grant_id=None):
 async def profile(conn, uid):
     await lock_user(conn,uid)
     await reset_quota(conn, uid)
-    row = await conn.fetchrow("SELECT telegram_id,username,free_quota_left,photo_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
+    row = await conn.fetchrow("SELECT telegram_id,creator_key,username,free_quota_left,photo_quota_left,clean_credits,debt_credits,is_frozen FROM users WHERE telegram_id=$1", uid)
     if not row:
         raise HTTPException(401, "Session user no longer exists")
     pending=await conn.fetch("""SELECT quota_kind AS kind,min(created_at)+interval '3 minutes' AS retry_at
         FROM image_attempts WHERE owner_id=$1 AND state='running' GROUP BY quota_kind""",uid)
     return dict(row)|await quota_summary(conn,uid)|{"is_admin":is_admin(uid),"restriction":await restriction(conn,uid),
                       "pending_ai":[dict(r) for r in pending]}
+
+async def resolve_referral(conn, value, uid):
+    # New links use a public random author key, legacy numeric links remain valid.
+    value=value or ""
+    old=re.fullmatch(r"ref_(\d{1,16})",value)
+    new=re.fullmatch(r"refkey_([0-9a-fA-F-]{36})",value)
+    if old:
+        return await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1 AND telegram_id<>$2",int(old[1]),uid)
+    if new:
+        try: key=UUID(new[1])
+        except ValueError: return None
+        return await conn.fetchval("SELECT telegram_id FROM users WHERE creator_key=$1 AND telegram_id<>$2",key,uid)
+    return None
+
+def share_target(value):
+    match=re.fullmatch(r"(work|creator)_([0-9a-fA-F-]{36})",value or "")
+    if not match: return None
+    try: return match[1],UUID(match[2])
+    except ValueError: return None
+
+async def share_available(conn, target):
+    kind,key=target
+    # Only currently published, moderated work or an author with such work.
+    return bool(await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM creator_submissions s JOIN users u ON u.telegram_id=s.owner_id
+        WHERE s.status='approved' AND s.published_at IS NOT NULL AND NOT u.is_frozen
+        AND NOT EXISTS(SELECT 1 FROM active_account_restrictions ar WHERE ar.user_id=s.owner_id)
+        AND (($1='work' AND s.submission_id=$2) OR ($1='creator' AND u.creator_key=$2)))""",kind,key))
 
 def token_key(token):
     return "session:" + hashlib.sha256(token.encode()).hexdigest()
@@ -357,10 +384,7 @@ async def create_session(body: SessionRequest, request: Request):
                 if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1", uid):
                     if await conn.fetchval("SELECT count(*) FROM users") >= 1000:
                         raise HTTPException(429, "Beta registration capacity reached")
-                ref = None
-                match = re.fullmatch(r"ref_(\d{1,16})", auth.get("start_param") or (await cache.get(f"aura:referral:{uid}")) or "")
-                if match and int(match[1]) != uid:
-                    ref = await conn.fetchval("SELECT telegram_id FROM users WHERE telegram_id=$1", int(match[1]))
+                ref = await resolve_referral(conn,auth.get("start_param") or await cache.get(f"aura:referral:{uid}"),uid)
                 # An authenticated first-touch label is immutable after registration.
                 # Cached webhook labels are allowlisted again. No grants or referral payout
                 # are ever tied to campaign labels; repeated visits do not create accounts.
@@ -1264,10 +1288,9 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                         async with db.acquire() as conn:
                             if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid):
                                 await cache.set(f"aura:acquisition:{uid}",parts[1],nx=True,ex=86400*7)
-                    match=re.fullmatch(r"ref_(\d{1,16})",parts[1]) if len(parts)==2 else None
-                    if match and int(match[1])!=uid:
+                    if len(parts)==2 and parts[1].startswith(("ref_","refkey_")):
                         async with db.acquire() as conn:
-                            if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid) and await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",int(match[1])):
+                            if not await conn.fetchval("SELECT 1 FROM users WHERE telegram_id=$1",uid) and await resolve_referral(conn,parts[1],uid):
                                 await cache.set(f"aura:referral:{uid}",parts[1],nx=True,ex=86400*7)
                 if command=="/start":
                     message=("AURA VIBE — закрытая бесплатная бета. Откройте приложение, чтобы проверить приглашение и правила. При входе Telegram передаёт ID и имя пользователя. Реальные платежи отключены."
@@ -1284,7 +1307,19 @@ async def telegram_webhook(request:Request,x_telegram_bot_api_secret_token:str=H
                     message+=" Реальные платежи сейчас отключены."
                 payload={"chat_id":uid,"text":message}
                 if command in ("/start","/terms","/privacy","/paysupport","/support") and settings.public_base_url.rstrip("/")=="https://aura-api-staging-f1206148.up.railway.app":
-                    payload["reply_markup"]={"inline_keyboard":[[{"text":"✨ Создать стикер","web_app":{"url":STAGING_MENU_URL}}]]}
+                    label,url="✨ Создать стикер",STAGING_MENU_URL
+                    if command=="/start" and len(parts)==2:
+                        target=share_target(parts[1])
+                        if target:
+                            async with db.acquire() as conn:
+                                available=await share_available(conn,target)
+                            if available:
+                                label="Открыть работу" if target[0]=="work" else "Открыть автора"
+                                url=STAGING_MENU_URL+"?share="+target[0]+"_"+str(target[1])
+                                payload["text"]="Вам поделились творчеством в AURA. "+("Участие в закрытой бете проверяется при входе." if closed_beta_required() else "Откройте карточку в приложении.")
+                            else:
+                                payload["text"]="Эта работа или профиль больше недоступны."
+                    payload["reply_markup"]={"inline_keyboard":[[{"text":label,"web_app":{"url":url}}]]}
                 try:
                     await tg_call("sendMessage",payload)
                 except HTTPException:

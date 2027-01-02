@@ -14,7 +14,10 @@ def test_v210_engagement_end_to_end(monkeypatch):
     for key,value in {"bot_token":TOKEN,"telegram_webhook_secret":"test-v210-secret-123456789012345678","aura_admin_ids":"99801",
                       "market_moderator_ids":"99801","payments_enabled":False,"market_payments_enabled":False}.items():
         monkeypatch.setattr(main.settings,key,value)
-    async def fake_tg(*args,**kwargs):return True
+    sent=[]
+    async def fake_tg(method,payload):
+        if method=="sendMessage": sent.append(payload)
+        return True
     monkeypatch.setattr(main,"tg_call",fake_tg)
     with TestClient(main.app) as c:
         def auth(uid):
@@ -30,6 +33,7 @@ def test_v210_engagement_end_to_end(monkeypatch):
         w=post("/api/tg/webhook",wh,{"update_id":998100,"message":{"chat":{"type":"private","id":99804},"from":{"id":99804,"is_bot":False},"text":"/start ref_99802"}})
         assert w.status_code==200,w.text
         friend=auth(99804)
+        monkeypatch.setattr(main.settings,"public_base_url",main.STAGING_BASE)
         assert get("/api/creator/analytics",author)["referrals"]==1
         def upload(h,color,shape):
             r=c.post("/api/studio/drawing",params={"title":"Original work"},headers=h|{"Content-Type":"image/png"},content=art(color,shape))
@@ -45,6 +49,7 @@ def test_v210_engagement_end_to_end(monkeypatch):
             assert post(f"/api/market/{sid}/like",buyer,{"enabled":True}).status_code==404
             assert post(f"/api/market/{sid}/favorite",buyer,{"enabled":True}).status_code==404
             assert post(f"/api/market/{sid}/view",buyer).status_code==404
+            assert not get(f"/api/market?scope=public&listing={sid}",author)["items"]
             assert post(f"/api/creator/{sid}/publish",author).status_code==200
             return sid
         sid=approve(aid,"V210 triangle","abstract")
@@ -53,6 +58,20 @@ def test_v210_engagement_end_to_end(monkeypatch):
         item=next(x for x in r["items"] if x["submission_id"]==sid)
         assert "perceptual_hash" not in item
         key=item["creator_key"]
+        # Exact shared listing lookup is public-only, with no Telegram ID in URLs.
+        assert get(f"/api/market?scope=public&listing={sid}",buyer)["items"][0]["submission_id"]==sid
+        assert get(f"/api/market?scope=public&author={key}",buyer)["items"]
+        def launch(uid,update,payload):
+            r=post("/api/tg/webhook",wh,{"update_id":update,"message":{"chat":{"type":"private","id":uid},"from":{"id":uid,"is_bot":False},"text":"/start "+payload}})
+            assert r.status_code==200,r.text
+            return sent[-1]["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"]
+        assert launch(991255,991255001,"work_"+sid)==main.STAGING_MENU_URL+"?share=work_"+sid
+        assert launch(991255,991255002,"creator_"+key)==main.STAGING_MENU_URL+"?share=creator_"+key
+        assert launch(991255,991255003,"work_00000000-0000-0000-0000-000000000000")==main.STAGING_MENU_URL
+        assert launch(991256,991256001,"refkey_"+key)==main.STAGING_MENU_URL
+        auth(991256)
+        assert get("/api/creator/analytics",author)["referrals"]==2
+        assert get("/api/me",author)["user"]["creator_key"]==key
         # Likes and favorites are independent, idempotent, and never change XTR price.
         assert c.post(f"/api/market/{sid}/like",json={"enabled":True}).status_code==401
         assert post(f"/api/market/{sid}/like",author,{"enabled":True}).status_code==404
@@ -175,3 +194,4 @@ def test_v210_engagement_end_to_end(monkeypatch):
         assert post(pl,buyer,{"enabled":True}).status_code==403
         assert post(rp,buyer,{"enabled":True}).status_code==403
         assert not any(x["submission_id"]==sid for x in get("/api/market?scope=following",friend)["items"])
+        assert not get(f"/api/market?scope=public&listing={bsid}",buyer)["items"]

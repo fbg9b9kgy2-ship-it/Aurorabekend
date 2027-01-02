@@ -6,7 +6,7 @@ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-2
 const variant='33333333-3333-4333-8333-333333333333',pid='44444444-4444-4444-8444-444444444444';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTEsAAAAASUVORK5CYII=','base64');
 const testUrl='https://aura-ui.test/';
-async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[]){
+async function setup(browser,width,height,guest=false,walletEnabled=false,photoInitial=1,betaScenario=false,initialLanguage="ru",extraAssets=[],initialShare=""){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let invited=false,accepted=false,applied=false,full=false,language=initialLanguage,creatorSubmissions=[];
@@ -40,7 +40,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/beta/apply'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',platform:'android',adult:true,privacy_acknowledged:true});applied=true;full=true;result={applied:true,created:true};}
   else if(url.pathname==='/api/admin/beta/applications')result={items:[{telegram_id:34567,username:'BOT_volunteer',platform:'android',active:false,created_at:'2027-01-01T12:00:00Z'}]};
   else if(url.pathname==='/api/beta/accept'){const d=route.request().postDataJSON();assert.deepEqual(d,{version:'beta-2027-01-01-v1',terms:true,privacy_acknowledged:true,adult:true});accepted=true;result={eligible:true};}
-  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true,antifraud:true}};
+  else if(url.pathname==='/api/me')result={user:{telegram_id:12345,creator_key:id,username:'test',clean_credits:1,free_quota_left:free,photo_quota_left:photo,is_frozen:false,is_admin:true},features:{generation:true,generation_available:true,image_engines:["flux_schnell","flux_klein"],photo_edit:true,photo_edit_available:true,character:true,payments:false,send_sticker:true,pack_publish:true,webp_export:true,video_export:true,test_wallet:walletEnabled,test_wallet_balance:walletEnabled?wallet.balance:null,beta_testing:true,beta_management:true,creative_orders:true,antifraud:true}};
   else if(url.pathname==='/api/assets')result={assets};
   else if(url.pathname==='/api/studio/agents')result={enabled:true,model:'Granite 4.0 Micro · Cloudflare',agents:[{id:'idea',title:'Генератор идей',description:'Идея'},{id:'prompt',title:'Промпт-мастер',description:'Описание'}],personal_limit:4,personal_left:agentLeft,daily_left:12,total_left:120};
   else if(url.pathname==='/api/studio/agents/run'){const d=route.request().postDataJSON();assert.equal(d.agent,'prompt');assert.equal(d.consent,true);assert(d.request_id);agentLeft--;result={output:'Кот в космосе',personal_left:agentLeft,daily_left:11,total_left:119};}
@@ -109,9 +109,9 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   else if(url.pathname==='/api/creator/status')result={legacy_draft:null,active:false,market_enabled:false,free_publication_limit:3,free_publications_left:3,can_publish:true,pass_price_xtr:49,publication_limit:10,base_price_xtr:29,shares_percent:{platform:25,author:60,referral:5,reserve:10},ledger:[],submissions:creatorSubmissions,sales:0,earned_cents:0,referral_cents:0,held_cents:0,matured_cents:0,test_sales:{simulated:true,currency:'T★',sales:1,gross_xtr:29,author_cents:1740,platform_cents:870,referral_cents:0,reserve_cents:290,items:[{title:'Тестовая продажа',gross_xtr:29,author_cents:1740,platform_cents:870}]}};
   return route.fulfill({json:result,headers});
  });
- await page.goto(testUrl);
+ await page.goto(testUrl+(initialShare?"?share="+encodeURIComponent(initialShare):""));
  if(!guest&&!betaScenario)await page.waitForFunction(()=>document.querySelector('#creditCount')?.textContent==='1 HD');
- if(!betaScenario){await page.locator('#homeCreate').waitFor();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await page.locator('.play-art').isVisible());await page.waitForFunction(()=>document.querySelector('.play-art')?.naturalWidth>0);assert(await noOverflow(),'Play home overflow');await page.locator('#homeCreate').click();await page.locator('#topTheme').click();}
+ if(!betaScenario&&!initialShare){await page.locator('#homeCreate').waitFor();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');assert(await page.locator('.play-art').isVisible());await page.waitForFunction(()=>document.querySelector('.play-art')?.naturalWidth>0);assert(await noOverflow(),'Play home overflow');await page.locator('#homeCreate').click();await page.locator('#topTheme').click();}
  function noOverflow(){return page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);}
  return {ctx,page,errors,calls,postCalls,externalCalls,noOverflow,engineCalls,invite:()=>{invited=true;},setFull:v=>{full=v;}};
 }
@@ -145,6 +145,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('[data-feed-save]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-save]')?.getAttribute('aria-pressed')==='true');
   await page.locator('[data-feed-follow]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-follow]')?.getAttribute('aria-pressed')==='true');
   await page.locator('[data-feed-author]').click();await page.locator('#publicLike').waitFor();
+  await page.locator('[data-portfolio-work]').waitFor();await page.locator('#shareCreator').click();
+  assert((await page.evaluate(()=>window.__qaTelegramLinks.at(-1))).includes(encodeURIComponent('https://t.me/AuraIA261bot?start=creator_'+id)));
   await page.locator('#publicLike').click();await page.waitForFunction(()=>document.querySelector('#publicLike')?.getAttribute('aria-pressed')==='true');
   await page.locator('#publicLike').click();await page.waitForFunction(()=>document.querySelector('#publicLike')?.getAttribute('aria-pressed')==='false');
   await page.locator('#closeModal').click();
@@ -157,6 +159,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   await page.locator('[data-feed-like]').click();await page.getByText('Пока нет понравившихся работ').waitFor();
   await page.locator('[data-feed-filter="following"]').click();await page.locator('#feedGrid').waitFor();
   await page.locator('[data-feed-open]').first().click();await page.getByText('Оплата пока отключена. Stars не списываются.').waitFor();
+  await page.locator('#shareWork').click();assert((await page.evaluate(()=>window.__qaTelegramLinks.at(-1))).includes(encodeURIComponent('https://t.me/AuraIA261bot?start=work_'+other)));
   await page.locator('#closeModal').click();
   await page.locator('[data-tab="studio"]').click();
 
@@ -535,6 +538,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
    await page.locator('[data-tab="feed"]').click();await page.locator('#homeSearch').fill('кот');await page.locator('#feedGrid').waitFor();assert.equal(await page.locator('#homeSearch').inputValue(),'кот','Home search survives feed refresh');const before=postCalls.length;
    await page.locator('#homeFind').click();await page.locator('#marketGrid').waitFor();
    assert.equal(await page.locator('#marketSearch').inputValue(),'кот');assert.equal(postCalls.length,before);assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS home discovery search');
+ }
+ {
+   const {ctx,page,errors,noOverflow}=await setup(browser,390,844,false,false,1,false,"ru",[],"work_"+other);
+   await page.locator('#shareWork').waitFor();assert(await page.locator('#modal').getByText('Тестовый стикер',{exact:true}).isVisible());
+   assert(await noOverflow());assert.equal(errors.length,0,errors.join('\n'));await ctx.close();console.log('PASS exact work deep link');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
