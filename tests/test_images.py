@@ -106,3 +106,57 @@ def test_klein_text_multipart_and_single_call(monkeypatch):
     clean,marked=asyncio.run(images.generate_klein("space","cosmic goat"))
     assert len(calls)==1 and clean!=marked
     assert Image.open(BytesIO(marked)).size==(512,512)
+
+
+def test_cutout_rectangular_artwork_preserves_subject_and_transparency():
+    from PIL import ImageDraw
+    image = Image.new("RGBA", (512, 320), (248, 246, 244, 255))
+    ImageDraw.Draw(image).rectangle((110, 60, 401, 259), fill=(20, 90, 150, 255))
+    raw = BytesIO()
+    image.save(raw, format="PNG")
+    clean, marked = images.prepare_sticker(raw.getvalue(), cutout=True)
+    with Image.open(BytesIO(clean)) as out:
+        assert out.size == (512, 512)
+        assert out.getpixel((5, 100))[3] == 0
+        assert out.getpixel((256, 256)) == (20, 90, 150, 255)
+        assert out.getpixel((0, 0))[3] == 0
+    with Image.open(BytesIO(marked)) as preview:
+        assert preview.getpixel((5, 100))[3] == 0
+    with Image.open(BytesIO(images.telegram_sticker(clean))) as exported:
+        assert exported.getpixel((5, 100))[3] == 0
+
+
+def test_cutout_preserves_native_alpha_and_ambiguous_perimeter():
+    from PIL import ImageDraw
+    art = Image.new("RGBA", (100, 100), (249, 249, 249, 255))
+    art.putpixel((50, 50), (120, 40, 60, 127))
+    assert images.remove_plain_background(art).tobytes() == art.tobytes()
+    art = Image.new("RGBA", (100, 100), (249, 249, 249, 255))
+    # Matching corners alone are insufficient evidence of a uniform background.
+    draw = ImageDraw.Draw(art)
+    draw.rectangle((5, 0, 94, 99), fill=(40, 90, 130, 255))
+    assert images.remove_plain_background(art).tobytes() == art.tobytes()
+    blank = Image.new("RGBA", (100, 100), (249, 249, 249, 255))
+    assert images.remove_plain_background(blank).tobytes() == blank.tobytes()
+
+
+def test_cutout_restores_antialiased_fringe_and_keeps_enclosed_pale_detail():
+    from PIL import ImageDraw
+    bg = (250, 250, 250, 255)
+    fg = (20, 60, 100, 255)
+    art = Image.new("RGBA", (100, 100), bg)
+    draw = ImageDraw.Draw(art)
+    draw.rectangle((24, 24, 75, 75), fill=(158, 174, 190, 255))
+    draw.rectangle((25, 25, 74, 74), fill=fg)
+    draw.rectangle((43, 43, 56, 56), fill=bg)
+    out = images.remove_plain_background(art)
+    assert out.getpixel((0, 0))[3] == 0
+    assert out.getpixel((25, 50)) == fg
+    assert out.getpixel((50, 50)) == bg
+    r, g, b, a = out.getpixel((24, 50))
+    # Only a candidate within the conservative 90-level fringe limit is softened.
+    assert (r, g, b, a) == (158, 174, 190, 255)
+    art.putpixel((24, 50), (181, 193, 205, 255))
+    out = images.remove_plain_background(art)
+    assert out.getpixel((24, 50))[:3] == fg[:3]
+    assert 74 <= out.getpixel((24, 50))[3] <= 79

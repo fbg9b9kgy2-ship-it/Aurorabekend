@@ -39,35 +39,105 @@ PRESETS = {
 }
 
 def remove_plain_background(art: Image.Image) -> Image.Image:
-    """Conservative edge-connected cutout, only for pale near-uniform backgrounds.
-    Never remove disconnected subject pixels or erase a mostly background-colored image.
+    """Bounded, conservative cutout for opaque artwork on a pale uniform backdrop.
+
+    Preserve existing alpha, enclosed subject regions and ambiguous backgrounds.
+    Estimate a single-pixel antialias fringe only when its RGB matches a blend
+    of the backdrop and an adjacent, higher-contrast foreground pixel.
     """
-    if art.size != (512,512) or art.getchannel("A").getextrema() != (255,255):
+    w, h = art.size
+    if art.mode != "RGBA" or not (2 <= w <= 512 and 2 <= h <= 512):
         return art
-    data=bytearray(art.tobytes())
-    corners=[0,511,511*512,512*512-1]
-    def rgb(i): return tuple(data[i*4:i*4+3])
-    base=next((rgb(i) for i in corners if min(rgb(i))>=210 and
-        max(rgb(i))-min(rgb(i))<=34 and
-        sum(max(abs(a-b) for a,b in zip(rgb(j),rgb(i)))<=24 for j in corners)>=3),None)
-    if base is None: return art
-    seen=bytearray(512*512); queue=deque()
+    if art.getchannel("A").getextrema() != (255, 255):
+        return art
+    data = bytearray(art.tobytes())
+    count = w * h
+    corners = [0, w-1, (h-1)*w, count-1]
+
+    def rgb(i):
+        return tuple(data[i*4:i*4+3])
+
+    def distance(a, b):
+        return max(abs(x-y) for x, y in zip(a, b))
+
+    base = next((rgb(i) for i in corners if min(rgb(i)) >= 210 and
+                 max(rgb(i))-min(rgb(i)) <= 34 and
+                 sum(distance(rgb(j), rgb(i)) <= 24 for j in corners) >= 3), None)
+    if base is None:
+        return art
+    # Do not interpret matching corners alone as a plain background.
+    xs = sorted({round((w-1)*i/31) for i in range(32)})
+    ys = sorted({round((h-1)*i/31) for i in range(32)})
+    samples = ({x for x in xs} | {(h-1)*w+x for x in xs} |
+               {y*w for y in ys} | {y*w+w-1 for y in ys})
+    if sum(distance(rgb(i), base) <= 26 for i in samples) < .75*len(samples):
+        return art
+
+    def neighbors(i):
+        if i % w:
+            yield i-1
+        if i % w != w-1:
+            yield i+1
+        if i >= w:
+            yield i-w
+        if i < count-w:
+            yield i+w
+
+    seen = bytearray(count)
+    removed = bytearray(count)
+    queue = deque()
+
     def add(i):
         if not seen[i]:
-            seen[i]=1
-            if max(abs(data[i*4+k]-base[k]) for k in range(3))<=26:
+            seen[i] = 1
+            if distance(rgb(i), base) <= 22:
                 queue.append(i)
-    for x in range(512):
-        add(x);add(511*512+x);add(x*512);add(x*512+511)
-    removed=0
+
+    for x in range(w):
+        add(x)
+        add((h-1)*w+x)
+    for y in range(h):
+        add(y*w)
+        add(y*w+w-1)
+    total = 0
+    fringe = set()
     while queue:
-        i=queue.popleft();data[i*4+3]=0;removed+=1
-        if i%512:add(i-1)
-        if i%512!=511:add(i+1)
-        if i>=512:add(i-512)
-        if i<511*512:add(i+512)
-    if not 512*512*.03<=removed<=512*512*.88:return art
-    return Image.frombytes("RGBA",art.size,bytes(data))
+        i = queue.popleft()
+        removed[i] = 1
+        total += 1
+        for j in neighbors(i):
+            add(j)
+            if distance(rgb(j), base) > 22:
+                fringe.add(j)
+    # Avoid erasing nearly blank artwork or an insignificant border.
+    if not count*.03 <= total <= count*.88:
+        return art
+
+    out = bytearray(data)
+    for i, is_background in enumerate(removed):
+        if is_background:
+            out[i*4:i*4+4] = b"\x00\x00\x00\x00"
+    for i in fringe:
+        c = rgb(i)
+        if distance(c, base) > 90:
+            continue
+        candidates = [rgb(j) for j in neighbors(i)
+                      if not removed[j] and j not in fringe]
+        if not candidates:
+            continue
+        f = max(candidates, key=lambda p: distance(p, base))
+        if distance(f, base) < 70:
+            continue
+        direction = [f[k]-base[k] for k in range(3)]
+        norm = sum(d*d for d in direction)
+        a = sum((c[k]-base[k])*direction[k] for k in range(3))/norm
+        if not .12 <= a <= .90:
+            continue
+        if max(abs(c[k]-(base[k]+a*direction[k])) for k in range(3)) > 7:
+            continue
+        out[i*4:i*4+4] = bytes((*f, round(255*a)))
+    return Image.frombytes("RGBA", art.size, bytes(out))
+
 
 def sticker_instruction(preset, prompt):
     return ("Make ONE original expressive chat sticker. " + PRESETS[preset] +
