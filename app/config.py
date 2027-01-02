@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     test_wallet_initial_balance: int = 0
     backup_delivery_enabled: bool = False
     backup_redis_enabled: bool = False
+    recovery_audit_enabled: bool = False
     backup_key_confirmed: bool = False
     backup_age_recipient: str = ""
     backup_telegram_chat_id: int = 0

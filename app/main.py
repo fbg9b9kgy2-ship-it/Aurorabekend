@@ -24,6 +24,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from app.config import settings
 from app.backup_delivery import backup_loop, backup_status
+from app.recovery_audit import run_audit
 from app.growth import record as record_growth, install as install_growth, campaign_source
 from app.ai_quota import (AI_PRODUCTS, paid_daily_limit, quota_summary, outstanding, sales_allowed,
                           grant_paid_order, reserve_grant, restore_grant, storage_reserve, STORAGE_PER_CREDIT, STORAGE_CAP,
@@ -73,6 +74,7 @@ async def lifespan(_: FastAPI):
     cache = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=3)
     monitor_task = None
     backup_task = None
+    audit_task = None
     try:
         async with db.acquire() as conn:
             row = await conn.fetchrow("SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication FROM pg_roles WHERE rolname=current_user")
@@ -110,8 +112,14 @@ async def lifespan(_: FastAPI):
             monitor_task = asyncio.create_task(monitor_loop(db),name="antifraud-monitor")
         if settings.backup_delivery_enabled:
             backup_task = asyncio.create_task(backup_loop(settings, cache), name="encrypted-backup")
+        if settings.recovery_audit_enabled:
+            audit_task = asyncio.create_task(run_audit(settings, db, cache), name="recovery-audit")
         yield
     finally:
+        if audit_task is not None:
+            audit_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await audit_task
         if backup_task is not None:
             backup_task.cancel()
             with suppress(asyncio.CancelledError):

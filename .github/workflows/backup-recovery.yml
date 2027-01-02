@@ -8,6 +8,10 @@ on:
   pull_request:
     paths:
       - 'scripts/encrypted_backup.py'
+      - 'scripts/rehearse_restore.sh'
+      - 'scripts/restore_audit.sql'
+      - 'tests/restore_fixture.sql'
+      - 'schema.sql'
       - '.github/workflows/backup-recovery.yml'
   workflow_dispatch:
 permissions:
@@ -74,6 +78,11 @@ jobs:
           GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO backup_reader;
           SQL
 
+          # Use the real Aura schema and synthetic wallet, refund, ownership and sale records.
+          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d backup_source < schema.sql
+          docker exec -i "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d backup_source < tests/restore_fixture.sql
+          docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d backup_source -c 'GRANT SELECT ON ALL TABLES IN SCHEMA public TO backup_reader; GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO backup_reader'
+          bash -n scripts/rehearse_restore.sh
           # Use the server-matching pg_dump binary, forwarding values through env, not argv.
           printf '#!/bin/sh\nexec docker exec -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e PGCONNECT_TIMEOUT -e PGOPTIONS %s pg_dump "$@"\n' "$CI_PG_CONTAINER" > "$work/bin/pg_dump"
           chmod 700 "$work/bin/pg_dump"
@@ -88,5 +97,17 @@ jobs:
           actual=$(docker exec "$CI_PG_CONTAINER" psql -U rehearsal_admin -d restore_target -Atc "SELECT id||':'||amount||':'||label||':'||encode(image,'hex') FROM fixture")
           test "$actual" = '1:2900:synthetic artwork:0001abcdff'
           docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d restore_target -Atc "INSERT INTO fixture(amount,label,image) VALUES (0,'next',decode('ff','hex')) RETURNING id" | grep -qx 2
-          echo 'PASS: encrypted PostgreSQL 18 backup, restore, binary payload, money values, identity sequence'
+          report=$(docker exec -i "$CI_PG_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -F '|' -U rehearsal_admin -d restore_target < scripts/restore_audit.sql)
+          printf '%s\n' "$report"
+          test "$(printf '%s\n' "$report" | grep -c '^fail|')" -ge 15
+          if printf '%s\n' "$report" | awk -F'|' '$1=="fail" && $3!=0 {bad=1} END {exit bad?0:1}'; then exit 1; fi
+          printf '%s\n' "$report" | grep -qx 'info|users|3'
+          printf '%s\n' "$report" | grep -qx 'info|assets|3'
+          # Verify actual immutability and sale/ownership protections survive pg_restore.
+          if docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d restore_target -c "UPDATE assets SET owner_id=102 WHERE owner_id=101" >/dev/null 2>&1; then exit 1; fi
+          if docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d restore_target -c "INSERT INTO creator_submissions(owner_id,asset_id,title,category,pixel_hash,perceptual_hash) VALUES(101,'00000000-0000-4000-8000-000000000002','Wrong owner','other','bad','bad')" >/dev/null 2>&1; then exit 1; fi
+          # Negative control: deliberately corrupt only the synthetic restored balance.
+          docker exec "$CI_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U rehearsal_admin -d restore_target -c 'UPDATE users SET clean_credits=99 WHERE telegram_id=102'
+          docker exec -i "$CI_PG_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -F '|' -U rehearsal_admin -d restore_target < scripts/restore_audit.sql | grep -x 'fail|wallet_balance_mismatch|1'
+          echo 'PASS: full Aura schema, balances/refunds, sale split, artwork identity, owner constraint and negative control'
           # No artifact upload and no reusable keys.
