@@ -129,6 +129,8 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('[data-tab="feed"]').click();await page.locator('#feedGrid').waitFor();
   assert(await noOverflow(),'Feed overflow '+width);
+  assert(await page.locator('.feed-art').count()>0);
+  assert(await page.locator('.feed-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')));
   assert(await page.getByText('Тестовый стикер',{exact:true}).isVisible());
   await page.locator('[data-feed-like]').click();await page.waitForFunction(()=>document.querySelector('[data-feed-like]')?.textContent==='♥ 1');
   assert.equal(await page.locator('[data-feed-save]').getAttribute('aria-pressed'),'false');
@@ -199,6 +201,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert.equal(await page.locator('[data-preset]:visible').count(),6);
   const beforeTemplates=postCalls.length;
   await page.locator('#heroTemplates').click();assert.equal(await page.locator('[data-template]').count(),20);
+  assert.equal(await page.locator('.template-stage').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   const templateScroll=page.locator('.template-scroll');
   const geometry=await templateScroll.evaluate(el=>({height:el.clientHeight,full:el.scrollHeight,grid:el.querySelector('.template-library').clientHeight,gridFull:el.querySelector('.template-library').scrollHeight}));
   assert(geometry.height>100&&geometry.full>geometry.height,'Template scroll area must remain usable');assert.equal(geometry.grid,geometry.gridFull,'Template grid must not clip rows');
@@ -206,7 +209,7 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   assert(await page.locator('[data-template]').last().evaluate(el=>{const a=el.getBoundingClientRect(),b=el.closest('.template-scroll').getBoundingClientRect();return a.bottom<=b.bottom+1&&a.top>=b.top-1;}),'Last template fully reachable');
   assert(await page.locator('#templateEdit').evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'Template actions stay visible');
   await templateScroll.evaluate(el=>el.scrollTop=0);
-  await page.locator('[data-template-group="Игры"]').click();assert.equal(await page.locator('[data-template]').count(),3);await page.locator('[data-template-group="Все"]').click();await page.locator('[data-template="2"]').click();await page.locator('[data-template-look="neon"]').click();await page.locator('#templateBg').click();assert.equal(await page.locator('.template-stage').getAttribute('data-bg'),'1');await page.locator('#templateText').fill('МОЙ ТЕКСТ');
+  await page.locator('[data-template-group="Игры"]').click();assert.equal(await page.locator('[data-template]').count(),3);await page.locator('[data-template-group="Все"]').click();await page.locator('[data-template="2"]').click();await page.locator('[data-template-look="neon"]').click();await page.locator('#templateBg').click();assert.equal(await page.locator('.template-stage').getAttribute('data-bg'),'1');assert.equal(await page.locator('.template-stage').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(247, 243, 233)');await page.locator('#templateText').fill('МОЙ ТЕКСТ');
   await page.locator('[data-template-color="#8ce2bd"]').click();
   assert(await page.locator('#templatePreview').evaluate(c=>c.getContext('2d').getImageData(256,256,1,1).data[3]>0));
   assert(await noOverflow(),'Template modal overflow');assert.equal(postCalls.length,beforeTemplates,'template must not spend generation quota');
@@ -237,11 +240,11 @@ async function setup(browser,width,height,guest=false,walletEnabled=false,photoI
   page.once('dialog',d=>d.accept());await page.locator('#generate').click();await page.locator('#galleryPreview').waitFor();assert.equal(engineCalls.at(-1),'flux_klein');assert.equal(await page.locator('[data-tab="gallery"]').getAttribute('aria-current'),'page');
   assert(await noOverflow(),'Gallery overflow');assert(await ad('gallery').isVisible());
   const stickerSurface=()=>page.locator('#galleryPreview .preview-stage').evaluate(el=>({image:getComputedStyle(el).backgroundImage,color:getComputedStyle(el).backgroundColor}));
-  assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(48, 42, 61)'});
+  assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
   assert(await page.locator('.thumb-art').count()>0);
-  assert(await page.locator('.thumb-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundImage==='none')));
-  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(242, 239, 247)'});
-  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgb(48, 42, 61)'});
+  assert(await page.locator('.thumb-art').evaluateAll(els=>els.every(el=>getComputedStyle(el).backgroundImage==='none'&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')));
+  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
+  await page.locator('#topTheme').click();assert.deepEqual(await stickerSurface(),{image:'none',color:'rgba(0, 0, 0, 0)'});
   assert(!html.includes('repeating-conic-gradient'),'Checkerboard background must not return');
   await page.locator('[data-gallery-filter="clean"]').click();assert.equal(await page.locator('[data-asset]:visible').count(),1);
   await page.locator('[data-gallery-filter="drawing"]').click();assert(await page.locator('#galleryEmpty').isVisible());
